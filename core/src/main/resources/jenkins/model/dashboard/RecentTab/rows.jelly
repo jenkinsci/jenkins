@@ -45,6 +45,8 @@ THE SOFTWARE.
     <d:tag name="run">
       <j:set var="run" value="${attrs.entry.value()}" />
       <j:set var="job" value="${run.parent}" />
+      <!-- Decorator views read the build from the build variable, as they do in a job's build history -->
+      <j:set var="build" value="${run}" />
       <div class="jenkins-item-list__item" page-entry-id="${run.externalizableId}">
         <div class="app-build-item app-build-item--columns">
           <div class="app-build-item__column app-build-item__column--primary">
@@ -83,6 +85,14 @@ THE SOFTWARE.
               </div>
             </div>
           </div>
+          <!-- The same columns as the build's entry in its job's build history, one per decorator -->
+          <j:forEach var="entryDecorator" items="${it.getEntryDecorators(run)}">
+            <div class="app-build-item__column">
+              <j:if test="${entryDecorator != null}">
+                <st:include from="${entryDecorator.decorator}" it="${entryDecorator}" page="entry.jelly" optional="true" />
+              </j:if>
+            </div>
+          </j:forEach>
           <div class="jenkins-item-list__item__actions">
             <local:markers match="${attrs.entry.involvement()}" />
             <l:actions it="${run}" url="${rootURL}/${run.url}" compact="true" />
