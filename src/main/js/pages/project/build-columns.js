@@ -68,7 +68,7 @@ export function layoutBuildColumns(container) {
       // say how wide it wants to be until it's been offered the room
       const firstSeen =
         previous[i] === undefined && Number.isFinite(getMinWidth(cell));
-      needsRemeasure ||= firstSeen;
+      needsRemeasure = needsRemeasure || firstSeen;
       const unmeasured = isPending(cell) || firstSeen;
       const width = unmeasured
         ? 0
@@ -96,7 +96,7 @@ export function layoutBuildColumns(container) {
       }
       width = Math.max(width, widthsByRow[r][i] ?? 0);
       minWidth = Math.max(minWidth, getMinWidth(cell));
-      columnHasContent ||= hasContent(cell);
+      columnHasContent = columnHasContent || hasContent(cell);
       maxWidth = parseFloat(getComputedStyle(cell).maxWidth) || Infinity;
     });
     // Nothing has rendered in this column yet, so offer it all the room it may use
@@ -127,7 +127,7 @@ export function layoutBuildColumns(container) {
     // Columns with nothing in any row are dropped without taking up space
     column.visible =
       !full && column.hasContent && used + column.minWidth <= available;
-    full ||= column.hasContent && !column.visible;
+    full = full || (column.hasContent && !column.visible);
     if (column.visible) {
       used += column.minWidth;
     }
