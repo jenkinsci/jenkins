@@ -688,6 +688,91 @@ class DashboardTest {
     }
 
     @Test
+    void pluginsCanNameJobsOfInterest() throws Exception {
+        enableFlag("alice");
+        enableFlag("bob");
+        // The quiet job's build is too old to be among the finished candidates on its own
+        FreeStyleProject quiet = j.createFreeStyleProject("quiet");
+        j.buildAndAssertSuccess(quiet);
+        FreeStyleProject started = j.createFreeStyleProject("started");
+        j.assertBuildStatusSuccess(started.scheduleBuild2(0, new CauseAction(new Cause.UserIdCause("alice"))));
+        for (int i = 0; i < 3; i++) {
+            j.buildAndAssertSuccess(j.createFreeStyleProject("other-" + i));
+        }
+        int candidates = RecentTab.FINISHED_CANDIDATES;
+        RecentTab.FINISHED_CANDIDATES = 4;
+        try {
+            try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+                HtmlPage page = wc.goTo("");
+                // Ranked with the other builds that involve alice, newest first
+                assertThat(sectionLabels(page, "finished"), contains(
+                        startsWith("started"), startsWith("quiet"),
+                        startsWith("other-2"), startsWith("other-1"), startsWith("other-0")));
+                assertThat(involvementLabels(page, "finished"), contains("Started by you", "Watched"));
+            }
+            try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
+                assertThat(sectionLabels(wc.goTo(""), "finished"), contains(
+                        startsWith("other-2"), startsWith("other-1"), startsWith("other-0"), startsWith("started")));
+            }
+        } finally {
+            RecentTab.FINISHED_CANDIDATES = candidates;
+        }
+    }
+
+    @Test
+    void jobsOfInterestThatAreNotShownDoNotUseUpTheLimit() throws Exception {
+        enableFlag("alice");
+        FreeStyleProject quiet = j.createFreeStyleProject("quiet");
+        j.buildAndAssertSuccess(quiet);
+        j.buildAndAssertSuccess(j.createFreeStyleProject("other"));
+        int candidates = RecentTab.FINISHED_CANDIDATES;
+        RecentTab.FINISHED_CANDIDATES = 1;
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(sectionLabels(wc.goTo(""), "finished"), contains(startsWith("other"), startsWith("quiet")));
+        } finally {
+            RecentTab.FINISHED_CANDIDATES = candidates;
+        }
+    }
+
+    @Test
+    void jobsOfInterestAreHiddenWhenTheUserCannotSeeThem() throws Exception {
+        enableFlag("alice");
+        FreeStyleProject quiet = j.createFreeStyleProject("quiet");
+        j.buildAndAssertSuccess(quiet);
+        FreeStyleProject unreadable = j.createFreeStyleProject("unreadable");
+        j.buildAndAssertSuccess(unreadable);
+        MockFolder secret = j.createFolder("secret");
+        FreeStyleProject inSecret = secret.createProject(FreeStyleProject.class, "quiet");
+        j.buildAndAssertSuccess(inSecret);
+        j.buildAndAssertSuccess(j.createFreeStyleProject("other"));
+        // alice can read the job in the folder, but not the folder
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.READ).everywhere().to("alice")
+                .grant(Item.READ).onItems(quiet, inSecret, j.jenkins.getItemByFullName("other")).to("alice"));
+        int candidates = RecentTab.FINISHED_CANDIDATES;
+        RecentTab.FINISHED_CANDIDATES = 1;
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(sectionLabels(wc.goTo(""), "finished"), contains(startsWith("quiet"), startsWith("other")));
+        } finally {
+            RecentTab.FINISHED_CANDIDATES = candidates;
+        }
+    }
+
+    @Test
+    void jobsOfInterestThatBuiltRecentlyAreListedOnce() throws Exception {
+        enableFlag("alice");
+        FreeStyleProject quiet = j.createFreeStyleProject("quiet");
+        j.buildAndAssertSuccess(quiet);
+        j.buildAndAssertSuccess(j.createFreeStyleProject("other"));
+        j.buildAndAssertSuccess(quiet);
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("");
+            assertThat(sectionLabels(page, "finished"), contains(startsWith("quiet"), startsWith("other")));
+            assertThat(involvementLabels(page, "finished"), contains("Watched"));
+        }
+    }
+
+    @Test
     void recentTabHidesBuildsOfJobsTheUserCannotRead() throws Exception {
         enableFlag("bob");
         FreeStyleProject visible = j.createFreeStyleProject("visible");
@@ -1229,6 +1314,54 @@ class DashboardTest {
         @Override
         public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
             throw new IllegalStateException("broken");
+        }
+
+        @NonNull
+        @Override
+        public Collection<String> getJobsOfInterest(@NonNull User user) {
+            throw new IllegalStateException("broken");
+        }
+    }
+
+    /**
+     * Names more missing jobs than the Recent tab adds builds for before the one that exists.
+     */
+    @TestExtension("jobsOfInterestThatAreNotShownDoNotUseUpTheLimit")
+    public static final class ManyMissingInvolvement extends RunInvolvement {
+        @Override
+        public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
+            return null;
+        }
+
+        @NonNull
+        @Override
+        public Collection<String> getJobsOfInterest(@NonNull User user) {
+            List<String> names = new ArrayList<>();
+            for (int i = 0; i < RecentTab.JOBS_OF_INTEREST * 2; i++) {
+                names.add("missing-" + i);
+            }
+            names.add("quiet");
+            return names;
+        }
+    }
+
+    /**
+     * Watches jobs for alice, including ones that don't exist or that she may not be able to see.
+     */
+    @TestExtension({"pluginsCanNameJobsOfInterest", "jobsOfInterestAreHiddenWhenTheUserCannotSeeThem",
+            "jobsOfInterestThatBuiltRecentlyAreListedOnce"})
+    public static final class WatcherInvolvement extends RunInvolvement {
+        private static final List<String> WATCHED = List.of("quiet", "missing", "unreadable", "secret/quiet");
+
+        @Override
+        public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
+            return user.getId().equals("alice") && WATCHED.contains(run.getParent().getFullName()) ? "Watched" : null;
+        }
+
+        @NonNull
+        @Override
+        public Collection<String> getJobsOfInterest(@NonNull User user) {
+            return user.getId().equals("alice") ? WATCHED : List.of();
         }
     }
 }
