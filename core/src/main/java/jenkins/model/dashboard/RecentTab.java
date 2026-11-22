@@ -28,14 +28,12 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Functions;
 import hudson.Util;
-import hudson.model.Cause;
 import hudson.model.Computer;
 import hudson.model.Executor;
 import hudson.model.Item;
 import hudson.model.Queue;
 import hudson.model.Run;
 import hudson.model.User;
-import hudson.scm.ChangeLogSet;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
@@ -59,7 +57,6 @@ import java.util.function.Function;
 import jenkins.management.Badge;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
-import jenkins.scm.RunWithSCM;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.ResponseImpl;
@@ -70,7 +67,8 @@ import org.kohsuke.stapler.verb.GET;
 
 /**
  * Shows what is happening now: running builds, then queued builds, then recently finished builds, of the jobs inside
- * the owner of the dashboard. Within each group, builds the current user started or contributed changes to come first.
+ * the owner of the dashboard. Within each group, builds that involve the current user, as decided by
+ * {@link RunInvolvement}, come first.
  */
 @Restricted(NoExternalUse.class)
 public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
@@ -231,23 +229,17 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
     }
 
     /**
-     * How a build relates to the current user.
+     * A build or queued build, with how it involves the current user.
+     *
+     * @param involvement a label such as "Started by you", or {@code null} if it does not involve the user
+     * @see RunInvolvement
      */
     @Restricted(NoExternalUse.class)
-    public enum Involvement {
-        /** The user started it. */
-        STARTED,
-        /** It includes changes by the user. */
-        CHANGES,
-        NONE;
-
+    public record Entry<T>(@NonNull T value, @CheckForNull String involvement) {
         public boolean isInvolved() {
-            return this != NONE;
+            return involvement != null;
         }
     }
-
-    @Restricted(NoExternalUse.class)
-    public record Entry<T>(@NonNull T value, @NonNull Involvement involvement) {}
 
     /**
      * The groups shown on the tab, each capped at {@link #LIMIT} entries.
@@ -278,17 +270,16 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
      */
     public @NonNull Model getModel() {
         User user = User.current();
-        String userId = user == null ? null : user.getId();
         Dashboard dashboard = getDashboard();
         Map<Run<?, ?>, Executor> running = getRunningExecutors(dashboard);
         List<Queue.Item> queued = getQueued(dashboard);
         return new Model(
-                rank(sortedByStart(running.keySet()), run -> involvement(run, userId)),
+                rank(sortedByStart(running.keySet()), run -> involvement(run, user)),
                 running.size(),
-                rank(queued, item -> startedBy(item.getCauses(), userId) ? Involvement.STARTED : Involvement.NONE),
+                rank(queued, item -> involvement(item, user)),
                 queued.size(),
                 rank(RecentRuns.get().getCompleted(FINISHED_CANDIDATES, dashboard.getItemPrefix()),
-                        run -> involvement(run, userId)),
+                        run -> involvement(run, user)),
                 running);
     }
 
@@ -386,61 +377,27 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
     /**
      * Puts the entries involving the user first, keeping the original order otherwise, then caps the list.
      */
-    private static <T> List<Entry<T>> rank(List<T> values, Function<T, Involvement> involvement) {
+    private static <T> List<Entry<T>> rank(List<T> values, Function<T, String> involvement) {
         List<Entry<T>> entries = new ArrayList<>(values.size());
         for (T value : values) {
             entries.add(new Entry<>(value, involvement.apply(value)));
         }
         // Stable, so the original order is kept within each group
-        entries.sort(Comparator.comparing(e -> !e.involvement().isInvolved()));
+        entries.sort(Comparator.comparing(e -> !e.isInvolved()));
         return entries.size() > LIMIT ? new ArrayList<>(entries.subList(0, LIMIT)) : entries;
     }
 
-    static @NonNull Involvement involvement(@NonNull Run<?, ?> run, @CheckForNull String userId) {
-        if (userId == null) {
-            return Involvement.NONE;
-        }
-        if (startedBy(run.getCauses(), userId)) {
-            return Involvement.STARTED;
-        }
-        if (run instanceof RunWithSCM<?, ?> withScm) {
-            try {
-                // The culprits of a completed build are stored with it and include the authors of its changes,
-                // so they rule out most builds without reading the changes
-                if (!run.isBuilding() && !withScm.shouldCalculateCulprits() && !containsUser(withScm.getCulpritIds(), userId)) {
-                    return Involvement.NONE;
-                }
-                // The build's own changes, unlike culprits, which include changes from earlier failed builds
-                for (ChangeLogSet<? extends ChangeLogSet.Entry> changeSet : withScm.getChangeSets()) {
-                    for (ChangeLogSet.Entry entry : changeSet) {
-                        if (sameUser(entry.getAuthor().getId(), userId)) {
-                            return Involvement.CHANGES;
-                        }
-                    }
-                }
-            } catch (RuntimeException e) {
-                // A broken SCM integration must not break the dashboard
-                return Involvement.NONE;
-            }
-        }
-        return Involvement.NONE;
-    }
-
-    private static boolean startedBy(List<Cause> causes, @CheckForNull String userId) {
-        return userId != null && causes.stream()
-                .anyMatch(cause -> cause instanceof Cause.UserIdCause userIdCause && sameUser(userIdCause.getUserId(), userId));
+    static @CheckForNull String involvement(@NonNull Run<?, ?> run, @CheckForNull User user) {
+        return user == null ? null : RunInvolvement.labelFor(run, user);
     }
 
     /**
-     * Whether two user IDs name the same user. A cause records the name the user signed in with, which can differ
-     * in case from their ID with a security realm that ignores case.
+     * A queued build has no {@link Run} yet, so only its causes can tell whether the user started it.
      */
-    private static boolean sameUser(@CheckForNull String a, @NonNull String b) {
-        return a != null && User.idStrategy().equals(a, b);
-    }
-
-    private static boolean containsUser(@CheckForNull Collection<String> ids, @NonNull String userId) {
-        return ids != null && ids.stream().anyMatch(id -> sameUser(id, userId));
+    private static @CheckForNull String involvement(@NonNull Queue.Item item, @CheckForNull User user) {
+        return user != null && RunInvolvement.StartedByUser.startedBy(item.getCauses(), user.getId())
+                ? RunInvolvement.StartedByUser.label()
+                : null;
     }
 
     /**
