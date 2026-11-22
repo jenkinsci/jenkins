@@ -45,38 +45,50 @@ THE SOFTWARE.
     <d:tag name="run">
       <j:set var="run" value="${attrs.entry.value()}" />
       <j:set var="job" value="${run.parent}" />
+      <!-- Decorator views read the build from the build variable, as they do in a job's build history -->
+      <j:set var="build" value="${run}" />
       <div class="jenkins-item-list__item" page-entry-id="${run.externalizableId}">
-        <div class="app-build-item">
-          <a class="app-build-item__icon" href="${rootURL}/${run.url}console" tooltip="${run.iconColor.description}">
-            <l:icon src="symbol-status-${run.iconColor.iconName}" alt="${run.iconColor.description}" />
-          </a>
-          <div class="jenkins-item-list__item__details" href="${rootURL}/${run.url}">
-            <div class="jenkins-item-list__item__details__text">
-              <a class="jenkins-item-list__item__label" href="${rootURL}/${run.url}">
-                ${it.nameOf(job)}
-                <span class="app-dashboard-run-name">${run.displayName}</span>
-              </a>
-              <div class="jenkins-item-list__item__description">
-                <j:choose>
-                  <j:when test="${run.building}">
-                    <j:set var="remaining" value="${it.remaining(attrs.executor)}" />
-                    <j:choose>
-                      <j:when test="${remaining != null}">
-                        ${%RunningDescription(it.startedAgo(run), remaining)}
-                      </j:when>
-                      <j:otherwise>
-                        ${%RunningDescriptionNoEstimate(it.startedAgo(run))}
-                      </j:otherwise>
-                    </j:choose>
-                  </j:when>
-                  <j:otherwise>
-                    ${%FinishedDescription(it.startedAgo(run), run.durationString)}
-                  </j:otherwise>
-                </j:choose>
-                <local:involvement match="${attrs.entry.involvement()}" />
+        <div class="app-build-item app-build-item--columns">
+          <div class="app-build-item__column app-build-item__column--primary">
+            <a class="app-build-item__icon" href="${rootURL}/${run.url}console" tooltip="${run.iconColor.description}">
+              <l:icon src="symbol-status-${run.iconColor.iconName}" alt="${run.iconColor.description}" />
+            </a>
+            <div class="jenkins-item-list__item__details" href="${rootURL}/${run.url}">
+              <div class="jenkins-item-list__item__details__text">
+                <a class="jenkins-item-list__item__label" href="${rootURL}/${run.url}">
+                  ${it.nameOf(job)}
+                  <span class="app-dashboard-run-name">${run.displayName}</span>
+                </a>
+                <div class="jenkins-item-list__item__description">
+                  <j:choose>
+                    <j:when test="${run.building}">
+                      <j:set var="remaining" value="${it.remaining(attrs.executor)}" />
+                      <j:choose>
+                        <j:when test="${remaining != null}">
+                          ${%RunningDescription(it.startedAgo(run), remaining)}
+                        </j:when>
+                        <j:otherwise>
+                          ${%RunningDescriptionNoEstimate(it.startedAgo(run))}
+                        </j:otherwise>
+                      </j:choose>
+                    </j:when>
+                    <j:otherwise>
+                      ${%FinishedDescription(it.startedAgo(run), run.durationString)}
+                    </j:otherwise>
+                  </j:choose>
+                  <local:involvement match="${attrs.entry.involvement()}" />
+                </div>
               </div>
             </div>
           </div>
+          <!-- The same columns as the build's entry in its job's build history, one per decorator -->
+          <j:forEach var="entryDecorator" items="${it.getEntryDecorators(run)}">
+            <div class="app-build-item__column">
+              <j:if test="${entryDecorator != null}">
+                <st:include from="${entryDecorator.decorator}" it="${entryDecorator}" page="entry.jelly" optional="true" />
+              </j:if>
+            </div>
+          </j:forEach>
           <div class="jenkins-item-list__item__actions">
             <local:markers match="${attrs.entry.involvement()}" />
             <l:actions it="${run}" url="${rootURL}/${run.url}" compact="true" />

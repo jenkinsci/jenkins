@@ -1,0 +1,4 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core">
+  <span class="test-decoration">${it.build.externalizableId} ${build.number}</span>
+</j:jelly>
