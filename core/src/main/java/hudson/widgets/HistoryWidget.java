@@ -53,6 +53,7 @@ import jenkins.widgets.WidgetFactory;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.DoNotUse;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.Header;
 import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest2;
@@ -147,7 +148,7 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
      * Returns one entry per registered {@link HistoryPageEntryDecorator}, in extension order, so that every row
      * renders the same columns. Decorators that aren't applicable to the build are {@code null}.
      */
-    @Restricted(DoNotUse.class)
+    @Restricted(NoExternalUse.class)
     public @NonNull List<HistoryPageEntryDecorator.EntryContext> getEntryDecorators(@NonNull HistoryPageEntry<HistoricalBuild> pageEntry) {
         List<HistoryPageEntryDecorator.EntryContext> entryDecorators = new ArrayList<>();
         HistoricalBuild build = pageEntry.getEntry();

@@ -43,6 +43,11 @@ import jenkins.model.HistoricalBuild;
  * width by default; to let its column shrink rather than be hidden, give the view's root element an explicit
  * CSS {@code min-width}, and the column will be shrunk down to that first.
  *
+ * <p>The experimental dashboard shows the same columns on its rows of recent builds, which come from many jobs.
+ * Its rows are added to the page by script, so scripts in {@code entry.jelly} don't run there. A decorator whose
+ * entries need a script can load it from an optional {@code entryResources.jelly} view, rendered with the
+ * decorator as {@code it}, which the dashboard includes once on its page.
+ *
  * @since 2.589
  */
 public abstract class HistoryPageEntryDecorator implements ExtensionPoint {
