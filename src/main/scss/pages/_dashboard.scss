@@ -226,6 +226,12 @@ div.listview-jobs {
   display: flex;
   flex-direction: column;
   gap: var(--section-padding);
+
+  // Fit a build row to the list, rather than widen it to fit its content, so
+  // that the decorator columns that don't fit are hidden
+  .app-build-item--columns {
+    min-width: 0;
+  }
 }
 
 .app-dashboard-section {
