@@ -30,10 +30,17 @@ import hudson.Extension;
 import hudson.ExtensionList;
 import hudson.ExtensionPoint;
 import hudson.model.Cause;
+import hudson.model.Queue;
 import hudson.model.Run;
 import hudson.model.User;
 import hudson.scm.ChangeLogSet;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.scm.RunWithSCM;
@@ -50,6 +57,8 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
  * so the one with the highest {@link Extension#ordinal()}. The built-in implementations have positive
  * ordinals, so they take precedence over plugins that keep the default.
  *
+ * <p>An implementation can also label queued builds with {@link #getQueuedLabel(Queue.Item, User)}.
+ *
  * <p>The Recent tab asks every implementation about a few hundred builds each time it refreshes, every few
  * seconds, so implementations must be cheap: use what the build and its job already hold in memory, and
  * avoid loading other builds, reading files, or contacting remote services.
@@ -62,6 +71,12 @@ public abstract class RunInvolvement implements ExtensionPoint {
     private static final Logger LOGGER = Logger.getLogger(RunInvolvement.class.getName());
 
     /**
+     * The implementations that have failed, which are logged as a warning the first time only, as the Recent tab
+     * asks them about many builds every few seconds.
+     */
+    private static final Set<String> FAILED = ConcurrentHashMap.newKeySet();
+
+    /**
      * Decides whether a build involves a user.
      *
      * @param run a build the user can see, which may still be running
@@ -70,6 +85,19 @@ public abstract class RunInvolvement implements ExtensionPoint {
      *     or {@code null} if it does not involve them
      */
     public abstract @CheckForNull String getLabel(@NonNull Run<?, ?> run, @NonNull User user);
+
+    /**
+     * Decides whether a queued build involves a user. A queued build has no {@link Run} yet, so only what the
+     * queue item holds, such as its causes, can tell.
+     *
+     * @param item a queued build the user can see
+     * @param user the user viewing the dashboard
+     * @return a short label explaining how the queued build involves the user, or {@code null} if it does not
+     *     involve them, as by default
+     */
+    public @CheckForNull String getQueuedLabel(@NonNull Queue.Item item, @NonNull User user) {
+        return null;
+    }
 
     public static @NonNull ExtensionList<RunInvolvement> all() {
         return ExtensionList.lookup(RunInvolvement.class);
@@ -82,18 +110,45 @@ public abstract class RunInvolvement implements ExtensionPoint {
      */
     @Restricted(NoExternalUse.class)
     public static @CheckForNull String labelFor(@NonNull Run<?, ?> run, @NonNull User user) {
+        return firstLabel(involvement -> involvement.getLabel(run, user), () -> run.toString());
+    }
+
+    /**
+     * Finds how a queued build involves a user, asking each implementation in turn.
+     *
+     * @return the label of the first implementation that matches, or {@code null} if none does
+     */
+    @Restricted(NoExternalUse.class)
+    public static @CheckForNull String labelFor(@NonNull Queue.Item item, @NonNull User user) {
+        return firstLabel(involvement -> involvement.getQueuedLabel(item, user), () -> item.toString());
+    }
+
+    private static @CheckForNull String firstLabel(Function<RunInvolvement, String> label, Supplier<String> subject) {
         for (RunInvolvement involvement : all()) {
             try {
-                String label = involvement.getLabel(run, user);
-                if (label != null) {
-                    return label;
+                String result = label.apply(involvement);
+                if (result != null) {
+                    return result;
                 }
             } catch (RuntimeException | LinkageError e) {
-                // A broken implementation must not break the dashboard
-                LOGGER.log(Level.FINE, e, () -> "Failed to check the involvement of " + run + " with " + involvement);
+                failed(involvement, e, () -> "Failed to check the involvement of " + subject.get() + " with " + involvement);
             }
         }
         return null;
+    }
+
+    private static void failed(RunInvolvement involvement, Throwable e, Supplier<String> message) {
+        // A broken implementation must not break the dashboard
+        Level level = FAILED.add(involvement.getClass().getName()) ? Level.WARNING : Level.FINE;
+        LOGGER.log(level, e, message);
+    }
+
+    /**
+     * Whether two user IDs name the same user. A cause records the name the user signed in with, which can differ
+     * in case from their ID with a security realm that ignores case.
+     */
+    static boolean sameUser(@CheckForNull String a, @NonNull String b) {
+        return a != null && User.idStrategy().equals(a, b);
     }
 
     /**
@@ -107,12 +162,17 @@ public abstract class RunInvolvement implements ExtensionPoint {
             return startedBy(run.getCauses(), user.getId()) ? label() : null;
         }
 
-        static boolean startedBy(@NonNull List<Cause> causes, @NonNull String userId) {
-            return causes.stream()
-                    .anyMatch(cause -> cause instanceof Cause.UserIdCause userIdCause && userId.equals(userIdCause.getUserId()));
+        @Override
+        public String getQueuedLabel(@NonNull Queue.Item item, @NonNull User user) {
+            return startedBy(item.getCauses(), user.getId()) ? label() : null;
         }
 
-        static @NonNull String label() {
+        private static boolean startedBy(@NonNull List<Cause> causes, @NonNull String userId) {
+            return causes.stream()
+                    .anyMatch(cause -> cause instanceof Cause.UserIdCause userIdCause && sameUser(userIdCause.getUserId(), userId));
+        }
+
+        private static @NonNull String label() {
             return Messages.RunInvolvement_StartedByUser();
         }
     }
@@ -126,17 +186,30 @@ public abstract class RunInvolvement implements ExtensionPoint {
     public static final class ChangeAuthor extends RunInvolvement {
         @Override
         public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
-            if (run instanceof RunWithSCM<?, ?> withScm) {
-                String userId = user.getId();
-                for (ChangeLogSet<? extends ChangeLogSet.Entry> changeSet : withScm.getChangeSets()) {
-                    for (ChangeLogSet.Entry entry : changeSet) {
-                        if (userId.equals(entry.getAuthor().getId())) {
-                            return Messages.RunInvolvement_ChangeAuthor();
-                        }
-                    }
+            if (!(run instanceof RunWithSCM<?, ?> withScm)) {
+                return null;
+            }
+            String userId = user.getId();
+            // The culprits of a completed build are stored with it and include the authors of its changes,
+            // so they rule out most builds without reading the changes
+            if (!run.isBuilding() && !withScm.shouldCalculateCulprits() && !contains(withScm.getCulpritIds(), userId)) {
+                return null;
+            }
+            return contains(authorsOf(withScm), userId) ? Messages.RunInvolvement_ChangeAuthor() : null;
+        }
+
+        private static Set<String> authorsOf(RunWithSCM<?, ?> run) {
+            Set<String> ids = new HashSet<>();
+            for (ChangeLogSet<? extends ChangeLogSet.Entry> changeSet : run.getChangeSets()) {
+                for (ChangeLogSet.Entry entry : changeSet) {
+                    ids.add(entry.getAuthor().getId());
                 }
             }
-            return null;
+            return Set.copyOf(ids);
+        }
+
+        private static boolean contains(@CheckForNull Collection<String> ids, String userId) {
+            return ids != null && ids.stream().anyMatch(id -> sameUser(id, userId));
         }
     }
 }
