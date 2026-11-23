@@ -391,13 +391,8 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
         return user == null ? null : RunInvolvement.labelFor(run, user);
     }
 
-    /**
-     * A queued build has no {@link Run} yet, so only its causes can tell whether the user started it.
-     */
     private static @CheckForNull String involvement(@NonNull Queue.Item item, @CheckForNull User user) {
-        return user != null && RunInvolvement.StartedByUser.startedBy(item.getCauses(), user.getId())
-                ? RunInvolvement.StartedByUser.label()
-                : null;
+        return user == null ? null : RunInvolvement.labelFor(item, user);
     }
 
     /**
