@@ -612,9 +612,7 @@ class DashboardTest {
             HtmlPage page = wc.goTo("");
             assertThat(sectionLabels(page, "finished"),
                     contains(startsWith("with-changes"), startsWith("started"), startsWith("other")));
-            String content = page.getWebResponse().getContentAsString();
-            assertThat(content, containsString("Started by you"));
-            assertThat(content, containsString("Includes your changes"));
+            assertThat(involvementLabels(page, "finished"), contains("Includes your changes", "Started by you"));
         }
     }
 
