@@ -36,7 +36,9 @@ import jenkins.model.HistoricalBuild;
  * {@code /hudson/widgets/HistoryWidget/entry-new.jelly}.
  *
  * <p>Implementations may define an {@code entry.jelly} view. That view is rendered with {@link EntryContext}
- * as {@code it}.
+ * as {@code it}, and the build as {@code build}. Read the build from {@code build}, or from the entry of
+ * {@link EntryContext}, rather than from other variables of the job's page, as the view is also rendered
+ * elsewhere.
  *
  * <p>Each decorator is rendered in its own column, sized to fit its widest entry. When there isn't room for
  * every column, later ones are hidden. Like a flex item, a decorator's content can't shrink below its natural
