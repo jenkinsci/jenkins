@@ -95,6 +95,7 @@ class PluginManagerCheckUpdateCenterTest {
         // save current level (to avoid interfering other tests)
         Level pmLevel = pmLogger.getLevel();
         Level rLevel = rLogger.getLevel();
+        int attempts = PluginManager.CHECK_UPDATE_ATTEMPTS;
 
         try {
             // set level to record
@@ -108,9 +109,10 @@ class PluginManagerCheckUpdateCenterTest {
             // the messages has been recorded in the log
             assertThat(logging, LogRecorder.recorded(is(Messages.PluginManager_UpdateSiteChangeLogLevel(Retrier.class.getName()))));
         } finally {
-            // restore level
+            // restore level and attempts
             pmLogger.setLevel(pmLevel);
             rLogger.setLevel(rLevel);
+            PluginManager.CHECK_UPDATE_ATTEMPTS = attempts;
         }
     }
 
@@ -144,9 +146,10 @@ class PluginManagerCheckUpdateCenterTest {
 
         Jenkins.get().getPluginManager().doCheckUpdatesServer();
 
+        // each message names its update site
         assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(), allOf(
-                containsString("IOException: Server returned HTTP response code: 502"),
-                containsString("JSONException: Unquotted string 'wrongjson'")));
+                containsString("BrokenUpdateSite: IOException: Server returned HTTP response code: 502"),
+                containsString("WrongJsonUpdateSite: JSONException: Unquotted string 'wrongjson'")));
     }
 
     @Test
@@ -185,15 +188,15 @@ class PluginManagerCheckUpdateCenterTest {
             Jenkins.get().getUpdateCenter().getSites().add(working);
 
             // A failed signature check is returned as an error, not thrown
-            FormValidation signatureError = badSignature.updateDirectlyNow();
-            assertThat(signatureError.kind, is(FormValidation.Kind.ERROR));
+            assertThat(badSignature.updateDirectlyNow().kind, is(FormValidation.Kind.ERROR));
 
             Jenkins.get().getPluginManager().doCheckUpdatesServer();
 
             assertNotNull(working.getData(), "the update site after the failing one is checked too");
             assertTrue(ExtensionList.lookupSingleton(WorkingDownloadable.class).updated, "the downloadables are updated too");
-            assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
-                    containsString(signatureError.getMessage()));
+            assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(), allOf(
+                    containsString("Signature verification failed in update site"),
+                    containsString("BadSignatureUpdateSite")));
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
         }

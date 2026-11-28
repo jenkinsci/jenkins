@@ -2177,30 +2177,37 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
 
     private FormValidation checkUpdatesServer() throws Exception {
         // Check every update site and every downloadable, even when one of them fails (JENKINS-42896)
-        List<FormValidation> failures = new ArrayList<>();
+        List<Map.Entry<String, FormValidation>> siteFailures = new ArrayList<>();
         for (UpdateSite site : Jenkins.get().getUpdateCenter().getSites()) {
             try {
                 FormValidation v = site.updateDirectlyNow();
                 if (v.kind != FormValidation.Kind.OK) {
-                    failures.add(v);
+                    siteFailures.add(Map.entry(site.getId(), v));
                 }
             } catch (IOException | RuntimeException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw e;
+                }
                 LOGGER.log(Level.WARNING, "Failed to check the update site " + site.getId(), e);
-                failures.add(checkUpdatesServerError(e));
+                siteFailures.add(Map.entry(site.getId(), checkUpdatesServerError(e)));
             }
         }
+        List<FormValidation> downloadableFailures = new ArrayList<>();
         for (DownloadService.Downloadable d : DownloadService.Downloadable.all()) {
             try {
                 FormValidation v = d.updateNow();
                 if (v.kind != FormValidation.Kind.OK) {
-                    failures.add(v);
+                    downloadableFailures.add(v);
                 }
             } catch (IOException | RuntimeException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw e;
+                }
                 LOGGER.log(Level.WARNING, "Failed to update the downloadable " + d.getId(), e);
-                failures.add(checkUpdatesServerError(e));
+                downloadableFailures.add(checkUpdatesServerError(e));
             }
         }
-        return combineCheckUpdatesServerFailures(failures);
+        return combineCheckUpdatesServerFailures(siteFailures, downloadableFailures);
     }
 
     /**
@@ -2216,21 +2223,34 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
      * {@link FormValidation#aggregate} is not used, because its result has no message,
      * and {@link #doCheckUpdatesServer} logs and shows {@link FormValidation#getMessage}.
      */
-    private static FormValidation combineCheckUpdatesServerFailures(List<FormValidation> failures) {
+    private static FormValidation combineCheckUpdatesServerFailures(List<Map.Entry<String, FormValidation>> siteFailures,
+                                                                    List<FormValidation> downloadableFailures) {
+        List<FormValidation> failures = new ArrayList<>();
+        siteFailures.forEach(failure -> failures.add(failure.getValue()));
+        failures.addAll(downloadableFailures);
         if (failures.isEmpty()) {
             return FormValidation.ok();
         }
         if (failures.size() == 1) {
             return failures.getFirst();
         }
+        // Identical messages are shown once, e.g. the same warning from many tool installers
         Set<String> messages = new LinkedHashSet<>();
-        boolean error = false;
-        for (FormValidation failure : failures) {
-            messages.add(failure.getMessage() != null ? failure.getMessage() : failure.renderHtml());
-            error |= failure.kind == FormValidation.Kind.ERROR;
+        for (Map.Entry<String, FormValidation> failure : siteFailures) {
+            String message = checkUpdatesServerMessage(failure.getValue());
+            // Name the update site when more than one failed, so they can be told apart
+            messages.add(siteFailures.size() > 1 ? Util.escape(failure.getKey()) + ": " + message : message);
+        }
+        for (FormValidation failure : downloadableFailures) {
+            messages.add(checkUpdatesServerMessage(failure));
         }
         String message = String.join("; ", messages);
+        boolean error = failures.stream().anyMatch(failure -> failure.kind == FormValidation.Kind.ERROR);
         return error ? FormValidation.errorWithMarkup(message) : FormValidation.warningWithMarkup(message);
+    }
+
+    private static String checkUpdatesServerMessage(FormValidation failure) {
+        return failure.getMessage() != null ? failure.getMessage() : failure.renderHtml();
     }
 
     /**
