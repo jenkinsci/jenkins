@@ -2219,7 +2219,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 if (v.kind != FormValidation.Kind.OK) {
                     failures.add(new CheckUpdatesServerFailure(name, v));
                 }
-            } catch (IOException | RuntimeException e) {
+            } catch (IOException | RuntimeException | LinkageError e) {
+                // A LinkageError comes from an incompatible plugin; it should not stop the other checks either
                 LOGGER.log(checkUpdatesServerLogLevel(), "Failed to check the update site " + site.getId(), e);
                 failures.add(new CheckUpdatesServerFailure(name, checkUpdatesServerError(e)));
             }
@@ -2235,7 +2236,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                     // The result of a downloadable describes the problem itself
                     failures.add(new CheckUpdatesServerFailure(null, v));
                 }
-            } catch (IOException | RuntimeException e) {
+            } catch (IOException | RuntimeException | LinkageError e) {
                 LOGGER.log(checkUpdatesServerLogLevel(), "Failed to update the downloadable " + d.getId(), e);
                 // An exception does not say which downloadable failed
                 failures.add(new CheckUpdatesServerFailure(d.getId(), checkUpdatesServerError(e)));
@@ -2265,17 +2266,25 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     }
 
     /**
-     * Turns an exception thrown while checking an update site or a downloadable into an error.
+     * The text of a thrown {@link FormValidation} that is not an error, or its kind if it has no text, such as {@link FormValidation#ok()}.
+     */
+    private static String checkUpdatesServerThrownText(FormValidation failure) {
+        String text = checkUpdatesServerText(failure);
+        return text.isEmpty() ? failure.kind.toString() : text;
+    }
+
+    /**
+     * Turns an exception or a {@link LinkageError} thrown while checking an update site or a downloadable into an error.
      * The exception message is plain text, so it is escaped like the message of any other {@link FormValidation#error(String)}.
      * A thrown {@link FormValidation} error is used as it is, because its message is HTML already.
      * A thrown warning or OK is still a failure, so it becomes an error named like other exceptions,
      * since the class of a {@link FormValidation} has no simple name.
      */
-    private static FormValidation checkUpdatesServerError(Exception e) {
+    private static FormValidation checkUpdatesServerError(Throwable e) {
         if (e instanceof FormValidation failure) {
             return failure.kind == FormValidation.Kind.ERROR
                     ? failure
-                    : FormValidation.error(FormValidation.class.getSimpleName() + ": " + checkUpdatesServerText(failure));
+                    : FormValidation.error(FormValidation.class.getSimpleName() + ": " + checkUpdatesServerThrownText(failure));
         }
         return FormValidation.error(e.getClass().getSimpleName() + ": " + e.getLocalizedMessage());
     }
@@ -2283,7 +2292,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     /**
      * Combines the failures of one check into a single result.
      * {@link FormValidation#aggregate} is not used, because its result has no message,
-     * and {@link #doCheckUpdatesServer} logs and shows the message.
+     * and {@link #checkUpdatesServerNow} logs and returns the message.
      */
     private static FormValidation combineCheckUpdatesServerFailures(List<CheckUpdatesServerFailure> failures) {
         if (failures.isEmpty()) {

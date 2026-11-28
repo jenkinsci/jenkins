@@ -309,6 +309,10 @@ public class UpdateSite {
                             "(update site\\s+).*?(\\s+Path)",
                             "$1" + Matcher.quoteReplacement(escapedUrl) + "$2"
                     );
+                    if (updatedMessage.equals(message)) {
+                        // The pattern did not match, for example because " Path" comes first, so the URL is added at the end
+                        updatedMessage = message + " (URL: " + escapedUrl + ")";
+                    }
                 } else {
                     // Do not alter message structure; only add URL context
                     updatedMessage = message + " (URL: " + escapedUrl + ")";

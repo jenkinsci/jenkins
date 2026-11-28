@@ -61,6 +61,7 @@ import java.util.zip.ZipInputStream;
 import jenkins.model.Jenkins;
 import jenkins.security.UpdateSiteWarningsConfiguration;
 import jenkins.security.UpdateSiteWarningsMonitor;
+import jenkins.util.JSONSignatureValidator;
 import net.sf.json.JSONObject;
 import org.apache.commons.io.FilenameUtils;
 import org.eclipse.jetty.http.HttpHeader;
@@ -361,6 +362,38 @@ public class UpdateSiteTest {
 
         assertEquals(FormValidation.Kind.ERROR, validation.kind);
         assertThat(validation.getMessage(), containsString("(URL: null)"));
+    }
+
+    @Test
+    void signatureVerificationFailureAddsUrlWhenPathPatternDoesNotMatch() throws Exception {
+        // " Path" comes before "update site", so the site identifier cannot be replaced and the URL is added at the end
+        UpdateSite site = new FixedResultUpdateSite("https://example.org/update-center.json",
+                "Trust Path is broken for update site 'default'");
+
+        FormValidation validation = site.verifySignatureInternal(new JSONObject());
+
+        assertEquals(FormValidation.Kind.ERROR, validation.kind);
+        assertThat(validation.getMessage(), containsString("Trust Path is broken for update site"));
+        assertThat(validation.getMessage(), containsString("(URL: https://example.org/update-center.json)"));
+    }
+
+    private static final class FixedResultUpdateSite extends UpdateSite {
+        private final String error;
+
+        FixedResultUpdateSite(String url, String error) {
+            super(UpdateCenter.ID_DEFAULT, url);
+            this.error = error;
+        }
+
+        @Override
+        protected JSONSignatureValidator getJsonSignatureValidator(String name) {
+            return new JSONSignatureValidator("test") {
+                @Override
+                public FormValidation verifySignature(JSONObject o) {
+                    return FormValidation.error(error);
+                }
+            };
+        }
     }
 
     @Test

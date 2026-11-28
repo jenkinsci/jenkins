@@ -6,9 +6,9 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.model.DownloadService;
@@ -170,12 +170,15 @@ class PluginManagerCheckUpdateCenterTest {
             // Both downloadables fail, so whichever of them comes first, the other one is only updated if the check continues
             FirstFailingDownloadable first = ExtensionList.lookupSingleton(FirstFailingDownloadable.class);
             SecondFailingDownloadable second = ExtensionList.lookupSingleton(SecondFailingDownloadable.class);
+            IncompatibleDownloadable incompatible = ExtensionList.lookupSingleton(IncompatibleDownloadable.class);
             assertTrue(first.updated);
             assertTrue(second.updated);
+            assertTrue(incompatible.updated);
             // Each exception is shown with its downloadable, and as the plain text it was thrown with
             assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(), allOf(
                     containsString(first.getId() + ": IOException: first downloadable failed"),
-                    containsString(second.getId() + ": IOException: second downloadable failed: <b> & 'c'")));
+                    containsString(second.getId() + ": IOException: second downloadable failed: <b> & 'c'"),
+                    containsString(incompatible.getId() + ": NoClassDefFoundError: missing/PluginClass")));
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
         }
@@ -232,7 +235,7 @@ class PluginManagerCheckUpdateCenterTest {
     @Test
     @Issue("JENKINS-42896")
     void checkUpdatesServerStopsWhenInterrupted() throws Exception {
-        UpdateSite later = new UpdateSite("LaterUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json");
+        RecordingUpdateSite later = new RecordingUpdateSite("LaterUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json");
         Jenkins.get().getUpdateCenter().getSites().clear();
         Jenkins.get().getUpdateCenter().getSites().add(new InterruptingUpdateSite("InterruptingUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json"));
         Jenkins.get().getUpdateCenter().getSites().add(later);
@@ -246,7 +249,7 @@ class PluginManagerCheckUpdateCenterTest {
         }
 
         assertTrue(interrupted, "the interrupt flag is kept");
-        assertNull(later.getData(), "the update sites after the interruption are not checked");
+        assertFalse(later.checked, "the update sites after the interruption are not checked");
         assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(), allOf(
                 containsString("InterruptingUpdateSite: interrupting site failed"),
                 containsString(Messages.PluginManager_CheckUpdateServerInterrupted())));
@@ -294,7 +297,7 @@ class PluginManagerCheckUpdateCenterTest {
 
         // A thrown FormValidation is a failure whatever its kind, so the check does not count as a success
         assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
-                is(Messages.PluginManager_CheckUpdateServerError("FormValidation:")));
+                is(Messages.PluginManager_CheckUpdateServerError("FormValidation: OK")));
     }
 
     @Test
@@ -373,6 +376,23 @@ class PluginManagerCheckUpdateCenterTest {
         @Override
         public FormValidation updateDirectlyNow() throws IOException {
             throw FormValidation.error("It's broken");
+        }
+    }
+
+    /**
+     * An update site that only records that it was checked.
+     */
+    private static final class RecordingUpdateSite extends UpdateSite {
+        private boolean checked;
+
+        RecordingUpdateSite(String id, String url) {
+            super(id, url);
+        }
+
+        @Override
+        public FormValidation updateDirectlyNow() {
+            checked = true;
+            return FormValidation.ok();
         }
     }
 
@@ -457,6 +477,18 @@ class PluginManagerCheckUpdateCenterTest {
         public FormValidation updateNow() throws IOException {
             updated = true;
             throw new IOException("first downloadable failed");
+        }
+    }
+
+    @TestExtension("checkUpdatesServerContinuesAfterFailingDownloadable")
+    public static final class IncompatibleDownloadable extends DownloadService.Downloadable {
+        private boolean updated;
+
+        @Override
+        public FormValidation updateNow() {
+            updated = true;
+            // What a downloadable of a plugin that does not match the installed core throws
+            throw new NoClassDefFoundError("missing/PluginClass");
         }
     }
 
