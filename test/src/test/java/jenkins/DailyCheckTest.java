@@ -59,7 +59,7 @@ class DailyCheckTest {
             j.jenkins.getUpdateCenter().getSites().clear();
             j.jenkins.getUpdateCenter().getSites().add(new InterruptingUpdateSite("InterruptingUpdateSite", j.getURL() + "missing/update-center.json"));
 
-            // Like the task log of AsyncPeriodicWork, this writes through a file channel, which fails while the thread is interrupted
+            // A task log file, like the one of AsyncPeriodicWork, written while the thread is interrupted
             StreamTaskListener listener = new StreamTaskListener(logFile);
             try {
                 ExtensionList.lookupSingleton(DailyCheck.class).execute(listener);
