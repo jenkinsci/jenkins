@@ -189,13 +189,19 @@ public class Search implements StaplerProxy {
             List<String> segments = getSegments(curItem, scope);
             String name = segments.removeLast();
 
+            ActionSearchItem actionItem = curItem.item instanceof ActionSearchItem a ? a : null;
+            String url = actionItem != null && (actionItem.link() == null || actionItem.isAbsoluteLink()) ? actionItem.link() : curItem.getUrl();
+
             Item item;
             if (iconName.startsWith("symbol")) {
-                item = new Item(name, curItem.getUrl(), renderSymbol(iconName), "symbol", group, description);
+                item = new Item(name, url, renderSymbol(iconName), "symbol", group, description);
             } else {
-                item = new Item(name, curItem.getUrl(), iconName, "image", group, description);
+                item = new Item(name, url, iconName, "image", group, description);
             }
             item.setSearchScope(isSearchScope(curItem.item));
+            if (actionItem != null) {
+                item.setMenuItem(actionItem.getMenuItemJson());
+            }
             item.parent = segments.isEmpty() ? null : segments;
             if (!seen.add(String.join("/", segments) + "/" + name + " " + item.getUrl())) {
                 continue;
@@ -320,9 +326,12 @@ public class Search implements StaplerProxy {
     }
 
     private static List<SuggestedItem> suggestScoped(SearchableModelObject scope, String query) {
-        SearchIndex index = scope instanceof SearchScope searchScope ? searchScope.getScopedSearchIndex() : scope.getSearchIndex();
-        List<SearchItem> items = new ArrayList<>();
-        index.suggest(query == null ? "" : query.trim(), items);
+        String token = query == null ? "" : query.trim();
+        List<SearchItem> items = new ArrayList<>(ActionSearchItem.of(scope, token));
+        if (!(scope instanceof Jenkins)) {
+            SearchIndex index = scope instanceof SearchScope searchScope ? searchScope.getScopedSearchIndex() : scope.getSearchIndex();
+            index.suggest(token, items);
+        }
 
         SuggestedItem scopeItem = SuggestedItem.build(null, scope);
         List<SuggestedItem> result = new ArrayList<>();
@@ -385,6 +394,8 @@ public class Search implements StaplerProxy {
 
         private boolean searchScope;
 
+        private String menuItem;
+
         @Exported
         public List<String> parent;
 
@@ -423,6 +434,16 @@ public class Search implements StaplerProxy {
 
         void setSearchScope(boolean searchScope) {
             this.searchScope = searchScope;
+        }
+
+        @Exported
+        @Restricted(NoExternalUse.class)
+        public String getMenuItem() {
+            return menuItem;
+        }
+
+        void setMenuItem(String menuItem) {
+            this.menuItem = menuItem;
         }
 
         @Exported
