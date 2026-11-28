@@ -4,8 +4,10 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.model.DownloadService;
@@ -130,8 +132,9 @@ class PluginManagerCheckUpdateCenterTest {
             Jenkins.get().getPluginManager().doCheckUpdatesServer();
 
             assertNotNull(working.getData(), "the update site after the failing one is checked too");
+            // A single failing update site is not named, even though the downloadables warn about it too
             assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
-                    containsString("IOException: Server returned HTTP response code: 502"));
+                    containsString(Messages.PluginManager_CheckUpdateServerError("IOException: Server returned HTTP response code: 502")));
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
         }
@@ -202,6 +205,45 @@ class PluginManagerCheckUpdateCenterTest {
         }
     }
 
+    @Test
+    @Issue("JENKINS-42896")
+    void checkUpdatesServerShowsIdenticalMessagesOnce() throws Exception {
+        boolean oldValueSignatureCheck = DownloadService.signatureCheck;
+        try {
+            DownloadService.signatureCheck = false;
+            Jenkins.get().getUpdateCenter().getSites().clear();
+            Jenkins.get().getUpdateCenter().getSites().add(new UpdateSite("WorkingUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json"));
+
+            Jenkins.get().getPluginManager().doCheckUpdatesServer();
+
+            String error = Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters();
+            assertThat(error, containsString("same warning"));
+            assertEquals(error.indexOf("same warning"), error.lastIndexOf("same warning"), "the warning is shown once");
+        } finally {
+            DownloadService.signatureCheck = oldValueSignatureCheck;
+        }
+    }
+
+    @Test
+    @Issue("JENKINS-42896")
+    void checkUpdatesServerStopsWhenInterrupted() throws Exception {
+        UpdateSite later = new UpdateSite("LaterUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json");
+        Jenkins.get().getUpdateCenter().getSites().clear();
+        Jenkins.get().getUpdateCenter().getSites().add(new InterruptingUpdateSite("InterruptingUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json"));
+        Jenkins.get().getUpdateCenter().getSites().add(later);
+
+        try {
+            Jenkins.get().getPluginManager().doCheckUpdatesServer();
+        } finally {
+            assertTrue(Thread.interrupted(), "the interrupt flag is kept");
+        }
+
+        assertNull(later.getData(), "the update sites after the interruption are not checked");
+        assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(), allOf(
+                containsString("interrupting site failed"),
+                containsString("The update check was interrupted")));
+    }
+
     /**
      * Check the update site.
      * @param urlUpdateSite If null, use the default update site, otherwise, use this update site.
@@ -245,6 +287,37 @@ class PluginManagerCheckUpdateCenterTest {
         @Override
         public FormValidation updateDirectlyNow() throws IOException {
             return updateDirectlyNow(true);
+        }
+    }
+
+    /**
+     * An update site that interrupts the current thread and fails while it is checked.
+     */
+    private static final class InterruptingUpdateSite extends UpdateSite {
+        InterruptingUpdateSite(String id, String url) {
+            super(id, url);
+        }
+
+        @Override
+        public FormValidation updateDirectlyNow() {
+            Thread.currentThread().interrupt();
+            return FormValidation.error("interrupting site failed");
+        }
+    }
+
+    @TestExtension("checkUpdatesServerShowsIdenticalMessagesOnce")
+    public static final class FirstWarningDownloadable extends DownloadService.Downloadable {
+        @Override
+        public FormValidation updateNow() {
+            return FormValidation.warning("same warning");
+        }
+    }
+
+    @TestExtension("checkUpdatesServerShowsIdenticalMessagesOnce")
+    public static final class SecondWarningDownloadable extends DownloadService.Downloadable {
+        @Override
+        public FormValidation updateNow() {
+            return FormValidation.warning("same warning");
         }
     }
 
@@ -330,7 +403,7 @@ class PluginManagerCheckUpdateCenterTest {
     }
 
     @TestExtension({"updateSiteRightJsonTest", "checkUpdatesServerContinuesAfterFailingUpdateSite", "checkUpdatesServerContinuesAfterFailingDownloadable",
-            "checkUpdatesServerContinuesAfterUpdateSiteReturnsError"})
+            "checkUpdatesServerContinuesAfterUpdateSiteReturnsError", "checkUpdatesServerShowsIdenticalMessagesOnce"})
     public static final class ReturnRightJsonUpdateCenterAction implements RootAction {
 
         @Override

@@ -2178,34 +2178,41 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     private FormValidation checkUpdatesServer() throws Exception {
         // Check every update site and every downloadable, even when one of them fails (JENKINS-42896)
         List<Map.Entry<String, FormValidation>> siteFailures = new ArrayList<>();
+        List<FormValidation> downloadableFailures = new ArrayList<>();
+        boolean interrupted = false;
         for (UpdateSite site : Jenkins.get().getUpdateCenter().getSites()) {
+            if (Thread.currentThread().isInterrupted()) {
+                interrupted = true;
+                break;
+            }
             try {
                 FormValidation v = site.updateDirectlyNow();
                 if (v.kind != FormValidation.Kind.OK) {
                     siteFailures.add(Map.entry(site.getId(), v));
                 }
             } catch (IOException | RuntimeException e) {
-                if (Thread.currentThread().isInterrupted()) {
-                    throw e;
-                }
                 LOGGER.log(Level.WARNING, "Failed to check the update site " + site.getId(), e);
                 siteFailures.add(Map.entry(site.getId(), checkUpdatesServerError(e)));
             }
         }
-        List<FormValidation> downloadableFailures = new ArrayList<>();
         for (DownloadService.Downloadable d : DownloadService.Downloadable.all()) {
+            if (interrupted || Thread.currentThread().isInterrupted()) {
+                interrupted = true;
+                break;
+            }
             try {
                 FormValidation v = d.updateNow();
                 if (v.kind != FormValidation.Kind.OK) {
                     downloadableFailures.add(v);
                 }
             } catch (IOException | RuntimeException e) {
-                if (Thread.currentThread().isInterrupted()) {
-                    throw e;
-                }
                 LOGGER.log(Level.WARNING, "Failed to update the downloadable " + d.getId(), e);
                 downloadableFailures.add(checkUpdatesServerError(e));
             }
+        }
+        if (interrupted) {
+            // Stop, but still report what failed before the interruption
+            downloadableFailures.add(FormValidation.error("The update check was interrupted"));
         }
         return combineCheckUpdatesServerFailures(siteFailures, downloadableFailures);
     }
@@ -2239,7 +2246,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
         for (Map.Entry<String, FormValidation> failure : siteFailures) {
             String message = checkUpdatesServerMessage(failure.getValue());
             // Name the update site when more than one failed, so they can be told apart
-            messages.add(siteFailures.size() > 1 ? Util.escape(failure.getKey()) + ": " + message : message);
+            messages.add(siteFailures.size() > 1 ? failure.getKey() + ": " + message : message);
         }
         for (FormValidation failure : downloadableFailures) {
             messages.add(checkUpdatesServerMessage(failure));
