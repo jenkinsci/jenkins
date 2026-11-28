@@ -80,6 +80,8 @@ class PluginManagerTest {
                 PluginManager.checkUpdatesServerText(FormValidation.errorWithMarkup("&#65;&#x42; &bogus; &#1114112; &#0; &#xD800;")));
         // Only tags are removed, so a '<' that starts no tag is kept with the text after it
         assertEquals("1 < 2 and 3 > 2", PluginManager.checkUpdatesServerText(FormValidation.errorWithMarkup("1 < 2 and 3 > 2")));
+        // Characters that may not appear in a page are left out, such as control characters from a response body
+        assertEquals("abc", PluginManager.checkUpdatesServerText(FormValidation.error("a\u0000b\u001bc")));
         // The items of an aggregated result do not run together
         assertEquals("A\nB", PluginManager.checkUpdatesServerText(FormValidation.aggregate(List.of(FormValidation.warning("A"), FormValidation.warning("B")))));
     }

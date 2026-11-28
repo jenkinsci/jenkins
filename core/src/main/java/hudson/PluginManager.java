@@ -2171,6 +2171,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             if (!FormValidation.Kind.OK.equals(result.kind)) {
                 // The message of a FormValidation is HTML, but the log and the plugin manager show plain text
                 String message = checkUpdatesServerText(result);
+                // The plain text leaves out the hidden details of a failure created from an exception, such as its stack trace
+                LOGGER.log(Level.FINE, "Update check failed: {0}", result);
                 if (Thread.currentThread().isInterrupted()) {
                     // The check was cut short, for example while Jenkins shuts down, also when it happened
                     // between two attempts, so it is said so, and it is not logged as a failure of the update sites
@@ -2219,8 +2221,9 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 if (v.kind != FormValidation.Kind.OK) {
                     failures.add(new CheckUpdatesServerFailure(name, v));
                 }
-            } catch (IOException | RuntimeException | LinkageError e) {
-                // A LinkageError comes from an incompatible plugin; it should not stop the other checks either
+            } catch (Exception | LinkageError e) {
+                // Any exception, including checked ones a plugin written in another JVM language may throw,
+                // and a LinkageError from an incompatible plugin should not stop the other checks either
                 LOGGER.log(checkUpdatesServerLogLevel(), "Failed to check the update site " + site.getId(), e);
                 failures.add(new CheckUpdatesServerFailure(name, checkUpdatesServerError(e)));
             }
@@ -2236,7 +2239,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                     // The result of a downloadable describes the problem itself
                     failures.add(new CheckUpdatesServerFailure(null, v));
                 }
-            } catch (IOException | RuntimeException | LinkageError e) {
+            } catch (Exception | LinkageError e) {
                 LOGGER.log(checkUpdatesServerLogLevel(), "Failed to update the downloadable " + d.getId(), e);
                 // An exception does not say which downloadable failed
                 failures.add(new CheckUpdatesServerFailure(d.getId(), checkUpdatesServerError(e)));
@@ -2342,9 +2345,12 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
         html = CHECK_UPDATES_SERVER_HIDDEN_DETAILS.matcher(html).replaceAll("");
         html = CHECK_UPDATES_SERVER_LINE_BREAK.matcher(html).replaceAll("\n");
         html = CHECK_UPDATES_SERVER_TAG.matcher(html).replaceAll("");
-        return CHECK_UPDATES_SERVER_ENTITY.matcher(html)
-                .replaceAll(entity -> Matcher.quoteReplacement(decodeCheckUpdatesServerEntity(entity.group(1), entity.group())))
-                .strip();
+        String text = CHECK_UPDATES_SERVER_ENTITY.matcher(html)
+                .replaceAll(entity -> Matcher.quoteReplacement(decodeCheckUpdatesServerEntity(entity.group(1), entity.group())));
+        // Leave out characters that may not appear in a page, such as control characters from a response body in an exception message
+        StringBuilder valid = new StringBuilder(text.length());
+        text.codePoints().filter(PluginManager::isCheckUpdatesServerTextCharacter).forEach(valid::appendCodePoint);
+        return valid.toString().strip();
     }
 
     /**
@@ -2382,7 +2388,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
 
     /**
      * Returns the last error raised during the update sites checking.
-     * @return the last error message
+     * @return the last error message as plain text, which has to be escaped wherever it is shown as HTML,
+     *         or {@code null} if the last check succeeded
      */
     public String getLastErrorCheckUpdateCenters() {
         return lastErrorCheckUpdateCenters;

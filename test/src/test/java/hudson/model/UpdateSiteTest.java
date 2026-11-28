@@ -377,12 +377,36 @@ public class UpdateSiteTest {
         assertThat(validation.getMessage(), containsString("(URL: https://example.org/update-center.json)"));
     }
 
+    @Test
+    void signatureVerificationFailureKeepsHiddenDetailsHidden() throws Exception {
+        // " Path" appears only in the hidden stack trace, so the site identifier is kept, the details stay hidden, and the URL is added at the end
+        UpdateSite site = new FixedResultUpdateSite("https://example.org/update-center.json",
+                FormValidation.error(new Exception("Path does not chain"), "Signature failed in update site 'x'"));
+
+        String message = site.verifySignatureInternal(new JSONObject()).getMessage();
+
+        assertThat(message, containsString("Signature failed in update site &#039;x&#039;"));
+        assertThat(message, containsString("<pre style='display:none'>"));
+        assertTrue(message.endsWith(" (URL: https://example.org/update-center.json)"), message);
+    }
+
+    @Test
+    void signatureVerificationFailureAddsMissingUrlEvenIfTheMessageSaysNull() throws Exception {
+        UpdateSite site = new FixedResultUpdateSite(null, FormValidation.error("Signature verification failed: null"));
+
+        assertThat(site.verifySignatureInternal(new JSONObject()).getMessage(), containsString("(URL: null)"));
+    }
+
     private static final class FixedResultUpdateSite extends UpdateSite {
-        private final String error;
+        private final FormValidation result;
 
         FixedResultUpdateSite(String url, String error) {
+            this(url, FormValidation.error(error));
+        }
+
+        FixedResultUpdateSite(String url, FormValidation result) {
             super(UpdateCenter.ID_DEFAULT, url);
-            this.error = error;
+            this.result = result;
         }
 
         @Override
@@ -390,7 +414,7 @@ public class UpdateSiteTest {
             return new JSONSignatureValidator("test") {
                 @Override
                 public FormValidation verifySignature(JSONObject o) {
-                    return FormValidation.error(error);
+                    return result;
                 }
             };
         }

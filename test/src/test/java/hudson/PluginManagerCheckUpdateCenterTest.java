@@ -20,6 +20,7 @@ import hudson.util.HttpResponses;
 import hudson.util.Retrier;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
@@ -171,14 +172,17 @@ class PluginManagerCheckUpdateCenterTest {
             FirstFailingDownloadable first = ExtensionList.lookupSingleton(FirstFailingDownloadable.class);
             SecondFailingDownloadable second = ExtensionList.lookupSingleton(SecondFailingDownloadable.class);
             IncompatibleDownloadable incompatible = ExtensionList.lookupSingleton(IncompatibleDownloadable.class);
+            CheckedExceptionDownloadable checked = ExtensionList.lookupSingleton(CheckedExceptionDownloadable.class);
             assertTrue(first.updated);
             assertTrue(second.updated);
             assertTrue(incompatible.updated);
+            assertTrue(checked.updated);
             // Each exception is shown with its downloadable, and as the plain text it was thrown with
             assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(), allOf(
                     containsString(first.getId() + ": IOException: first downloadable failed"),
                     containsString(second.getId() + ": IOException: second downloadable failed: <b> & 'c'"),
-                    containsString(incompatible.getId() + ": NoClassDefFoundError: missing/PluginClass")));
+                    containsString(incompatible.getId() + ": NoClassDefFoundError: missing/PluginClass"),
+                    containsString(checked.getId() + ": URISyntaxException: not declared: input")));
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
         }
@@ -478,6 +482,23 @@ class PluginManagerCheckUpdateCenterTest {
             updated = true;
             throw new IOException("first downloadable failed");
         }
+    }
+
+    @TestExtension("checkUpdatesServerContinuesAfterFailingDownloadable")
+    public static final class CheckedExceptionDownloadable extends DownloadService.Downloadable {
+        private boolean updated;
+
+        @Override
+        public FormValidation updateNow() {
+            updated = true;
+            // A checked exception that updateNow() does not declare, as code in another JVM language may throw
+            throw PluginManagerCheckUpdateCenterTest.<RuntimeException>sneakyThrow(new URISyntaxException("input", "not declared"));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> T sneakyThrow(Throwable t) throws T {
+        throw (T) t;
     }
 
     @TestExtension("checkUpdatesServerContinuesAfterFailingDownloadable")

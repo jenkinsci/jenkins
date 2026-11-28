@@ -300,13 +300,14 @@ public class UpdateSite {
                 String escapedUrl = Util.escape(siteUrl);
                 String updatedMessage;
 
-                if (PluginManager.checkUpdatesServerText(result).contains(siteUrl)) {
+                if (getUrl() != null && !siteUrl.isBlank() && PluginManager.checkUpdatesServerText(result).contains(siteUrl)) {
                     // The visible text names the URL already; a URL only in the hidden details of an exception does not count
                     updatedMessage = message;
                 } else if (message.contains("update site") && message.contains(" Path")) {
                     // Ensure the update site URL is included in error messages by replacing the site identifier in messages of the 'update site … Path' pattern or appending it otherwise.
+                    // The site identifier contains no tag, so the match stops before the hidden details of a failure created from an exception.
                     updatedMessage = message.replaceAll(
-                            "(update site\\s+).*?(\\s+Path)",
+                            "(update site\\s+)[^<]*?(\\s+Path)",
                             "$1" + Matcher.quoteReplacement(escapedUrl) + "$2"
                     );
                     if (updatedMessage.equals(message)) {
