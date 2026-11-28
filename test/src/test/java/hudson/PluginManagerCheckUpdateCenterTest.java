@@ -171,6 +171,34 @@ class PluginManagerCheckUpdateCenterTest {
         }
     }
 
+    @Test
+    @Issue("JENKINS-42896")
+    void checkUpdatesServerContinuesAfterUpdateSiteReturnsError() throws Exception {
+        boolean oldValueSignatureCheck = DownloadService.signatureCheck;
+        try {
+            DownloadService.signatureCheck = false;
+            String url = Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json";
+            UpdateSite badSignature = new SignatureCheckingUpdateSite("BadSignatureUpdateSite", url);
+            UpdateSite working = new UpdateSite("WorkingUpdateSite", url);
+            Jenkins.get().getUpdateCenter().getSites().clear();
+            Jenkins.get().getUpdateCenter().getSites().add(badSignature);
+            Jenkins.get().getUpdateCenter().getSites().add(working);
+
+            // A failed signature check is returned as an error, not thrown
+            FormValidation signatureError = badSignature.updateDirectlyNow();
+            assertThat(signatureError.kind, is(FormValidation.Kind.ERROR));
+
+            Jenkins.get().getPluginManager().doCheckUpdatesServer();
+
+            assertNotNull(working.getData(), "the update site after the failing one is checked too");
+            assertTrue(ExtensionList.lookupSingleton(WorkingDownloadable.class).updated, "the downloadables are updated too");
+            assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
+                    containsString(signatureError.getMessage()));
+        } finally {
+            DownloadService.signatureCheck = oldValueSignatureCheck;
+        }
+    }
+
     /**
      * Check the update site.
      * @param urlUpdateSite If null, use the default update site, otherwise, use this update site.
@@ -201,6 +229,31 @@ class PluginManagerCheckUpdateCenterTest {
 
         // Check the logs (attempted CHECK_UPDATE_ATTEMPTS times). The second argument, the exception does't matter to test the message in the log
         assertNotEquals(isSuccess, logging.getMessages().stream().anyMatch(m -> m.contains(Messages.PluginManager_UpdateSiteError(PluginManager.CHECK_UPDATE_ATTEMPTS, ""))));
+    }
+
+    /**
+     * An update site that always checks the signature of its data, whatever {@link DownloadService#signatureCheck} is set to.
+     */
+    private static final class SignatureCheckingUpdateSite extends UpdateSite {
+        SignatureCheckingUpdateSite(String id, String url) {
+            super(id, url);
+        }
+
+        @Override
+        public FormValidation updateDirectlyNow() throws IOException {
+            return updateDirectlyNow(true);
+        }
+    }
+
+    @TestExtension("checkUpdatesServerContinuesAfterUpdateSiteReturnsError")
+    public static final class WorkingDownloadable extends DownloadService.Downloadable {
+        private boolean updated;
+
+        @Override
+        public FormValidation updateNow() {
+            updated = true;
+            return FormValidation.ok();
+        }
     }
 
     @TestExtension("checkUpdatesServerContinuesAfterFailingDownloadable")
@@ -273,7 +326,8 @@ class PluginManagerCheckUpdateCenterTest {
         }
     }
 
-    @TestExtension({"updateSiteRightJsonTest", "checkUpdatesServerContinuesAfterFailingUpdateSite", "checkUpdatesServerContinuesAfterFailingDownloadable"})
+    @TestExtension({"updateSiteRightJsonTest", "checkUpdatesServerContinuesAfterFailingUpdateSite", "checkUpdatesServerContinuesAfterFailingDownloadable",
+            "checkUpdatesServerContinuesAfterUpdateSiteReturnsError"})
     public static final class ReturnRightJsonUpdateCenterAction implements RootAction {
 
         @Override
