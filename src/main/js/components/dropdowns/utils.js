@@ -182,7 +182,7 @@ function generateDropdownItems(items, compact = false, context = "") {
         tippy(
           menuItem,
           Object.assign({}, Templates.dropdown(), {
-            content: generateDropdownItems(item.subMenu.items),
+            content: generateDropdownItems(item.subMenu.items, false, context),
             trigger: "mouseenter",
             hideOnClick: false,
             placement: "right-start",
