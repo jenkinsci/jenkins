@@ -273,6 +273,19 @@ class PluginManagerCheckUpdateCenterTest {
 
     @Test
     @Issue("JENKINS-42896")
+    void checkUpdatesServerReportsThrownFormValidation() throws Exception {
+        Jenkins.get().getUpdateCenter().getSites().clear();
+        Jenkins.get().getUpdateCenter().getSites().add(new ThrowingUpdateSite("ThrowingUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json"));
+
+        Jenkins.get().getPluginManager().doCheckUpdatesServer();
+
+        // A thrown FormValidation is a failure already: no class name in front, and its message is not escaped twice
+        assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
+                is(Messages.PluginManager_CheckUpdateServerError("It's broken")));
+    }
+
+    @Test
+    @Issue("JENKINS-42896")
     void checkUpdatesServerLeavesOutHiddenDetails() throws Exception {
         boolean oldValueSignatureCheck = DownloadService.signatureCheck;
         try {
@@ -333,6 +346,20 @@ class PluginManagerCheckUpdateCenterTest {
         @Override
         public FormValidation updateDirectlyNow() throws IOException {
             return updateDirectlyNow(true);
+        }
+    }
+
+    /**
+     * An update site that fails by throwing a {@link FormValidation}, which is an {@link IOException}.
+     */
+    private static final class ThrowingUpdateSite extends UpdateSite {
+        ThrowingUpdateSite(String id, String url) {
+            super(id, url);
+        }
+
+        @Override
+        public FormValidation updateDirectlyNow() throws IOException {
+            throw FormValidation.error("It's broken");
         }
     }
 

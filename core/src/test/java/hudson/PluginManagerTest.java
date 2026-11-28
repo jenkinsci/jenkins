@@ -73,8 +73,12 @@ class PluginManagerTest {
         assertEquals("metadata is stale", PluginManager.checkUpdatesServerText(FormValidation.warning(new IOException("boom"), "metadata is stale")));
         // A result without a message is read from its HTML
         assertEquals("a & b", PluginManager.checkUpdatesServerText(FormValidation.respond(Kind.WARNING, "<i>a</i> &amp; b")));
-        // Numeric entities are decoded, and anything else is left as it is
-        assertEquals("AB &bogus; &#1114112;", PluginManager.checkUpdatesServerText(FormValidation.errorWithMarkup("&#65;&#x42; &bogus; &#1114112;")));
+        // Numeric entities are decoded, and anything else is left as it is,
+        // including characters that may not appear in a page, such as NUL and a lone surrogate
+        assertEquals("AB &bogus; &#1114112; &#0; &#xD800;",
+                PluginManager.checkUpdatesServerText(FormValidation.errorWithMarkup("&#65;&#x42; &bogus; &#1114112; &#0; &#xD800;")));
+        // Only tags are removed, so a '<' that starts no tag is kept with the text after it
+        assertEquals("1 < 2 and 3 > 2", PluginManager.checkUpdatesServerText(FormValidation.errorWithMarkup("1 < 2 and 3 > 2")));
     }
 
     @Test

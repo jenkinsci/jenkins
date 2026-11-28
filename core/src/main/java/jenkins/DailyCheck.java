@@ -26,7 +26,6 @@ package jenkins;
 
 import hudson.Extension;
 import hudson.Main;
-import hudson.PluginManager;
 import hudson.model.AsyncPeriodicWork;
 import hudson.model.DownloadService;
 import hudson.model.TaskListener;
@@ -89,11 +88,8 @@ public final class DailyCheck extends AsyncPeriodicWork {
             return;
         }
         // This checks updates of the update sites and downloadables.
-        // doCheckUpdatesServer() always forwards to the previous page and keeps the error for the plugin manager,
-        // so the error is read from there.
-        PluginManager pluginManager = Jenkins.get().getPluginManager();
-        pluginManager.doCheckUpdatesServer();
-        String error = pluginManager.getLastErrorCheckUpdateCenters();
+        // The error is returned here, because doCheckUpdatesServer() only forwards to the previous page.
+        String error = Jenkins.get().getPluginManager().checkUpdatesServerNow();
         if (error != null) {
             listener.error(error);
         }

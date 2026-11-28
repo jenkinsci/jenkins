@@ -342,7 +342,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
      * Hold the status of the last try to check update centers. Consumed from the check.jelly to show an
      * error message if the last attempt failed.
      */
-    private String lastErrorCheckUpdateCenters = null;
+    private volatile String lastErrorCheckUpdateCenters = null;
 
     /**
      * If non-null, the base directory for all exploded .hpi/.jpi plugins. Controlled by the system property / servlet
@@ -2122,6 +2122,20 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     @RequirePOST public HttpResponse doCheckUpdatesServer() throws IOException {
         Jenkins.get().checkPermission(Jenkins.SYSTEM_READ);
 
+        checkUpdatesServerNow();
+
+        // Stay in the same page in any case
+        return HttpResponses.forwardToPreviousPage();
+    }
+
+    /**
+     * Checks the update sites and the downloadables, with retries, like "Check now" in the plugin manager.
+     * The error is also kept for {@link #getLastErrorCheckUpdateCenters}.
+     *
+     * @return the error as plain text, or {@code null} if the check succeeded
+     */
+    @Restricted(NoExternalUse.class)
+    public @CheckForNull String checkUpdatesServerNow() throws IOException {
         // We'll check the update servers with a try-retry mechanism. The retrier is built with a builder
         Retrier<FormValidation> updateServerRetrier = new Retrier.Builder<>(
                 // the action to perform
@@ -2153,6 +2167,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             FormValidation result = updateServerRetrier.start();
 
             // Check how it went
+            String error = null;
             if (!FormValidation.Kind.OK.equals(result.kind)) {
                 // The message of a FormValidation is HTML, but the log and the plugin manager show plain text
                 String message = checkUpdatesServerText(result);
@@ -2161,10 +2176,10 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                     LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteChangeLogLevel(Retrier.class.getName()));
                 }
 
-                lastErrorCheckUpdateCenters = Messages.PluginManager_CheckUpdateServerError(message);
-            } else {
-                lastErrorCheckUpdateCenters = null;
+                error = Messages.PluginManager_CheckUpdateServerError(message);
             }
+            lastErrorCheckUpdateCenters = error;
+            return error;
 
         } catch (Exception e) {
             // It's never going to be reached because we declared all Exceptions in the withDuringActionExceptions, so
@@ -2174,9 +2189,6 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             // In order to leave this method as it was, rethrow as IOException
             throw new IOException(e);
         }
-
-        // Stay in the same page in any case
-        return HttpResponses.forwardToPreviousPage();
     }
 
     private FormValidation checkUpdatesServer() throws Exception {
@@ -2198,7 +2210,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                     failures.add(new CheckUpdatesServerFailure(name, v));
                 }
             } catch (IOException | RuntimeException e) {
-                LOGGER.log(Level.WARNING, "Failed to check the update site " + site.getId(), e);
+                LOGGER.log(checkUpdatesServerLogLevel(), "Failed to check the update site " + site.getId(), e);
                 failures.add(new CheckUpdatesServerFailure(name, checkUpdatesServerError(e)));
             }
         }
@@ -2214,7 +2226,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                     failures.add(new CheckUpdatesServerFailure(null, v));
                 }
             } catch (IOException | RuntimeException e) {
-                LOGGER.log(Level.WARNING, "Failed to update the downloadable " + d.getId(), e);
+                LOGGER.log(checkUpdatesServerLogLevel(), "Failed to update the downloadable " + d.getId(), e);
                 // An exception does not say which downloadable failed
                 failures.add(new CheckUpdatesServerFailure(d.getId(), checkUpdatesServerError(e)));
             }
@@ -2236,10 +2248,21 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     }
 
     /**
+     * A failure caused by an interruption, for example while Jenkins shuts down, is expected, so its stack trace is not logged as a warning.
+     */
+    private static Level checkUpdatesServerLogLevel() {
+        return Thread.currentThread().isInterrupted() ? Level.FINE : Level.WARNING;
+    }
+
+    /**
      * Turns an exception thrown while checking an update site or a downloadable into an error.
      * The exception message is plain text, so it is escaped like the message of any other {@link FormValidation#error(String)}.
+     * A thrown {@link FormValidation} is a failure already, and its message is HTML, so it is used as it is.
      */
     private static FormValidation checkUpdatesServerError(Exception e) {
+        if (e instanceof FormValidation failure) {
+            return failure;
+        }
         return FormValidation.error(e.getClass().getSimpleName() + ": " + e.getLocalizedMessage());
     }
 
@@ -2275,7 +2298,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     private static final Pattern CHECK_UPDATES_SERVER_HIDDEN_DETAILS =
             Pattern.compile("<a href='#' class='showDetails'>.*?</a>|<pre style='display:none'>.*?</pre>", Pattern.DOTALL);
     private static final Pattern CHECK_UPDATES_SERVER_LINE_BREAK = Pattern.compile("<br\\s*/?>", Pattern.CASE_INSENSITIVE);
-    private static final Pattern CHECK_UPDATES_SERVER_TAG = Pattern.compile("<[^>]*>");
+    // A tag starts with a letter, so text such as "1 < 2 and 3 > 2" is kept
+    private static final Pattern CHECK_UPDATES_SERVER_TAG = Pattern.compile("</?[a-zA-Z][^<>]*>");
     private static final Pattern CHECK_UPDATES_SERVER_ENTITY = Pattern.compile("&(lt|gt|amp|quot|apos|nbsp|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});");
 
     /**
@@ -2297,6 +2321,16 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 .strip();
     }
 
+    /**
+     * Whether a character is allowed in XML 1.0, which the plugin manager page is written as.
+     */
+    private static boolean isCheckUpdatesServerTextCharacter(int codePoint) {
+        return codePoint == '\t' || codePoint == '\n' || codePoint == '\r'
+                || codePoint >= 0x20 && codePoint <= 0xD7FF
+                || codePoint >= 0xE000 && codePoint <= 0xFFFD
+                || codePoint >= 0x10000 && codePoint <= 0x10FFFF;
+    }
+
     private static String decodeCheckUpdatesServerEntity(String name, String entity) {
         switch (name) {
             case "lt":
@@ -2315,8 +2349,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 int codePoint = name.charAt(1) == 'x' || name.charAt(1) == 'X'
                         ? Integer.parseInt(name.substring(2), 16)
                         : Integer.parseInt(name.substring(1));
-                // Leave an entity that is no character as it is
-                return Character.isValidCodePoint(codePoint) ? Character.toString(codePoint) : entity;
+                // Leave an entity as it is if it is no character that may appear in a page
+                return isCheckUpdatesServerTextCharacter(codePoint) ? Character.toString(codePoint) : entity;
         }
     }
 

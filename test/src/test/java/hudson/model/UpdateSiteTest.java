@@ -348,6 +348,34 @@ public class UpdateSiteTest {
     }
 
     @Test
+    void signatureVerificationFailureNamesTheFetchedUrl() throws Exception {
+        // The data is fetched from getUrl(), which a subclass may override, so the error names that URL
+        URL url = new URL(baseUrl, "/plugins/invalid-signature-update-center.json");
+        UpdateSite site = new MirrorUpdateSite("https://configured.invalid/update-center.json", url.toString());
+        overrideUpdateSite(site);
+
+        FormValidation validation = site.updateDirectlyNow(true);
+
+        assertEquals(FormValidation.Kind.ERROR, validation.kind);
+        assertThat(validation.getMessage(), containsString(url.toString()));
+        assertThat(validation.getMessage(), not(containsString("configured.invalid")));
+    }
+
+    private static final class MirrorUpdateSite extends UpdateSite {
+        private final String mirrorUrl;
+
+        MirrorUpdateSite(String url, String mirrorUrl) {
+            super(UpdateCenter.ID_DEFAULT, url);
+            this.mirrorUrl = mirrorUrl;
+        }
+
+        @Override
+        public String getUrl() {
+            return mirrorUrl;
+        }
+    }
+
+    @Test
     void signatureVerificationFailureKeepsDollarSignsInUpdateSiteUrl() throws Exception {
         // A '$' in the URL must not be read as a group reference when the URL replaces the site identifier
         URL url = new URL(baseUrl, "/plugins/invalid-signature-update-center-core-cm.json?mirror=$1");

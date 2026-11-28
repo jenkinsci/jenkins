@@ -295,11 +295,14 @@ public class UpdateSite {
             // The message of a FormValidation is HTML, so the URL is escaped before it is added
             String message = result.getMessage();
             if (message != null) {
-//                String siteUrl = getUrl();
-                String escapedUrl = Util.escape(url);
+                // getUrl() is the URL that updateDirectlyNow() fetched; a subclass may override it
+                String escapedUrl = Util.escape(getUrl());
                 String updatedMessage;
 
-                if (message.contains("update site") && message.contains(" Path") && !message.contains(escapedUrl)) {
+                if (message.contains(escapedUrl)) {
+                    // The message names the URL already
+                    updatedMessage = message;
+                } else if (message.contains("update site") && message.contains(" Path")) {
                     // Ensure the update site URL is included in error messages by replacing the site identifier in messages of the 'update site … Path' pattern or appending it otherwise.
                     updatedMessage = message.replaceAll(
                             "(update site\\s+).*?(\\s+Path)",
