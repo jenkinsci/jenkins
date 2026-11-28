@@ -385,9 +385,21 @@ public class UpdateSiteTest {
 
         String message = site.verifySignatureInternal(new JSONObject()).getMessage();
 
-        assertThat(message, containsString("Signature failed in update site &#039;x&#039;"));
+        // The URL follows the visible message, before the hidden details, which are kept as they are
+        assertThat(message, containsString("Signature failed in update site &#039;x&#039; (URL: https://example.org/update-center.json) </div><div><a href='#' class='showDetails'>"));
         assertThat(message, containsString("<pre style='display:none'>"));
-        assertTrue(message.endsWith(" (URL: https://example.org/update-center.json)"), message);
+    }
+
+    @Test
+    void signatureVerificationFailureLeavesHiddenDetailsUnchanged() throws Exception {
+        // "update site ... Path" appears only in the hidden stack trace, so it is not rewritten there, and the URL is added to the visible text
+        UpdateSite site = new FixedResultUpdateSite("https://example.org/update-center.json",
+                FormValidation.error(new IOException("Signature verification failed in update site 'default': Path does not chain"), "Could not verify update site data"));
+
+        String message = site.verifySignatureInternal(new JSONObject()).getMessage();
+
+        assertThat(message, containsString("Could not verify update site data (URL: https://example.org/update-center.json) </div>"));
+        assertThat(message, containsString("update site &#039;default&#039;: Path does not chain"));
     }
 
     @Test

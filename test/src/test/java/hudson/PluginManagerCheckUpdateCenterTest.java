@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.model.DownloadService;
@@ -185,6 +187,9 @@ class PluginManagerCheckUpdateCenterTest {
                     containsString(second.getId() + ": IOException: second downloadable failed: <b> & 'c'"),
                     containsString(incompatible.getId() + ": NoClassDefFoundError: missing/PluginClass"),
                     containsString(checked.getId() + ": URISyntaxException: not declared: input"),
+                    // An anonymous class has no simple name, so its full name is shown
+                    containsString(ExtensionList.lookupSingleton(AnonymousExceptionDownloadable.class).getId()
+                            + ": hudson.PluginManagerCheckUpdateCenterTest$AnonymousExceptionDownloadable$1: timeout"),
                     // An exception without a message is shown by its class name, not followed by "null"
                     containsString(ExtensionList.lookupSingleton(NoMessageDownloadable.class).getId() + ": IOException"),
                     not(containsString("IOException: null"))));
@@ -345,6 +350,21 @@ class PluginManagerCheckUpdateCenterTest {
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
         }
+    }
+
+    @Test
+    @Issue("JENKINS-42896")
+    void checkUpdatesServerDoesNotKeepAStaleResultAfterAnError() throws Exception {
+        Jenkins.get().getUpdateCenter().getSites().clear();
+        Jenkins.get().getPluginManager().doCheckUpdatesServer();
+        assertNull(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(), "the check without update sites succeeds");
+
+        Jenkins.get().getUpdateCenter().getSites().add(new ErrorUpdateSite("ErrorUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json"));
+        assertThrows(StackOverflowError.class, () -> Jenkins.get().getPluginManager().doCheckUpdatesServer());
+
+        // An Error escapes the check, but the plugin manager does not keep showing the previous success
+        assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
+                is(Messages.PluginManager_CheckUpdateServerError(Messages.PluginManager_UnexpectedException())));
     }
 
     @Test
@@ -545,6 +565,20 @@ class PluginManagerCheckUpdateCenterTest {
     }
 
     /**
+     * An update site that fails with an {@link Error} that the check does not handle per item.
+     */
+    private static final class ErrorUpdateSite extends UpdateSite {
+        ErrorUpdateSite(String id, String url) {
+            super(id, url);
+        }
+
+        @Override
+        public FormValidation updateDirectlyNow() {
+            throw new StackOverflowError("deep recursion in a plugin");
+        }
+    }
+
+    /**
      * An update site that only records that it was checked.
      */
     private static final class RecordingUpdateSite extends UpdateSite {
@@ -642,6 +676,15 @@ class PluginManagerCheckUpdateCenterTest {
         public FormValidation updateNow() throws IOException {
             updated = true;
             throw new IOException("first downloadable failed");
+        }
+    }
+
+    @TestExtension("checkUpdatesServerContinuesAfterFailingDownloadable")
+    public static final class AnonymousExceptionDownloadable extends DownloadService.Downloadable {
+        @Override
+        public FormValidation updateNow() throws IOException {
+            throw new IOException("timeout") {
+            };
         }
     }
 

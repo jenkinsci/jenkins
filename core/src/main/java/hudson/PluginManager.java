@@ -2167,6 +2167,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 // lets get our retrier object
                 .build();
 
+        boolean finished = false;
         try {
             // Begin the process
             FormValidation result = updateServerRetrier.start();
@@ -2196,6 +2197,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 error = Messages.PluginManager_CheckUpdateServerError(message);
             }
             lastErrorCheckUpdateCenters = error;
+            finished = true;
             return error;
 
         } catch (Exception e) {
@@ -2205,6 +2207,11 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
 
             // In order to leave this method as it was, rethrow as IOException
             throw new IOException(e);
+        } finally {
+            if (!finished) {
+                // Something escaped the check, for example an Error, so the plugin manager does not keep showing the previous result
+                lastErrorCheckUpdateCenters = Messages.PluginManager_CheckUpdateServerError(Messages.PluginManager_UnexpectedException());
+            }
         }
     }
 
@@ -2310,7 +2317,9 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                     : FormValidation.error(FormValidation.class.getSimpleName() + ": " + checkUpdatesServerTextOrKind(failure));
         }
         String message = e.getLocalizedMessage();
-        return FormValidation.error(message == null ? e.getClass().getSimpleName() : e.getClass().getSimpleName() + ": " + message);
+        // An anonymous class has no simple name
+        String type = e.getClass().getSimpleName().isEmpty() ? e.getClass().getName() : e.getClass().getSimpleName();
+        return FormValidation.error(message == null ? type : type + ": " + message);
     }
 
     /**
