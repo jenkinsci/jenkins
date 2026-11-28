@@ -108,6 +108,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.TreeMap;
@@ -2122,9 +2123,11 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     @RequirePOST public HttpResponse doCheckUpdatesServer() throws IOException {
         Jenkins.get().checkPermission(Jenkins.SYSTEM_READ);
 
-        checkUpdatesServerNow();
-        // An interruption stopped the check, which reports it; the request thread still has to write the response
-        Thread.interrupted();
+        String error = checkUpdatesServerNow();
+        if (error != null && error.contains(Messages.PluginManager_CheckUpdateServerInterrupted())) {
+            // The interruption stopped the check, which reports it; the request thread still has to write the response
+            Thread.interrupted();
+        }
 
         // Stay in the same page in any case
         return HttpResponses.forwardToPreviousPage();
@@ -2172,17 +2175,17 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             String error = null;
             if (!FormValidation.Kind.OK.equals(result.kind)) {
                 // The message of a FormValidation is HTML, but the log and the plugin manager show plain text
-                String message = checkUpdatesServerText(result);
+                String message = checkUpdatesServerTextOrKind(result);
                 // The plain text leaves out the hidden details of a failure created from an exception, such as its stack trace
                 LOGGER.log(Level.FINE, "Update check failed: {0}", result);
                 if (Thread.currentThread().isInterrupted()) {
                     // The check was cut short, for example while Jenkins shuts down, also when it happened
-                    // between two attempts, so it is said so, and it is not logged as a failure of the update sites
+                    // between two attempts, so it is said so, and it is logged as a warning, not as a failure of the update sites
                     String interrupted = Messages.PluginManager_CheckUpdateServerInterrupted();
                     if (!message.contains(interrupted)) {
                         message = message + "; " + interrupted;
                     }
-                    LOGGER.log(Level.INFO, message);
+                    LOGGER.log(Level.WARNING, message);
                 } else {
                     LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteError(CHECK_UPDATE_ATTEMPTS, message));
                     if (CHECK_UPDATE_ATTEMPTS > 1 && !Logger.getLogger(Retrier.class.getName()).isLoggable(Level.WARNING)) {
@@ -2223,9 +2226,9 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 if (v.kind != FormValidation.Kind.OK) {
                     failures.add(new CheckUpdatesServerFailure(name, v));
                 }
-            } catch (Exception | LinkageError e) {
+            } catch (Exception | LinkageError | AssertionError | ServiceConfigurationError e) {
                 // Any exception, including checked ones a plugin written in another JVM language may throw,
-                // and a LinkageError from an incompatible plugin should not stop the other checks either
+                // and the errors an incompatible or broken plugin may throw should not stop the other checks either
                 restoreCheckUpdatesServerInterrupt(e);
                 LOGGER.log(checkUpdatesServerLogLevel(), "Failed to check the update site " + site.getId(), e);
                 failures.add(new CheckUpdatesServerFailure(name, checkUpdatesServerError(e)));
@@ -2242,7 +2245,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                     // The result of a downloadable describes the problem itself
                     failures.add(new CheckUpdatesServerFailure(null, v));
                 }
-            } catch (Exception | LinkageError e) {
+            } catch (Exception | LinkageError | AssertionError | ServiceConfigurationError e) {
                 restoreCheckUpdatesServerInterrupt(e);
                 LOGGER.log(checkUpdatesServerLogLevel(), "Failed to update the downloadable " + d.getId(), e);
                 // An exception does not say which downloadable failed
@@ -2267,15 +2270,14 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     }
 
     /**
-     * Throwing an {@link InterruptedException} clears the interrupt flag of the thread, also when it is wrapped
-     * in another exception, so the flag is set again, and the checks stop like for any other interruption.
+     * Throwing an {@link InterruptedException} clears the interrupt flag of the thread, so the flag is set again,
+     * and the checks stop like for any other interruption. Only the exception and its direct cause are looked at,
+     * as in {@code throw new IOException(interruptedException)}: an {@link InterruptedException} deeper in the chain,
+     * such as in an {@link java.util.concurrent.ExecutionException}, may come from another thread.
      */
     private static void restoreCheckUpdatesServerInterrupt(Throwable e) {
-        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-            if (cause instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-                return;
-            }
+        if (e instanceof InterruptedException || e.getCause() instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -2287,9 +2289,9 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     }
 
     /**
-     * The text of a thrown {@link FormValidation} that is not an error, or its kind if it has no text, such as {@link FormValidation#ok()}.
+     * The text of a failure, or its kind if it has no visible text, such as {@link FormValidation#ok()} or a failure with only hidden details.
      */
-    private static String checkUpdatesServerThrownText(FormValidation failure) {
+    private static String checkUpdatesServerTextOrKind(FormValidation failure) {
         String text = checkUpdatesServerText(failure);
         return text.isEmpty() ? failure.kind.toString() : text;
     }
@@ -2305,7 +2307,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
         if (e instanceof FormValidation failure) {
             return failure.kind == FormValidation.Kind.ERROR
                     ? failure
-                    : FormValidation.error(FormValidation.class.getSimpleName() + ": " + checkUpdatesServerThrownText(failure));
+                    : FormValidation.error(FormValidation.class.getSimpleName() + ": " + checkUpdatesServerTextOrKind(failure));
         }
         String message = e.getLocalizedMessage();
         return FormValidation.error(message == null ? e.getClass().getSimpleName() : e.getClass().getSimpleName() + ": " + message);
@@ -2327,7 +2329,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
         Set<String> messages = new LinkedHashSet<>();
         boolean error = false;
         for (CheckUpdatesServerFailure failure : failures) {
-            String text = checkUpdatesServerText(failure.result());
+            String text = checkUpdatesServerTextOrKind(failure.result());
             messages.add(failure.name() == null ? text : failure.name() + ": " + text);
             error |= failure.result().kind == FormValidation.Kind.ERROR;
         }

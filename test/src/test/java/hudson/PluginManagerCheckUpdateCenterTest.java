@@ -21,6 +21,7 @@ import hudson.util.Retrier;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.util.concurrent.ExecutionException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
@@ -28,6 +29,7 @@ import org.htmlunit.Page;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.LogRecorder;
@@ -296,6 +298,57 @@ class PluginManagerCheckUpdateCenterTest {
 
     @Test
     @Issue("JENKINS-42896")
+    void checkUpdatesServerIgnoresInterruptsOfOtherThreads() throws Exception {
+        // An InterruptedException deeper in the cause chain, here from a worker thread, does not interrupt the check
+        checkUpdatesServerContinuesAfter(new CauseChainUpdateSite("OtherThreadUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json", false));
+    }
+
+    @Test
+    @Issue("JENKINS-42896")
+    @Timeout(60)
+    void checkUpdatesServerHandlesCircularCauses() throws Exception {
+        checkUpdatesServerContinuesAfter(new CauseChainUpdateSite("CircularCauseUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json", true));
+    }
+
+    private void checkUpdatesServerContinuesAfter(UpdateSite failingSite) throws Exception {
+        RecordingUpdateSite later = new RecordingUpdateSite("LaterUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json");
+        Jenkins.get().getUpdateCenter().getSites().clear();
+        Jenkins.get().getUpdateCenter().getSites().add(failingSite);
+        Jenkins.get().getUpdateCenter().getSites().add(later);
+
+        boolean interrupted;
+        try {
+            Jenkins.get().getPluginManager().checkUpdatesServerNow();
+        } finally {
+            interrupted = Thread.interrupted();
+        }
+
+        assertFalse(interrupted, "the check thread is not interrupted");
+        assertTrue(later.checked, "the update site after the failing one is checked too");
+        assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
+                not(containsString(Messages.PluginManager_CheckUpdateServerInterrupted())));
+    }
+
+    @Test
+    @Issue("JENKINS-42896")
+    void checkUpdatesServerShowsTheKindOfAFailureWithoutText() throws Exception {
+        boolean oldValueSignatureCheck = DownloadService.signatureCheck;
+        try {
+            DownloadService.signatureCheck = false;
+            Jenkins.get().getUpdateCenter().getSites().clear();
+            Jenkins.get().getUpdateCenter().getSites().add(new UpdateSite("WorkingUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json"));
+
+            Jenkins.get().getPluginManager().doCheckUpdatesServer();
+
+            assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
+                    is(Messages.PluginManager_CheckUpdateServerError("ERROR")));
+        } finally {
+            DownloadService.signatureCheck = oldValueSignatureCheck;
+        }
+    }
+
+    @Test
+    @Issue("JENKINS-42896")
     void checkUpdatesServerRequestEndsWithoutInterrupt() throws Exception {
         Jenkins.get().getUpdateCenter().getSites().clear();
         Jenkins.get().getUpdateCenter().getSites().add(new InterruptedExceptionUpdateSite("InterruptedUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json", false));
@@ -455,6 +508,39 @@ class PluginManagerCheckUpdateCenterTest {
                 throw new IOException(new InterruptedException("stopped"));
             }
             throw PluginManagerCheckUpdateCenterTest.<RuntimeException>sneakyThrow(new InterruptedException("stopped"));
+        }
+    }
+
+    /**
+     * An update site that fails with an {@link InterruptedException} of another thread deep in the cause chain,
+     * or with a cause chain that loops back to itself.
+     */
+    private static final class CauseChainUpdateSite extends UpdateSite {
+        private final boolean circular;
+
+        CauseChainUpdateSite(String id, String url, boolean circular) {
+            super(id, url);
+            this.circular = circular;
+        }
+
+        @Override
+        public FormValidation updateDirectlyNow() throws IOException {
+            if (circular) {
+                IOException first = new IOException("first");
+                IOException second = new IOException("second", first);
+                first.initCause(second);
+                throw first;
+            }
+            throw new IOException(new ExecutionException(new InterruptedException("worker thread interrupted")));
+        }
+    }
+
+    @TestExtension("checkUpdatesServerShowsTheKindOfAFailureWithoutText")
+    public static final class HiddenOnlyDownloadable extends DownloadService.Downloadable {
+        @Override
+        public FormValidation updateNow() {
+            // A failure whose HTML shows no text
+            return FormValidation.respond(FormValidation.Kind.ERROR, "<div/>");
         }
     }
 
@@ -657,7 +743,8 @@ class PluginManagerCheckUpdateCenterTest {
 
     @TestExtension({"updateSiteRightJsonTest", "checkUpdatesServerContinuesAfterFailingUpdateSite", "checkUpdatesServerContinuesAfterFailingDownloadable",
             "checkUpdatesServerContinuesAfterUpdateSiteReturnsError", "checkUpdatesServerShowsIdenticalMessagesOnce",
-            "checkUpdatesServerReportsSingleFailureWithoutMessage", "checkUpdatesServerLeavesOutHiddenDetails"})
+            "checkUpdatesServerReportsSingleFailureWithoutMessage", "checkUpdatesServerLeavesOutHiddenDetails",
+            "checkUpdatesServerShowsTheKindOfAFailureWithoutText"})
     public static final class ReturnRightJsonUpdateCenterAction implements RootAction {
 
         @Override
