@@ -2224,6 +2224,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             } catch (Exception | LinkageError e) {
                 // Any exception, including checked ones a plugin written in another JVM language may throw,
                 // and a LinkageError from an incompatible plugin should not stop the other checks either
+                restoreCheckUpdatesServerInterrupt(e);
                 LOGGER.log(checkUpdatesServerLogLevel(), "Failed to check the update site " + site.getId(), e);
                 failures.add(new CheckUpdatesServerFailure(name, checkUpdatesServerError(e)));
             }
@@ -2240,13 +2241,15 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                     failures.add(new CheckUpdatesServerFailure(null, v));
                 }
             } catch (Exception | LinkageError e) {
+                restoreCheckUpdatesServerInterrupt(e);
                 LOGGER.log(checkUpdatesServerLogLevel(), "Failed to update the downloadable " + d.getId(), e);
                 // An exception does not say which downloadable failed
                 failures.add(new CheckUpdatesServerFailure(d.getId(), checkUpdatesServerError(e)));
             }
         }
-        if (interrupted || Thread.currentThread().isInterrupted()) {
-            // Stop, but still report what failed before the interruption
+        if (interrupted) {
+            // The checks were cut short, but what failed before the interruption is still reported.
+            // An interruption after the last check does not undo it; checkUpdatesServerNow() reports it if something failed.
             failures.add(new CheckUpdatesServerFailure(null, FormValidation.error(Messages.PluginManager_CheckUpdateServerInterrupted())));
         }
         return combineCheckUpdatesServerFailures(failures);
@@ -2259,6 +2262,16 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
      * @param result the failure
      */
     private record CheckUpdatesServerFailure(@CheckForNull String name, @NonNull FormValidation result) {
+    }
+
+    /**
+     * Throwing an {@link InterruptedException} clears the interrupt flag of the thread, so it is set again,
+     * and the checks stop like for any other interruption.
+     */
+    private static void restoreCheckUpdatesServerInterrupt(Throwable e) {
+        if (e instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**

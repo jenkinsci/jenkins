@@ -261,6 +261,28 @@ class PluginManagerCheckUpdateCenterTest {
 
     @Test
     @Issue("JENKINS-42896")
+    void checkUpdatesServerStopsOnInterruptedException() throws Exception {
+        RecordingUpdateSite later = new RecordingUpdateSite("LaterUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json");
+        Jenkins.get().getUpdateCenter().getSites().clear();
+        Jenkins.get().getUpdateCenter().getSites().add(new InterruptedExceptionUpdateSite("InterruptedUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json"));
+        Jenkins.get().getUpdateCenter().getSites().add(later);
+
+        boolean interrupted;
+        try {
+            Jenkins.get().getPluginManager().doCheckUpdatesServer();
+        } finally {
+            interrupted = Thread.interrupted();
+        }
+
+        // Throwing InterruptedException clears the interrupt flag, so the check sets it again and stops
+        assertTrue(interrupted, "the interrupt flag is set again");
+        assertFalse(later.checked, "the update sites after the interruption are not checked");
+        assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
+                containsString(Messages.PluginManager_CheckUpdateServerInterrupted()));
+    }
+
+    @Test
+    @Issue("JENKINS-42896")
     void checkUpdatesServerReportsSingleFailureWithoutMessage() throws Exception {
         boolean oldValueSignatureCheck = DownloadService.signatureCheck;
         try {
@@ -380,6 +402,20 @@ class PluginManagerCheckUpdateCenterTest {
         @Override
         public FormValidation updateDirectlyNow() throws IOException {
             throw FormValidation.error("It's broken");
+        }
+    }
+
+    /**
+     * An update site that throws {@link InterruptedException} without declaring it, as code in another JVM language may.
+     */
+    private static final class InterruptedExceptionUpdateSite extends UpdateSite {
+        InterruptedExceptionUpdateSite(String id, String url) {
+            super(id, url);
+        }
+
+        @Override
+        public FormValidation updateDirectlyNow() {
+            throw PluginManagerCheckUpdateCenterTest.<RuntimeException>sneakyThrow(new InterruptedException("stopped"));
         }
     }
 
