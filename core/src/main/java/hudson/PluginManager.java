@@ -2171,9 +2171,19 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             if (!FormValidation.Kind.OK.equals(result.kind)) {
                 // The message of a FormValidation is HTML, but the log and the plugin manager show plain text
                 String message = checkUpdatesServerText(result);
-                LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteError(CHECK_UPDATE_ATTEMPTS, message));
-                if (CHECK_UPDATE_ATTEMPTS > 1 && !Logger.getLogger(Retrier.class.getName()).isLoggable(Level.WARNING)) {
-                    LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteChangeLogLevel(Retrier.class.getName()));
+                if (Thread.currentThread().isInterrupted()) {
+                    // The check was cut short, for example while Jenkins shuts down, also when it happened
+                    // between two attempts, so it is said so, and it is not logged as a failure of the update sites
+                    String interrupted = Messages.PluginManager_CheckUpdateServerInterrupted();
+                    if (!message.contains(interrupted)) {
+                        message = message + "; " + interrupted;
+                    }
+                    LOGGER.log(Level.INFO, message);
+                } else {
+                    LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteError(CHECK_UPDATE_ATTEMPTS, message));
+                    if (CHECK_UPDATE_ATTEMPTS > 1 && !Logger.getLogger(Retrier.class.getName()).isLoggable(Level.WARNING)) {
+                        LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteChangeLogLevel(Retrier.class.getName()));
+                    }
                 }
 
                 error = Messages.PluginManager_CheckUpdateServerError(message);
@@ -2257,11 +2267,15 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     /**
      * Turns an exception thrown while checking an update site or a downloadable into an error.
      * The exception message is plain text, so it is escaped like the message of any other {@link FormValidation#error(String)}.
-     * A thrown {@link FormValidation} is a failure already, and its message is HTML, so it is used as it is.
+     * A thrown {@link FormValidation} error is used as it is, because its message is HTML already.
+     * A thrown warning or OK is still a failure, so it becomes an error named like other exceptions,
+     * since the class of a {@link FormValidation} has no simple name.
      */
     private static FormValidation checkUpdatesServerError(Exception e) {
         if (e instanceof FormValidation failure) {
-            return failure;
+            return failure.kind == FormValidation.Kind.ERROR
+                    ? failure
+                    : FormValidation.error(FormValidation.class.getSimpleName() + ": " + checkUpdatesServerText(failure));
         }
         return FormValidation.error(e.getClass().getSimpleName() + ": " + e.getLocalizedMessage());
     }
@@ -2297,7 +2311,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
      */
     private static final Pattern CHECK_UPDATES_SERVER_HIDDEN_DETAILS =
             Pattern.compile("<a href='#' class='showDetails'>.*?</a>|<pre style='display:none'>.*?</pre>", Pattern.DOTALL);
-    private static final Pattern CHECK_UPDATES_SERVER_LINE_BREAK = Pattern.compile("<br\\s*/?>", Pattern.CASE_INSENSITIVE);
+    // A line break, or the end of a block such as each item of FormValidation.aggregate, so the messages do not run together
+    private static final Pattern CHECK_UPDATES_SERVER_LINE_BREAK = Pattern.compile("<br\\s*/?>|</(li|div|p|tr)>", Pattern.CASE_INSENSITIVE);
     // A tag starts with a letter, so text such as "1 < 2 and 3 > 2" is kept
     private static final Pattern CHECK_UPDATES_SERVER_TAG = Pattern.compile("</?[a-zA-Z][^<>]*>");
     private static final Pattern CHECK_UPDATES_SERVER_ENTITY = Pattern.compile("&(lt|gt|amp|quot|apos|nbsp|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});");
@@ -2307,8 +2322,10 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
      * {@link #getLastErrorCheckUpdateCenters} and the log hold plain text, and the plugin manager shows it as text,
      * so HTML in it shows up as entities and tags. The hidden details of a failure created from an exception,
      * such as its stack trace, are left out.
+     * The named entities decoded are the ones {@link Util#escape} writes, plus {@code &apos;}; numeric entities are decoded too.
      */
-    static String checkUpdatesServerText(FormValidation v) {
+    @Restricted(NoExternalUse.class)
+    public static String checkUpdatesServerText(FormValidation v) {
         String html = v.getMessage() != null ? v.getMessage() : v.renderHtml();
         if (html == null) {
             return "";

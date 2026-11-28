@@ -286,6 +286,19 @@ class PluginManagerCheckUpdateCenterTest {
 
     @Test
     @Issue("JENKINS-42896")
+    void checkUpdatesServerReportsThrownOkAsFailure() throws Exception {
+        Jenkins.get().getUpdateCenter().getSites().clear();
+        Jenkins.get().getUpdateCenter().getSites().add(new ThrowingOkUpdateSite("ThrowingOkUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json"));
+
+        Jenkins.get().getPluginManager().doCheckUpdatesServer();
+
+        // A thrown FormValidation is a failure whatever its kind, so the check does not count as a success
+        assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
+                is(Messages.PluginManager_CheckUpdateServerError("FormValidation:")));
+    }
+
+    @Test
+    @Issue("JENKINS-42896")
     void checkUpdatesServerLeavesOutHiddenDetails() throws Exception {
         boolean oldValueSignatureCheck = DownloadService.signatureCheck;
         try {
@@ -360,6 +373,20 @@ class PluginManagerCheckUpdateCenterTest {
         @Override
         public FormValidation updateDirectlyNow() throws IOException {
             throw FormValidation.error("It's broken");
+        }
+    }
+
+    /**
+     * An update site that throws {@link FormValidation#ok()}, which is still a failure because it is thrown.
+     */
+    private static final class ThrowingOkUpdateSite extends UpdateSite {
+        ThrowingOkUpdateSite(String id, String url) {
+            super(id, url);
+        }
+
+        @Override
+        public FormValidation updateDirectlyNow() throws IOException {
+            throw FormValidation.ok();
         }
     }
 

@@ -296,11 +296,12 @@ public class UpdateSite {
             String message = result.getMessage();
             if (message != null) {
                 // getUrl() is the URL that updateDirectlyNow() fetched; a subclass may override it
-                String escapedUrl = Util.escape(getUrl());
+                String siteUrl = String.valueOf(getUrl());
+                String escapedUrl = Util.escape(siteUrl);
                 String updatedMessage;
 
-                if (message.contains(escapedUrl)) {
-                    // The message names the URL already
+                if (PluginManager.checkUpdatesServerText(result).contains(siteUrl)) {
+                    // The visible text names the URL already; a URL only in the hidden details of an exception does not count
                     updatedMessage = message;
                 } else if (message.contains("update site") && message.contains(" Path")) {
                     // Ensure the update site URL is included in error messages by replacing the site identifier in messages of the 'update site … Path' pattern or appending it otherwise.

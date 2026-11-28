@@ -61,6 +61,7 @@ import java.util.zip.ZipInputStream;
 import jenkins.model.Jenkins;
 import jenkins.security.UpdateSiteWarningsConfiguration;
 import jenkins.security.UpdateSiteWarningsMonitor;
+import net.sf.json.JSONObject;
 import org.apache.commons.io.FilenameUtils;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpStatus;
@@ -345,6 +346,21 @@ public class UpdateSiteTest {
         assertThat(message, containsString("Path does not chain with any of the trust anchors"));
         // The message is HTML, escaped once: an entity escaped again would start with &amp;
         assertThat(message, not(containsString("&amp;#")));
+    }
+
+    @Test
+    void signatureVerificationFailureWithoutUrl() throws Exception {
+        // A site without a URL still gets an error, not a NullPointerException
+        JSONObject json;
+        try (InputStream in = new URL(baseUrl, "/plugins/invalid-signature-update-center.json").openStream()) {
+            json = JSONObject.fromObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        UpdateSite site = new UpdateSite(UpdateCenter.ID_DEFAULT, null);
+
+        FormValidation validation = site.verifySignatureInternal(json);
+
+        assertEquals(FormValidation.Kind.ERROR, validation.kind);
+        assertThat(validation.getMessage(), containsString("(URL: null)"));
     }
 
     @Test

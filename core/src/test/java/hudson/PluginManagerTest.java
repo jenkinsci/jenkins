@@ -44,6 +44,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
@@ -79,6 +80,8 @@ class PluginManagerTest {
                 PluginManager.checkUpdatesServerText(FormValidation.errorWithMarkup("&#65;&#x42; &bogus; &#1114112; &#0; &#xD800;")));
         // Only tags are removed, so a '<' that starts no tag is kept with the text after it
         assertEquals("1 < 2 and 3 > 2", PluginManager.checkUpdatesServerText(FormValidation.errorWithMarkup("1 < 2 and 3 > 2")));
+        // The items of an aggregated result do not run together
+        assertEquals("A\nB", PluginManager.checkUpdatesServerText(FormValidation.aggregate(List.of(FormValidation.warning("A"), FormValidation.warning("B")))));
     }
 
     @Test
