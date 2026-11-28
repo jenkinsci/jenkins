@@ -182,7 +182,10 @@ class PluginManagerCheckUpdateCenterTest {
                     containsString(first.getId() + ": IOException: first downloadable failed"),
                     containsString(second.getId() + ": IOException: second downloadable failed: <b> & 'c'"),
                     containsString(incompatible.getId() + ": NoClassDefFoundError: missing/PluginClass"),
-                    containsString(checked.getId() + ": URISyntaxException: not declared: input")));
+                    containsString(checked.getId() + ": URISyntaxException: not declared: input"),
+                    // An exception without a message is shown by its class name, not followed by "null"
+                    containsString(ExtensionList.lookupSingleton(NoMessageDownloadable.class).getId() + ": IOException"),
+                    not(containsString("IOException: null"))));
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
         }
@@ -246,7 +249,7 @@ class PluginManagerCheckUpdateCenterTest {
 
         boolean interrupted;
         try {
-            Jenkins.get().getPluginManager().doCheckUpdatesServer();
+            Jenkins.get().getPluginManager().checkUpdatesServerNow();
         } finally {
             // clear the flag in any case, so the rest of the test runs normally
             interrupted = Thread.interrupted();
@@ -262,10 +265,40 @@ class PluginManagerCheckUpdateCenterTest {
     @Test
     @Issue("JENKINS-42896")
     void checkUpdatesServerStopsOnInterruptedException() throws Exception {
+        checkUpdatesServerStopsOn(new InterruptedExceptionUpdateSite("InterruptedUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json", false));
+    }
+
+    @Test
+    @Issue("JENKINS-42896")
+    void checkUpdatesServerStopsOnWrappedInterruptedException() throws Exception {
+        checkUpdatesServerStopsOn(new InterruptedExceptionUpdateSite("InterruptedUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json", true));
+    }
+
+    private void checkUpdatesServerStopsOn(UpdateSite interruptedSite) throws Exception {
         RecordingUpdateSite later = new RecordingUpdateSite("LaterUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json");
         Jenkins.get().getUpdateCenter().getSites().clear();
-        Jenkins.get().getUpdateCenter().getSites().add(new InterruptedExceptionUpdateSite("InterruptedUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json"));
+        Jenkins.get().getUpdateCenter().getSites().add(interruptedSite);
         Jenkins.get().getUpdateCenter().getSites().add(later);
+
+        boolean interrupted;
+        try {
+            Jenkins.get().getPluginManager().checkUpdatesServerNow();
+        } finally {
+            interrupted = Thread.interrupted();
+        }
+
+        // Throwing InterruptedException clears the interrupt flag, so the check sets it again and stops
+        assertTrue(interrupted, "the interrupt flag is set again");
+        assertFalse(later.checked, "the update sites after the interruption are not checked");
+        assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
+                containsString(Messages.PluginManager_CheckUpdateServerInterrupted()));
+    }
+
+    @Test
+    @Issue("JENKINS-42896")
+    void checkUpdatesServerRequestEndsWithoutInterrupt() throws Exception {
+        Jenkins.get().getUpdateCenter().getSites().clear();
+        Jenkins.get().getUpdateCenter().getSites().add(new InterruptedExceptionUpdateSite("InterruptedUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json", false));
 
         boolean interrupted;
         try {
@@ -274,9 +307,8 @@ class PluginManagerCheckUpdateCenterTest {
             interrupted = Thread.interrupted();
         }
 
-        // Throwing InterruptedException clears the interrupt flag, so the check sets it again and stops
-        assertTrue(interrupted, "the interrupt flag is set again");
-        assertFalse(later.checked, "the update sites after the interruption are not checked");
+        // The request thread has to write the response, so it does not stay interrupted, and the error still says what happened
+        assertFalse(interrupted, "the request thread is not left interrupted");
         assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
                 containsString(Messages.PluginManager_CheckUpdateServerInterrupted()));
     }
@@ -406,15 +438,22 @@ class PluginManagerCheckUpdateCenterTest {
     }
 
     /**
-     * An update site that throws {@link InterruptedException} without declaring it, as code in another JVM language may.
+     * An update site that throws {@link InterruptedException} without declaring it, as code in another JVM language may,
+     * or wrapped in an {@link IOException}.
      */
     private static final class InterruptedExceptionUpdateSite extends UpdateSite {
-        InterruptedExceptionUpdateSite(String id, String url) {
+        private final boolean wrapped;
+
+        InterruptedExceptionUpdateSite(String id, String url, boolean wrapped) {
             super(id, url);
+            this.wrapped = wrapped;
         }
 
         @Override
-        public FormValidation updateDirectlyNow() {
+        public FormValidation updateDirectlyNow() throws IOException {
+            if (wrapped) {
+                throw new IOException(new InterruptedException("stopped"));
+            }
             throw PluginManagerCheckUpdateCenterTest.<RuntimeException>sneakyThrow(new InterruptedException("stopped"));
         }
     }
@@ -517,6 +556,14 @@ class PluginManagerCheckUpdateCenterTest {
         public FormValidation updateNow() throws IOException {
             updated = true;
             throw new IOException("first downloadable failed");
+        }
+    }
+
+    @TestExtension("checkUpdatesServerContinuesAfterFailingDownloadable")
+    public static final class NoMessageDownloadable extends DownloadService.Downloadable {
+        @Override
+        public FormValidation updateNow() throws IOException {
+            throw new IOException();
         }
     }
 

@@ -295,7 +295,8 @@ public class UpdateSite {
             // The message of a FormValidation is HTML, so the URL is escaped before it is added
             String message = result.getMessage();
             if (message != null) {
-                // getUrl() is the URL that updateDirectlyNow() fetched; a subclass may override it
+                // getUrl() is the URL of this update site, which updateDirectlyNow() fetches; a subclass may override it.
+                // Other callers check data from elsewhere, such as the cached data file, and name this URL too.
                 String fetchedUrl = getUrl();
                 String siteUrl = String.valueOf(fetchedUrl);
                 String escapedUrl = Util.escape(siteUrl);

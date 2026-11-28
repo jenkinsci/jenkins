@@ -90,8 +90,16 @@ public final class DailyCheck extends AsyncPeriodicWork {
         // This checks updates of the update sites and downloadables.
         // The error is returned here, because doCheckUpdatesServer() only forwards to the previous page.
         String error = Jenkins.get().getPluginManager().checkUpdatesServerNow();
-        if (error != null) {
-            listener.error(error);
+        // The task log cannot be written while the thread is interrupted, so the flag is cleared for the write and set again after it
+        boolean interrupted = Thread.interrupted();
+        try {
+            if (error != null) {
+                listener.error(error);
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

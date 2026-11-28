@@ -2123,6 +2123,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
         Jenkins.get().checkPermission(Jenkins.SYSTEM_READ);
 
         checkUpdatesServerNow();
+        // An interruption stopped the check, which reports it; the request thread still has to write the response
+        Thread.interrupted();
 
         // Stay in the same page in any case
         return HttpResponses.forwardToPreviousPage();
@@ -2265,12 +2267,15 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     }
 
     /**
-     * Throwing an {@link InterruptedException} clears the interrupt flag of the thread, so it is set again,
-     * and the checks stop like for any other interruption.
+     * Throwing an {@link InterruptedException} clears the interrupt flag of the thread, also when it is wrapped
+     * in another exception, so the flag is set again, and the checks stop like for any other interruption.
      */
     private static void restoreCheckUpdatesServerInterrupt(Throwable e) {
-        if (e instanceof InterruptedException) {
-            Thread.currentThread().interrupt();
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+                return;
+            }
         }
     }
 
@@ -2302,7 +2307,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                     ? failure
                     : FormValidation.error(FormValidation.class.getSimpleName() + ": " + checkUpdatesServerThrownText(failure));
         }
-        return FormValidation.error(e.getClass().getSimpleName() + ": " + e.getLocalizedMessage());
+        String message = e.getLocalizedMessage();
+        return FormValidation.error(message == null ? e.getClass().getSimpleName() : e.getClass().getSimpleName() + ": " + message);
     }
 
     /**
