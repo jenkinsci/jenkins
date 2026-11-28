@@ -64,6 +64,20 @@ class PluginManagerTest {
     private Path tmp;
 
     @Test
+    @Issue("JENKINS-42896")
+    void checkUpdatesServerTextTurnsHtmlIntoPlainText() {
+        // FormValidation.error(String) escapes its message, and the text comes back unchanged
+        String text = "It's <b> & \"quoted\"\nnext  line";
+        assertEquals(text, PluginManager.checkUpdatesServerText(FormValidation.error(text)));
+        // The details link and the hidden stack trace of a failure created from an exception are left out
+        assertEquals("metadata is stale", PluginManager.checkUpdatesServerText(FormValidation.warning(new IOException("boom"), "metadata is stale")));
+        // A result without a message is read from its HTML
+        assertEquals("a & b", PluginManager.checkUpdatesServerText(FormValidation.respond(Kind.WARNING, "<i>a</i> &amp; b")));
+        // Numeric entities are decoded, and anything else is left as it is
+        assertEquals("AB &bogus; &#1114112;", PluginManager.checkUpdatesServerText(FormValidation.errorWithMarkup("&#65;&#x42; &bogus; &#1114112;")));
+    }
+
+    @Test
     void parseRequestedPlugins() throws Exception {
         Path output = Files.createFile(
                 tmp.resolve("output.txt")

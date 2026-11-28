@@ -71,6 +71,7 @@ import java.util.concurrent.Future;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.Stream;
@@ -291,22 +292,25 @@ public class UpdateSite {
         FormValidation result = getJsonSignatureValidator(null).verifySignature(o);
 
         if (result.kind == FormValidation.Kind.ERROR) {
+            // The message of a FormValidation is HTML, so the URL is escaped before it is added
             String message = result.getMessage();
             if (message != null) {
 //                String siteUrl = getUrl();
+                String escapedUrl = Util.escape(url);
                 String updatedMessage;
 
-                if (message.contains("update site") && message.contains(" Path") && !message.contains(url)) {
+                if (message.contains("update site") && message.contains(" Path") && !message.contains(escapedUrl)) {
                     // Ensure the update site URL is included in error messages by replacing the site identifier in messages of the 'update site … Path' pattern or appending it otherwise.
                     updatedMessage = message.replaceAll(
                             "(update site\\s+).*?(\\s+Path)",
-                            "$1" + url + "$2"
+                            "$1" + Matcher.quoteReplacement(escapedUrl) + "$2"
                     );
                 } else {
                     // Do not alter message structure; only add URL context
-                    updatedMessage = message + " (URL: " + url + ")";
+                    updatedMessage = message + " (URL: " + escapedUrl + ")";
                 }
-                return FormValidation.error(updatedMessage);
+                // The message is HTML already, so it is not escaped again
+                return FormValidation.errorWithMarkup(updatedMessage);
             }
         }
 

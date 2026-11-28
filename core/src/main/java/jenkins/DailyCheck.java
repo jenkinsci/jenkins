@@ -26,11 +26,11 @@ package jenkins;
 
 import hudson.Extension;
 import hudson.Main;
+import hudson.PluginManager;
 import hudson.model.AsyncPeriodicWork;
 import hudson.model.DownloadService;
 import hudson.model.TaskListener;
 import hudson.model.UpdateSite;
-import hudson.util.FormValidation;
 import java.io.IOException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -38,7 +38,6 @@ import jenkins.model.Jenkins;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
-import org.kohsuke.stapler.HttpResponse;
 
 /**
  * Implements a daily update check for update sites and {@link hudson.model.DownloadService.Downloadable}s that are due.
@@ -90,9 +89,13 @@ public final class DailyCheck extends AsyncPeriodicWork {
             return;
         }
         // This checks updates of the update sites and downloadables.
-        HttpResponse rsp = Jenkins.get().getPluginManager().doCheckUpdatesServer();
-        if (rsp instanceof FormValidation) {
-            listener.error(((FormValidation) rsp).renderHtml());
+        // doCheckUpdatesServer() always forwards to the previous page and keeps the error for the plugin manager,
+        // so the error is read from there.
+        PluginManager pluginManager = Jenkins.get().getPluginManager();
+        pluginManager.doCheckUpdatesServer();
+        String error = pluginManager.getLastErrorCheckUpdateCenters();
+        if (error != null) {
+            listener.error(error);
         }
     }
 

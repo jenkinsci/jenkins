@@ -94,7 +94,6 @@ import java.nio.file.Paths;
 import java.nio.file.attribute.FileTime;
 import java.security.CodeSource;
 import java.time.Duration;
-import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -122,6 +121,8 @@ import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.ParserConfigurationException;
@@ -2142,7 +2143,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 .withDuringActionExceptions(new Class[] {Exception.class})
 
                 // what we do with a failed attempt due to an allowed exception, return an FormValidation.error with the message
-                .withDuringActionExceptionListener((attempt, e) -> FormValidation.errorWithMarkup(e.getClass().getSimpleName() + ": " + e.getLocalizedMessage()))
+                .withDuringActionExceptionListener((attempt, e) -> checkUpdatesServerError(e))
 
                 // lets get our retrier object
                 .build();
@@ -2153,12 +2154,14 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
 
             // Check how it went
             if (!FormValidation.Kind.OK.equals(result.kind)) {
-                LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteError(CHECK_UPDATE_ATTEMPTS, result.getMessage()));
+                // The message of a FormValidation is HTML, but the log and the plugin manager show plain text
+                String message = checkUpdatesServerText(result);
+                LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteError(CHECK_UPDATE_ATTEMPTS, message));
                 if (CHECK_UPDATE_ATTEMPTS > 1 && !Logger.getLogger(Retrier.class.getName()).isLoggable(Level.WARNING)) {
                     LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteChangeLogLevel(Retrier.class.getName()));
                 }
 
-                lastErrorCheckUpdateCenters = Messages.PluginManager_CheckUpdateServerError(result.getMessage());
+                lastErrorCheckUpdateCenters = Messages.PluginManager_CheckUpdateServerError(message);
             } else {
                 lastErrorCheckUpdateCenters = null;
             }
@@ -2178,23 +2181,25 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
 
     private FormValidation checkUpdatesServer() throws Exception {
         // Check every update site and every downloadable, even when one of them fails (JENKINS-42896)
-        List<Map.Entry<String, FormValidation>> siteFailures = new ArrayList<>();
-        List<FormValidation> downloadableFailures = new ArrayList<>();
-        boolean interrupted = false;
         List<UpdateSite> sites = Jenkins.get().getUpdateCenter().getSites();
+        // Name the update site of a failure when more than one is configured, so the failing ones can be told apart
+        boolean nameSites = sites.size() > 1;
+        List<CheckUpdatesServerFailure> failures = new ArrayList<>();
+        boolean interrupted = false;
         for (UpdateSite site : sites) {
             if (Thread.currentThread().isInterrupted()) {
                 interrupted = true;
                 break;
             }
+            String name = nameSites ? site.getId() : null;
             try {
                 FormValidation v = site.updateDirectlyNow();
                 if (v.kind != FormValidation.Kind.OK) {
-                    siteFailures.add(new AbstractMap.SimpleImmutableEntry<>(site.getId(), v));
+                    failures.add(new CheckUpdatesServerFailure(name, v));
                 }
             } catch (IOException | RuntimeException e) {
                 LOGGER.log(Level.WARNING, "Failed to check the update site " + site.getId(), e);
-                siteFailures.add(new AbstractMap.SimpleImmutableEntry<>(site.getId(), checkUpdatesServerError(e)));
+                failures.add(new CheckUpdatesServerFailure(name, checkUpdatesServerError(e)));
             }
         }
         for (DownloadService.Downloadable d : DownloadService.Downloadable.all()) {
@@ -2205,63 +2210,114 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             try {
                 FormValidation v = d.updateNow();
                 if (v.kind != FormValidation.Kind.OK) {
-                    downloadableFailures.add(v);
+                    // The result of a downloadable describes the problem itself
+                    failures.add(new CheckUpdatesServerFailure(null, v));
                 }
             } catch (IOException | RuntimeException e) {
                 LOGGER.log(Level.WARNING, "Failed to update the downloadable " + d.getId(), e);
-                downloadableFailures.add(checkUpdatesServerError(e));
+                // An exception does not say which downloadable failed
+                failures.add(new CheckUpdatesServerFailure(d.getId(), checkUpdatesServerError(e)));
             }
         }
         if (interrupted || Thread.currentThread().isInterrupted()) {
             // Stop, but still report what failed before the interruption
-            downloadableFailures.add(FormValidation.error(Messages.PluginManager_CheckUpdateServerInterrupted()));
+            failures.add(new CheckUpdatesServerFailure(null, FormValidation.error(Messages.PluginManager_CheckUpdateServerInterrupted())));
         }
-        return combineCheckUpdatesServerFailures(siteFailures, downloadableFailures, sites.size() > 1);
+        return combineCheckUpdatesServerFailures(failures);
     }
 
     /**
-     * Turns an exception thrown while checking an update site or a downloadable into an error,
-     * with the same message the retrier in {@link #doCheckUpdatesServer} reports for an exception.
+     * A failure found while checking the update sites and the downloadables.
+     *
+     * @param name what the failure is shown with, or {@code null} if its message says enough
+     * @param result the failure
+     */
+    private record CheckUpdatesServerFailure(@CheckForNull String name, @NonNull FormValidation result) {
+    }
+
+    /**
+     * Turns an exception thrown while checking an update site or a downloadable into an error.
+     * The exception message is plain text, so it is escaped like the message of any other {@link FormValidation#error(String)}.
      */
     private static FormValidation checkUpdatesServerError(Exception e) {
-        return FormValidation.errorWithMarkup(e.getClass().getSimpleName() + ": " + e.getLocalizedMessage());
+        return FormValidation.error(e.getClass().getSimpleName() + ": " + e.getLocalizedMessage());
     }
 
     /**
      * Combines the failures of one check into a single result.
      * {@link FormValidation#aggregate} is not used, because its result has no message,
-     * and {@link #doCheckUpdatesServer} logs and shows {@link FormValidation#getMessage}.
+     * and {@link #doCheckUpdatesServer} logs and shows the message.
      */
-    private static FormValidation combineCheckUpdatesServerFailures(List<Map.Entry<String, FormValidation>> siteFailures,
-                                                                    List<FormValidation> downloadableFailures,
-                                                                    boolean nameSites) {
-        List<FormValidation> failures = new ArrayList<>();
-        siteFailures.forEach(failure -> failures.add(failure.getValue()));
-        failures.addAll(downloadableFailures);
+    private static FormValidation combineCheckUpdatesServerFailures(List<CheckUpdatesServerFailure> failures) {
         if (failures.isEmpty()) {
             return FormValidation.ok();
         }
-        // A single failure is reported as it is, unless its update site has to be named or it has no message
-        if (failures.size() == 1 && !(nameSites && siteFailures.size() == 1) && failures.getFirst().getMessage() != null) {
-            return failures.getFirst();
+        if (failures.size() == 1 && failures.getFirst().name() == null) {
+            return failures.getFirst().result();
         }
         // Identical messages are shown once, e.g. the same warning from many tool installers
         Set<String> messages = new LinkedHashSet<>();
-        for (Map.Entry<String, FormValidation> failure : siteFailures) {
-            String message = checkUpdatesServerMessage(failure.getValue());
-            // Name the update site when more than one is configured, so the failing ones can be told apart
-            messages.add(nameSites ? failure.getKey() + ": " + message : message);
+        boolean error = false;
+        for (CheckUpdatesServerFailure failure : failures) {
+            String text = checkUpdatesServerText(failure.result());
+            messages.add(failure.name() == null ? text : failure.name() + ": " + text);
+            error |= failure.result().kind == FormValidation.Kind.ERROR;
         }
-        for (FormValidation failure : downloadableFailures) {
-            messages.add(checkUpdatesServerMessage(failure));
-        }
+        // The messages are plain text now, so they are escaped again for the combined result
         String message = String.join("; ", messages);
-        boolean error = failures.stream().anyMatch(failure -> failure.kind == FormValidation.Kind.ERROR);
-        return error ? FormValidation.errorWithMarkup(message) : FormValidation.warningWithMarkup(message);
+        return error ? FormValidation.error(message) : FormValidation.warning(message);
     }
 
-    private static String checkUpdatesServerMessage(FormValidation failure) {
-        return failure.getMessage() != null ? failure.getMessage() : failure.renderHtml();
+    /**
+     * The details of a failure created from an exception: a link and the hidden stack trace.
+     * See {@link FormValidation#error(Throwable, String)}.
+     */
+    private static final Pattern CHECK_UPDATES_SERVER_HIDDEN_DETAILS =
+            Pattern.compile("<a href='#' class='showDetails'>.*?</a>|<pre style='display:none'>.*?</pre>", Pattern.DOTALL);
+    private static final Pattern CHECK_UPDATES_SERVER_LINE_BREAK = Pattern.compile("<br\\s*/?>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CHECK_UPDATES_SERVER_TAG = Pattern.compile("<[^>]*>");
+    private static final Pattern CHECK_UPDATES_SERVER_ENTITY = Pattern.compile("&(lt|gt|amp|quot|apos|nbsp|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});");
+
+    /**
+     * Turns the message of a {@link FormValidation}, which is HTML, into plain text.
+     * {@link #getLastErrorCheckUpdateCenters} and the log hold plain text, and the plugin manager shows it as text,
+     * so HTML in it shows up as entities and tags. The hidden details of a failure created from an exception,
+     * such as its stack trace, are left out.
+     */
+    static String checkUpdatesServerText(FormValidation v) {
+        String html = v.getMessage() != null ? v.getMessage() : v.renderHtml();
+        if (html == null) {
+            return "";
+        }
+        html = CHECK_UPDATES_SERVER_HIDDEN_DETAILS.matcher(html).replaceAll("");
+        html = CHECK_UPDATES_SERVER_LINE_BREAK.matcher(html).replaceAll("\n");
+        html = CHECK_UPDATES_SERVER_TAG.matcher(html).replaceAll("");
+        return CHECK_UPDATES_SERVER_ENTITY.matcher(html)
+                .replaceAll(entity -> Matcher.quoteReplacement(decodeCheckUpdatesServerEntity(entity.group(1), entity.group())))
+                .strip();
+    }
+
+    private static String decodeCheckUpdatesServerEntity(String name, String entity) {
+        switch (name) {
+            case "lt":
+                return "<";
+            case "gt":
+                return ">";
+            case "amp":
+                return "&";
+            case "quot":
+                return "\"";
+            case "apos":
+                return "'";
+            case "nbsp":
+                return " ";
+            default:
+                int codePoint = name.charAt(1) == 'x' || name.charAt(1) == 'X'
+                        ? Integer.parseInt(name.substring(2), 16)
+                        : Integer.parseInt(name.substring(1));
+                // Leave an entity that is no character as it is
+                return Character.isValidCodePoint(codePoint) ? Character.toString(codePoint) : entity;
+        }
     }
 
     /**

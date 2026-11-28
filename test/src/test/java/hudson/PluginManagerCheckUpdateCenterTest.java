@@ -4,6 +4,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -167,11 +168,14 @@ class PluginManagerCheckUpdateCenterTest {
             Jenkins.get().getPluginManager().doCheckUpdatesServer();
 
             // Both downloadables fail, so whichever of them comes first, the other one is only updated if the check continues
-            assertTrue(ExtensionList.lookupSingleton(FirstFailingDownloadable.class).updated);
-            assertTrue(ExtensionList.lookupSingleton(SecondFailingDownloadable.class).updated);
+            FirstFailingDownloadable first = ExtensionList.lookupSingleton(FirstFailingDownloadable.class);
+            SecondFailingDownloadable second = ExtensionList.lookupSingleton(SecondFailingDownloadable.class);
+            assertTrue(first.updated);
+            assertTrue(second.updated);
+            // Each exception is shown with its downloadable, and as the plain text it was thrown with
             assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(), allOf(
-                    containsString("IOException: first downloadable failed"),
-                    containsString("IOException: second downloadable failed")));
+                    containsString(first.getId() + ": IOException: first downloadable failed"),
+                    containsString(second.getId() + ": IOException: second downloadable failed: <b> & 'c'")));
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
         }
@@ -197,8 +201,10 @@ class PluginManagerCheckUpdateCenterTest {
 
             assertNotNull(working.getData(), "the update site after the failing one is checked too");
             assertTrue(ExtensionList.lookupSingleton(WorkingDownloadable.class).updated, "the downloadables are updated too");
-            assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
-                    containsString("BadSignatureUpdateSite: Signature verification failed in update site"));
+            // The message is plain text, so the quotes around the site name are not shown as HTML entities
+            assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(), allOf(
+                    containsString("BadSignatureUpdateSite: Signature verification failed in update site 'BadSignatureUpdateSite'"),
+                    not(containsString("&#"))));
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
         }
@@ -257,8 +263,28 @@ class PluginManagerCheckUpdateCenterTest {
 
             Jenkins.get().getPluginManager().doCheckUpdatesServer();
 
+            // Its HTML is shown as text, not as "null"
             assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
-                    is(Messages.PluginManager_CheckUpdateServerError("<i>custom warning</i>")));
+                    is(Messages.PluginManager_CheckUpdateServerError("custom warning")));
+        } finally {
+            DownloadService.signatureCheck = oldValueSignatureCheck;
+        }
+    }
+
+    @Test
+    @Issue("JENKINS-42896")
+    void checkUpdatesServerLeavesOutHiddenDetails() throws Exception {
+        boolean oldValueSignatureCheck = DownloadService.signatureCheck;
+        try {
+            DownloadService.signatureCheck = false;
+            Jenkins.get().getUpdateCenter().getSites().clear();
+            Jenkins.get().getUpdateCenter().getSites().add(new UpdateSite("WorkingUpdateSite", Jenkins.get().getRootUrl() + "updateSiteRightJson/update-center.json"));
+
+            Jenkins.get().getPluginManager().doCheckUpdatesServer();
+
+            // The details link and the stack trace of FormValidation.warning(Throwable, String) are hidden in the page, so they are left out
+            assertThat(Jenkins.get().getPluginManager().getLastErrorCheckUpdateCenters(),
+                    is(Messages.PluginManager_CheckUpdateServerError("metadata is stale")));
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
         }
@@ -325,6 +351,14 @@ class PluginManagerCheckUpdateCenterTest {
         }
     }
 
+    @TestExtension("checkUpdatesServerLeavesOutHiddenDetails")
+    public static final class WarningWithDetailsDownloadable extends DownloadService.Downloadable {
+        @Override
+        public FormValidation updateNow() {
+            return FormValidation.warning(new IOException("boom"), "metadata is stale");
+        }
+    }
+
     @TestExtension("checkUpdatesServerReportsSingleFailureWithoutMessage")
     public static final class WarningWithoutMessageDownloadable extends DownloadService.Downloadable {
         @Override
@@ -379,7 +413,7 @@ class PluginManagerCheckUpdateCenterTest {
         @Override
         public FormValidation updateNow() throws IOException {
             updated = true;
-            throw new IOException("second downloadable failed");
+            throw new IOException("second downloadable failed: <b> & 'c'");
         }
     }
 
@@ -433,7 +467,7 @@ class PluginManagerCheckUpdateCenterTest {
 
     @TestExtension({"updateSiteRightJsonTest", "checkUpdatesServerContinuesAfterFailingUpdateSite", "checkUpdatesServerContinuesAfterFailingDownloadable",
             "checkUpdatesServerContinuesAfterUpdateSiteReturnsError", "checkUpdatesServerShowsIdenticalMessagesOnce",
-            "checkUpdatesServerReportsSingleFailureWithoutMessage"})
+            "checkUpdatesServerReportsSingleFailureWithoutMessage", "checkUpdatesServerLeavesOutHiddenDetails"})
     public static final class ReturnRightJsonUpdateCenterAction implements RootAction {
 
         @Override

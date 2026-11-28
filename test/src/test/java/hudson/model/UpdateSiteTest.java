@@ -26,6 +26,7 @@ package hudson.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -320,6 +321,8 @@ public class UpdateSiteTest {
                 "Signature verification error should include update site URL"
         );
         assertThat(message, containsString("Empty input"));
+        // The message is HTML, escaped once: an entity escaped again would start with &amp;
+        assertThat(message, not(containsString("&amp;#")));
     }
 
     @Test
@@ -340,6 +343,21 @@ public class UpdateSiteTest {
                 "Signature verification error should include update site URL"
         );
         assertThat(message, containsString("Path does not chain with any of the trust anchors"));
+        // The message is HTML, escaped once: an entity escaped again would start with &amp;
+        assertThat(message, not(containsString("&amp;#")));
+    }
+
+    @Test
+    void signatureVerificationFailureKeepsDollarSignsInUpdateSiteUrl() throws Exception {
+        // A '$' in the URL must not be read as a group reference when the URL replaces the site identifier
+        URL url = new URL(baseUrl, "/plugins/invalid-signature-update-center-core-cm.json?mirror=$1");
+        UpdateSite site = new UpdateSite(UpdateCenter.ID_DEFAULT, url.toString());
+        overrideUpdateSite(site);
+
+        FormValidation validation = site.updateDirectlyNow(true);
+
+        assertEquals(FormValidation.Kind.ERROR, validation.kind);
+        assertThat(validation.getMessage(), containsString(url.toString()));
     }
 
 }
