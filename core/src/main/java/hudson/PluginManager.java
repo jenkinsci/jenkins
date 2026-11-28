@@ -94,6 +94,7 @@ import java.nio.file.Paths;
 import java.nio.file.attribute.FileTime;
 import java.security.CodeSource;
 import java.time.Duration;
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -2180,7 +2181,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
         List<Map.Entry<String, FormValidation>> siteFailures = new ArrayList<>();
         List<FormValidation> downloadableFailures = new ArrayList<>();
         boolean interrupted = false;
-        for (UpdateSite site : Jenkins.get().getUpdateCenter().getSites()) {
+        List<UpdateSite> sites = Jenkins.get().getUpdateCenter().getSites();
+        for (UpdateSite site : sites) {
             if (Thread.currentThread().isInterrupted()) {
                 interrupted = true;
                 break;
@@ -2188,11 +2190,11 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             try {
                 FormValidation v = site.updateDirectlyNow();
                 if (v.kind != FormValidation.Kind.OK) {
-                    siteFailures.add(Map.entry(site.getId(), v));
+                    siteFailures.add(new AbstractMap.SimpleImmutableEntry<>(site.getId(), v));
                 }
             } catch (IOException | RuntimeException e) {
                 LOGGER.log(Level.WARNING, "Failed to check the update site " + site.getId(), e);
-                siteFailures.add(Map.entry(site.getId(), checkUpdatesServerError(e)));
+                siteFailures.add(new AbstractMap.SimpleImmutableEntry<>(site.getId(), checkUpdatesServerError(e)));
             }
         }
         for (DownloadService.Downloadable d : DownloadService.Downloadable.all()) {
@@ -2210,11 +2212,11 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 downloadableFailures.add(checkUpdatesServerError(e));
             }
         }
-        if (interrupted) {
+        if (interrupted || Thread.currentThread().isInterrupted()) {
             // Stop, but still report what failed before the interruption
-            downloadableFailures.add(FormValidation.error("The update check was interrupted"));
+            downloadableFailures.add(FormValidation.error(Messages.PluginManager_CheckUpdateServerInterrupted()));
         }
-        return combineCheckUpdatesServerFailures(siteFailures, downloadableFailures);
+        return combineCheckUpdatesServerFailures(siteFailures, downloadableFailures, sites.size() > 1);
     }
 
     /**
@@ -2231,22 +2233,24 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
      * and {@link #doCheckUpdatesServer} logs and shows {@link FormValidation#getMessage}.
      */
     private static FormValidation combineCheckUpdatesServerFailures(List<Map.Entry<String, FormValidation>> siteFailures,
-                                                                    List<FormValidation> downloadableFailures) {
+                                                                    List<FormValidation> downloadableFailures,
+                                                                    boolean nameSites) {
         List<FormValidation> failures = new ArrayList<>();
         siteFailures.forEach(failure -> failures.add(failure.getValue()));
         failures.addAll(downloadableFailures);
         if (failures.isEmpty()) {
             return FormValidation.ok();
         }
-        if (failures.size() == 1) {
+        // A single failure is reported as it is, unless its update site has to be named or it has no message
+        if (failures.size() == 1 && !(nameSites && siteFailures.size() == 1) && failures.getFirst().getMessage() != null) {
             return failures.getFirst();
         }
         // Identical messages are shown once, e.g. the same warning from many tool installers
         Set<String> messages = new LinkedHashSet<>();
         for (Map.Entry<String, FormValidation> failure : siteFailures) {
             String message = checkUpdatesServerMessage(failure.getValue());
-            // Name the update site when more than one failed, so they can be told apart
-            messages.add(siteFailures.size() > 1 ? failure.getKey() + ": " + message : message);
+            // Name the update site when more than one is configured, so the failing ones can be told apart
+            messages.add(nameSites ? failure.getKey() + ": " + message : message);
         }
         for (FormValidation failure : downloadableFailures) {
             messages.add(checkUpdatesServerMessage(failure));
