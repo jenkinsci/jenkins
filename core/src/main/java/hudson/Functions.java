@@ -500,6 +500,7 @@ public class Functions {
     public static final class RunUrl {
         private final String head, base, rest;
         private final Run run;
+        private final String actionUrlName;
 
 
         public RunUrl(Run run, String head, String base, String rest) {
@@ -507,6 +508,8 @@ public class Functions {
             this.head = head;
             this.base = base;
             this.rest = rest;
+            String actionUrlName = getActionUrlName(rest);
+            this.actionUrlName = actionUrlName != null && hasAction(run, actionUrlName) ? actionUrlName : null;
         }
 
         public String getBaseUrl() {
@@ -540,9 +543,27 @@ public class Functions {
         private String getUrl(Run n) {
             if (n == null)
                 return null;
-            else {
-                return head + n.getNumber() + rest;
+            else if (actionUrlName != null && !hasAction(n, actionUrlName)) {
+                return head + n.getNumber();
             }
+            return head + n.getNumber() + rest;
+        }
+
+        private static @CheckForNull String getActionUrlName(String rest) {
+            if (rest.isEmpty() || "/".equals(rest)) {
+                return null;
+            }
+            int slash = rest.indexOf('/', 1);
+            String actionUrlName = rest.substring(1, slash == -1 ? rest.length() : slash);
+            try {
+                return URLDecoder.decode(actionUrlName, StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+
+        private static boolean hasAction(Run candidate, String urlName) {
+            return candidate.getAllActions().stream().anyMatch(action -> urlName.equals(action.getUrlName()));
         }
 
         /**

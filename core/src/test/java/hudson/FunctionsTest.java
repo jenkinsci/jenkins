@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -44,6 +45,7 @@ import hudson.model.Action;
 import hudson.model.Computer;
 import hudson.model.Item;
 import hudson.model.ItemGroup;
+import hudson.model.Run;
 import hudson.model.TopLevelItem;
 import hudson.model.View;
 import hudson.model.ViewGroup;
@@ -71,6 +73,66 @@ import org.kohsuke.stapler.StaplerRequest2;
 import org.mockito.MockedStatic;
 
 class FunctionsTest {
+
+    @Test
+    @SuppressWarnings("rawtypes")
+    void runUrlFallsBackToBuildPageWhenActionIsMissing() {
+        Run current = mockRun();
+        Run next = mockRun();
+        when(current.getNextBuild()).thenReturn(next);
+        when(next.getNumber()).thenReturn(2);
+        doReturn(List.of(createMockAction("report"))).when(current).getAllActions();
+        doReturn(Collections.emptyList()).when(next).getAllActions();
+
+        Functions.RunUrl runUrl = new Functions.RunUrl(current, "job/example/", "job/example/1/", "/report/details");
+
+        assertEquals("job/example/2", runUrl.getNextBuildUrl());
+    }
+
+    @Test
+    @SuppressWarnings("rawtypes")
+    void runUrlPreservesActionPageWhenActionExists() {
+        Run current = mockRun();
+        Run next = mockRun();
+        when(current.getNextBuild()).thenReturn(next);
+        when(next.getNumber()).thenReturn(2);
+        doReturn(List.of(createMockAction("report"))).when(current).getAllActions();
+        doReturn(List.of(createMockAction("report"))).when(next).getAllActions();
+
+        Functions.RunUrl runUrl = new Functions.RunUrl(current, "job/example/", "job/example/1/", "/report/details");
+
+        assertEquals("job/example/2/report/details", runUrl.getNextBuildUrl());
+    }
+
+    @Test
+    @SuppressWarnings("rawtypes")
+    void runUrlPreservesBuiltInPageWhenNoActionMatches() {
+        Run current = mockRun();
+        Run next = mockRun();
+        when(current.getNextBuild()).thenReturn(next);
+        when(next.getNumber()).thenReturn(2);
+        doReturn(Collections.emptyList()).when(current).getAllActions();
+        doReturn(Collections.emptyList()).when(next).getAllActions();
+
+        Functions.RunUrl runUrl = new Functions.RunUrl(current, "job/example/", "job/example/1/", "/console");
+
+        assertEquals("job/example/2/console", runUrl.getNextBuildUrl());
+    }
+
+    @Test
+    @SuppressWarnings("rawtypes")
+    void runUrlDecodesActionNameBeforeCheckingTarget() {
+        Run current = mockRun();
+        Run next = mockRun();
+        when(current.getNextBuild()).thenReturn(next);
+        when(next.getNumber()).thenReturn(2);
+        doReturn(List.of(createMockAction("test report"))).when(current).getAllActions();
+        doReturn(List.of(createMockAction("test report"))).when(next).getAllActions();
+
+        Functions.RunUrl runUrl = new Functions.RunUrl(current, "job/example/", "job/example/1/", "/test%20report/details");
+
+        assertEquals("job/example/2/test%20report/details", runUrl.getNextBuildUrl());
+    }
 
     @Test
     void testGetActionUrl_absoluteUriWithAuthority() {
@@ -313,6 +375,11 @@ class FunctionsTest {
         Action action = mock(Action.class);
         when(action.getUrlName()).thenReturn(uri);
         return action;
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static Run mockRun() {
+        return mock(Run.class);
     }
 
     private static RootAction createMockRootAction(String uri, boolean primary) {
