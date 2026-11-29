@@ -326,12 +326,18 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
         String prefix = dashboard.getItemPrefix();
         List<Run<?, ?>> result = new ArrayList<>(recent);
         RunInvolvement.forEachJobOfInterest(user, name -> {
-            // The cheap checks first, as an implementation may name many jobs, most of them elsewhere
-            if (!name.startsWith(prefix) || !listed.add(name)) {
+            // The cheap checks first, as an implementation may name many jobs, most of them elsewhere. Names are
+            // looked up ignoring case and leading slashes, so the checks do too.
+            String fullName = name.replaceFirst("^/+", "");
+            if (!fullName.regionMatches(true, 0, prefix, 0, prefix.length()) || listed.contains(fullName)) {
                 return true;
             }
-            Job<?, ?> job = Dashboard.visible(name, Job.class);
-            Run<?, ?> last = job == null ? null : job.getLastCompletedBuild();
+            // Then by the job the name resolves to, which another name may already have listed
+            Job<?, ?> job = Dashboard.visible(fullName, Job.class);
+            if (job == null || !dashboard.contains(job) || !listed.add(job.getFullName())) {
+                return true;
+            }
+            Run<?, ?> last = job.getLastCompletedBuild();
             if (last != null) {
                 result.add(last);
             }
