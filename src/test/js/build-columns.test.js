@@ -65,6 +65,39 @@ describe("build columns", () => {
     expect(columnBasis(container, 1)).toBe(`${SUMMARY_WIDTH}px`);
   });
 
+  it("fits the columns against the row with the widest actions", () => {
+    const row = (id, actionsWidth) => `
+      <div page-entry-id="${id}">
+        <div class="app-build-item--columns">
+          <div class="app-build-item__column">#${id}</div>
+          <div class="app-build-item__column">details</div>
+          <div class="app-temporary-list__item__actions" data-width="${actionsWidth}"></div>
+        </div>
+      </div>`;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function () {
+        return { width: this.dataset.width ? Number(this.dataset.width) : 100 };
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(260);
+    const detailsHidden = (id) =>
+      container
+        .querySelector(`[page-entry-id="${id}"]`)
+        .querySelectorAll(".app-build-item__column")[1]
+        .classList.contains("app-build-item__column--hidden");
+
+    container.innerHTML = row(1, 40);
+    layoutBuildColumns(container);
+    expect(detailsHidden(1)).toBe(false);
+
+    // A later row's wider actions leave no room for the column in that row, so
+    // it's hidden in every row to keep them lined up
+    container.innerHTML = row(1, 40) + row(2, 200);
+    layoutBuildColumns(container);
+    expect(detailsHidden(1)).toBe(true);
+    expect(detailsHidden(2)).toBe(true);
+  });
+
   it("doesn't size a column by the padding of its empty cells", () => {
     container.innerHTML = entry(1) + entry(2);
     expect(layoutBuildColumns(container)).toBe(false);

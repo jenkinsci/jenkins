@@ -53,6 +53,7 @@ import jenkins.widgets.WidgetFactory;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.DoNotUse;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.Header;
 import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest2;
@@ -111,10 +112,21 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
      *      The parent model object that owns this widget.
      */
     public HistoryWidget(O owner, Iterable<T> baseList, Adapter<? super T> adapter) {
+        this(owner, baseList, adapter, Functions.getNearestAncestorUrl(Stapler.getCurrentRequest2(), owner));
+    }
+
+    /**
+     * For a widget rendered on a page other than its owner's, which the owner's URL cannot be found from.
+     *
+     * @param ownerUrl the URL of the owner from the root of the server, including the context path, without a
+     *     trailing slash, as {@link #baseUrl}
+     */
+    @Restricted(NoExternalUse.class)
+    public HistoryWidget(O owner, Iterable<T> baseList, Adapter<? super T> adapter, String ownerUrl) {
         StaplerRequest2 currentRequest = Stapler.getCurrentRequest2();
         this.adapter = adapter;
         this.baseList = baseList;
-        this.baseUrl = Functions.getNearestAncestorUrl(currentRequest, owner);
+        this.baseUrl = ownerUrl;
         this.owner = owner;
         this.newerThan = getPagingParam(currentRequest, "newer-than");
         this.olderThan = getPagingParam(currentRequest, "older-than");
@@ -147,7 +159,7 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
      * Returns one entry per registered {@link HistoryPageEntryDecorator}, in extension order, so that every row
      * renders the same columns. Decorators that aren't applicable to the build are {@code null}.
      */
-    @Restricted(DoNotUse.class)
+    @Restricted(NoExternalUse.class)
     public @NonNull List<HistoryPageEntryDecorator.EntryContext> getEntryDecorators(@NonNull HistoryPageEntry<HistoricalBuild> pageEntry) {
         List<HistoryPageEntryDecorator.EntryContext> entryDecorators = new ArrayList<>();
         HistoricalBuild build = pageEntry.getEntry();

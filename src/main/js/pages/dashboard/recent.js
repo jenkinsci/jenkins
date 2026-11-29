@@ -1,3 +1,4 @@
+import { observeBuildColumns } from "@/pages/project/build-columns";
 import { rememberEntries, updateEntries } from "@/pages/project/build-entries";
 
 const REFRESH_INTERVAL = 5000;
@@ -352,6 +353,11 @@ export function initRecent(root, options = {}) {
   root.querySelectorAll(BODY).forEach(rememberEntries);
   applyToggles();
   timeout = window.setTimeout(tick, interval);
+  // Lines up the decorator columns of the build rows, as in a job's build history.
+  // Without ResizeObserver (e.g. HtmlUnit) the columns keep their natural widths.
+  if (typeof ResizeObserver !== "undefined") {
+    observeBuildColumns(root);
+  }
   root.dashboardRecent = {
     refresh: () => refresh(),
     ready: Promise.resolve(),

@@ -226,6 +226,19 @@ div.listview-jobs {
   display: flex;
   flex-direction: column;
   gap: var(--section-padding);
+
+  // Fit a build row to the list, rather than widen it to fit its content, so
+  // that the decorator columns that don't fit are hidden
+  .app-build-item--columns {
+    min-width: 0;
+  }
+
+  // Labels such as "Started by you" go onto another line rather than being cut
+  // off when a row is narrow
+  .app-temporary-list__item__description {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
 }
 
 .app-dashboard-section {
