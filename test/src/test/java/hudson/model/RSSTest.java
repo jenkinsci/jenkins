@@ -43,6 +43,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import jenkins.model.Jenkins;
 import org.htmlunit.xml.XmlPage;
 import org.junit.jupiter.api.BeforeEach;
@@ -290,6 +291,59 @@ class RSSTest {
     }
 
     @Test
+    @Issue("https://github.com/jenkinsci/jenkins/issues/27783")
+    void userRssFailedOmitsOldRegressionsBeyondTheTenNewest() throws Exception {
+        String userId = "alice";
+        JenkinsRule.WebClient wc = loginAsUser(userId);
+
+        // One failing build per project, so each of them is a regression.
+        List<FreeStyleProject> projects = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            projects.add(runFailingBuild(userId));
+        }
+
+        // Give every build a distinct timestamp so that the feed order, and therefore
+        // which entries the filter drops, is deterministic. The two oldest builds are
+        // moved outside the seven-day window the RSS feeds use.
+        long now = System.currentTimeMillis();
+        long outsideWindow = now - TimeUnit.DAYS.toMillis(8);
+        for (int i = 0; i < projects.size(); i++) {
+            Run<?, ?> build = projects.get(i).getBuildByNumber(1);
+            // `timestamp` is protected in Run and this test lives in the same package.
+            build.timestamp = i < 2
+                    ? outsideWindow + TimeUnit.SECONDS.toMillis(i)
+                    : now - TimeUnit.SECONDS.toMillis(projects.size() - i);
+        }
+
+        XmlPage page = getRssFailedPage(wc, "user/alice");
+        NodeList items = page.getXmlDocument().getElementsByTagName("item");
+
+        // The ten newest regressions are always kept; the two older ones fall outside
+        // the window and are dropped, as they already are on the job and view feeds.
+        assertEquals(10, items.getLength());
+        assertThat(rssItemTitles(items), containsInAnyOrder(projects.subList(2, projects.size()).stream()
+                .map(p -> p.getFullDisplayName() + " #1 (broken since this build)")
+                .toArray(String[]::new)));
+    }
+
+    @Test
+    @Issue("https://github.com/jenkinsci/jenkins/issues/27783")
+    void userRssFailedKeepsRecentRegressionsBeyondTheTenNewest() throws Exception {
+        String userId = "alice";
+        JenkinsRule.WebClient wc = loginAsUser(userId);
+
+        for (int i = 0; i < 12; i++) {
+            runFailingBuild(userId);
+        }
+
+        // Builds inside the seven-day window are kept however many there are, so the
+        // filter must not reduce the feed to just the ten newest entries.
+        XmlPage page = getRssFailedPage(wc, "user/alice");
+        NodeList items = page.getXmlDocument().getElementsByTagName("item");
+        assertEquals(12, items.getLength());
+    }
+
+    @Test
     void latestBuilds_User() throws Exception {
         String userId = "alice";
         JenkinsRule.WebClient wc = loginAsUser(userId);
@@ -400,6 +454,14 @@ class RSSTest {
         assertFalse(idNode.getTextContent().isEmpty());
     }
 
+    private List<String> rssItemTitles(NodeList items) {
+        List<String> titles = new ArrayList<>(items.getLength());
+        for (int i = 0; i < items.getLength(); i++) {
+            titles.add(getSingleNode(items.item(i), "title").getTextContent());
+        }
+        return titles;
+    }
+
     private Node getSingleNode(Node parentNode, String nodeName) {
         Node childNode = null;
         NodeList childNodes = parentNode.getChildNodes();
@@ -488,10 +550,11 @@ class RSSTest {
         j.buildAndAssertStatus(Result.FAILURE, p);
     }
 
-    private void runFailingBuild(String userId) throws Exception {
+    private FreeStyleProject runFailingBuild(String userId) throws Exception {
         FreeStyleProject p = j.createFreeStyleProject();
         p.getBuildersList().add(new FailureBuilder());
         j.assertBuildStatus(Result.FAILURE, p.scheduleBuild2(0, new Cause.UserIdCause(userId)).get());
+        return p;
     }
 
     private void assertLatestRSSLinks(NodeList allLinks, String path) throws Exception {
