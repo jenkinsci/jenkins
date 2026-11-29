@@ -112,10 +112,14 @@ export function layoutBuildColumns(container) {
 
   container.classList.remove(MEASURING_CLASS);
 
-  // Every row is the same width, so fit the columns against the first one
-  const actions = rows[0].querySelector(ACTIONS_SELECTOR);
-  const available =
-    rows[0].clientWidth - (actions ? actions.getBoundingClientRect().width : 0);
+  // Fit the columns against the row with the least room beside its actions, as
+  // rows can have different actions, such as a cancel button on some
+  const available = rows.reduce((least, row) => {
+    const actions = row.querySelector(ACTIONS_SELECTOR);
+    const room =
+      row.clientWidth - (actions ? actions.getBoundingClientRect().width : 0);
+    return Math.min(least, room);
+  }, Infinity);
 
   // Show columns in order for as long as they fit at their smallest
   const first = columns[0];
