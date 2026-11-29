@@ -629,7 +629,7 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
      * @since 1.283
      */
     @Exported(visibility = 2)
-    public String getUrl() {
+    public @CheckForNull String getUrl() {
         // first look in update center metadata
         List<UpdateSite.Plugin> siteMetadataList = getInfoFromAllSites();
         String firstSiteUrl = null;
