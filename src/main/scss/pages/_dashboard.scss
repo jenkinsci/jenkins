@@ -232,6 +232,13 @@ div.listview-jobs {
   .app-build-item--columns {
     min-width: 0;
   }
+
+  // Labels such as "Started by you" go onto another line rather than being cut
+  // off when a row is narrow
+  .app-temporary-list__item__description {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
 }
 
 .app-dashboard-section {
