@@ -39,7 +39,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import jenkins.model.Jenkins;
 import jenkins.model.ModelObjectWithContextMenu;
 import jenkins.model.Tab;
@@ -241,8 +240,21 @@ public final class Dashboard extends Actionable {
         return tabs.stream()
                 .filter(t -> preferred != null && preferred.equals(t.getUrlName()))
                 .findFirst()
-                .or(() -> Optional.ofNullable(getUnnamedTab(tabs)))
-                .orElse(tabs.isEmpty() ? null : tabs.get(0));
+                .orElseGet(() -> getDefaultTabWithoutPreference(tabs));
+    }
+
+    /**
+     * The tab shown at the URL of the dashboard to a user who did not choose one: the first one without a URL name,
+     * or else the first tab.
+     */
+    @CheckForNull
+    Tab getDefaultTabWithoutPreference() {
+        return getDefaultTabWithoutPreference(getDashboardTabs());
+    }
+
+    private static @CheckForNull Tab getDefaultTabWithoutPreference(@NonNull List<Tab> tabs) {
+        Tab unnamed = getUnnamedTab(tabs);
+        return unnamed != null ? unnamed : tabs.isEmpty() ? null : tabs.get(0);
     }
 
     /**
