@@ -228,16 +228,33 @@ public final class Dashboard extends Actionable {
     }
 
     /**
-     * The tab shown at the URL of the dashboard: the first one without a URL name, or else the first tab.
-     * It is also reachable at {@code defaultTab/}, so that the endpoints of a tab without a URL name have a URL.
+     * The tab shown at the URL of the dashboard: the one the current user chose in their
+     * {@link DashboardUserProperty preferences}, if it is shown here, otherwise the first one without a URL name,
+     * or else the first tab. It is also reachable at {@code defaultTab/}, so that the endpoints of a tab without a
+     * URL name have a URL.
      */
     @Restricted(NoExternalUse.class)
     public @CheckForNull Tab getDefaultTab() {
         List<Tab> tabs = getDashboardTabs();
+        DashboardUserProperty preferences = DashboardUserProperty.forCurrentUser();
+        String preferred = preferences == null ? null : preferences.getDefaultTab();
         return tabs.stream()
-                .filter(t -> t.getUrlName() == null)
+                .filter(t -> preferred != null && preferred.equals(t.getUrlName()))
                 .findFirst()
+                .or(() -> tabs.stream().filter(t -> t.getUrlName() == null).findFirst())
                 .orElse(tabs.isEmpty() ? null : tabs.get(0));
+    }
+
+    /**
+     * The URL of a tab, relative to the root URL: the URL of the dashboard for {@link #getDefaultTab()} and tabs
+     * without a URL name, otherwise below it.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull String getTabUrl(@NonNull Tab tab) {
+        Tab defaultTab = getDefaultTab();
+        boolean isDefault = defaultTab != null && defaultTab.getClass() == tab.getClass()
+                && Objects.equals(defaultTab.getUrlName(), tab.getUrlName());
+        return isDefault || tab.getUrlName() == null ? getUrl() : getUrl() + tab.getUrlName() + '/';
     }
 
     /**
