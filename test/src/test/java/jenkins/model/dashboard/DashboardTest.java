@@ -751,6 +751,20 @@ class DashboardTest {
     }
 
     @Test
+    void jobsOfInterestNamedInDifferentWaysAreListedOnce() throws Exception {
+        enableFlag("alice");
+        j.buildAndAssertSuccess(j.createFreeStyleProject("quiet"));
+        j.buildAndAssertSuccess(j.createFreeStyleProject("other"));
+        int candidates = RecentTab.FINISHED_CANDIDATES;
+        RecentTab.FINISHED_CANDIDATES = 1;
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(sectionLabels(wc.goTo(""), "finished"), contains(startsWith("other"), startsWith("quiet")));
+        } finally {
+            RecentTab.FINISHED_CANDIDATES = candidates;
+        }
+    }
+
+    @Test
     void recentTabHidesBuildsOfJobsTheUserCannotRead() throws Exception {
         enableFlag("bob");
         FreeStyleProject visible = j.createFreeStyleProject("visible");
@@ -1301,6 +1315,23 @@ class DashboardTest {
             }
             names.add("quiet");
             return names;
+        }
+    }
+
+    /**
+     * Names the same job as Jenkins finds it, ignoring case and leading slashes.
+     */
+    @TestExtension("jobsOfInterestNamedInDifferentWaysAreListedOnce")
+    public static final class SameJobInvolvement extends RunInvolvement {
+        @Override
+        public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
+            return null;
+        }
+
+        @NonNull
+        @Override
+        public Collection<String> getJobsOfInterest(@NonNull User user) {
+            return List.of("QUIET", "/quiet", "quiet");
         }
     }
 
