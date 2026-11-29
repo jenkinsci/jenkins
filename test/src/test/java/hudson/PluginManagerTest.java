@@ -564,6 +564,7 @@ class PluginManagerTest {
             // Verify key properties are present at default depth (visibility = 2)
             assertNotNull(htmlPublisher.optString("shortName", null), "shortName should be exported at default depth");
             assertNotNull(htmlPublisher.optString("version", null), "version should be exported at default depth");
+            assertNotNull(htmlPublisher.optString("url", null), "url should be exported at default depth");
             assertNotNull(htmlPublisher.optString("displayName", null), "displayName should be exported at default depth");
             assertTrue(htmlPublisher.has("active"), "active should be exported at default depth");
             assertTrue(htmlPublisher.has("enabled"), "enabled should be exported at default depth");
