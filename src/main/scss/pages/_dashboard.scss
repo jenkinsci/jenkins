@@ -247,6 +247,11 @@ div.listview-jobs {
     margin-left: 0.25rem;
   }
 
+  &__note {
+    margin: 0;
+    color: var(--text-color-secondary);
+  }
+
   // Only the first few rows show until the section is expanded
   &--collapsible:not(.app-dashboard-section--expanded) {
     .app-dashboard-section__extra {
@@ -262,6 +267,19 @@ div.listview-jobs {
         var(--form-input-border-radius) - var(--jenkins-border-width)
       ) !important;
     }
+  }
+}
+
+.app-dashboard-recent__error {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  color: var(--warning-color);
+
+  svg {
+    width: 1.125rem;
+    height: 1.125rem;
   }
 }
 
@@ -311,5 +329,28 @@ div.listview-jobs {
 
   &__sentinel {
     height: 1px;
+  }
+
+  &__list[aria-busy="true"] {
+    cursor: progress;
+  }
+
+  // Says that loading failed, with a button to try again
+  &__error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block: 0.5rem;
+
+    .jenkins-button {
+      flex-shrink: 0;
+      color: inherit;
+    }
+  }
+
+  // At the end of the list, for the next page
+  &__list + &__error {
+    margin-top: var(--section-padding);
   }
 }
