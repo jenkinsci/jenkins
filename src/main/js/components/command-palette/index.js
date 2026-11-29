@@ -227,7 +227,7 @@ function init() {
 
   function renderResults() {
     const query = commandPaletteInput.value;
-    const scope = scopes.at(-1);
+    const scope = scopes[scopes.length - 1];
     const request = ++latestRequest;
     const showHelp = !scope && query.length === 0;
     let results;
