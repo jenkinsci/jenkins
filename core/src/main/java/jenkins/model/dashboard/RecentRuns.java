@@ -39,12 +39,17 @@ import hudson.model.listeners.RunListener;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableSet;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.NoSuchElementException;
+import java.util.PriorityQueue;
+import java.util.concurrent.ConcurrentNavigableMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -61,10 +66,10 @@ import org.springframework.security.access.AccessDeniedException;
  * <p>Each job has one entry, so a few busy jobs cannot push out everything else, and users who can only see
  * a few jobs still find their recent builds however busy the rest of the instance is. Like
  * {@link Job#getLastCompletedBuild()}, the entry is the job's highest-numbered completed build, also when builds
- * complete out of order. Runs are held
- * by job full name and build number rather than by reference, so this does not keep builds in memory, and an
- * entry takes about a hundred bytes.
- * The index starts empty. The first read fills it in the background from each job's last completed
+ * complete out of order. Runs are held by job full name and build number rather than by reference, so this does not
+ * keep builds in memory, and an entry takes about a hundred bytes.
+ *
+ * <p>The index starts empty. The first read fills it in the background from each job's last completed
  * build, so startup does not load any builds. Reads see the jobs read so far while it fills.
  */
 @Extension
@@ -73,9 +78,18 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
 
     private static final Logger LOGGER = Logger.getLogger(RecentRuns.class.getName());
 
-    record Ref(String job, int number, long endTime) {
+    /**
+     * An entry of the index, ordered newest first, so that a {@link PriorityQueue} of entries can be built in linear
+     * time.
+     */
+    record Ref(String job, int number, long endTime) implements Comparable<Ref> {
         static Ref of(Run<?, ?> run) {
             return new Ref(run.getParent().getFullName(), run.getNumber(), run.getStartTimeInMillis() + run.getDuration());
+        }
+
+        @Override
+        public int compareTo(Ref other) {
+            return NEWEST_FIRST.compare(this, other);
         }
     }
 
@@ -84,8 +98,14 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
             .thenComparing(Ref::job)
             .thenComparingInt(Ref::number);
 
-    /** Keyed by job full name. Changes to it and {@link #newestFirst} are made together, holding its lock. */
-    private final Map<String, Ref> refs = new ConcurrentHashMap<>();
+    /**
+     * Keyed by job full name, in name order, so that the jobs inside an item group are next to each other. Changes to
+     * it and {@link #newestFirst} are made together, holding {@link #lock}.
+     */
+    private final ConcurrentNavigableMap<String, Ref> refs = new ConcurrentSkipListMap<>();
+
+    /** Held while changing {@link #refs} and {@link #newestFirst}. */
+    private final Object lock = new Object();
 
     /**
      * The same entries in the order they are read, so that reads neither copy nor sort the index. Reads
@@ -116,7 +136,7 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
     @Override
     public void onDeleted(Run<?, ?> run) {
         String job = run.getParent().getFullName();
-        synchronized (refs) {
+        synchronized (lock) {
             Ref ref = refs.get(job);
             if (ref == null || ref.number() != run.getNumber()) {
                 return;
@@ -134,13 +154,13 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
      * already moved the job's entry and the run is recorded under the new name.
      */
     private void add(Run<?, ?> run) {
-        synchronized (refs) {
+        synchronized (lock) {
             add(Ref.of(run));
         }
     }
 
     void add(Ref ref) {
-        synchronized (refs) {
+        synchronized (lock) {
             Ref existing = refs.get(ref.job());
             if (existing != null && existing.number() > ref.number()) {
                 return;
@@ -153,7 +173,7 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
         }
     }
 
-    /** Call holding the lock on {@link #refs}. */
+    /** Call holding {@link #lock}. */
     private void remove(Ref ref) {
         if (refs.remove(ref.job(), ref)) {
             newestFirst.remove(ref);
@@ -165,7 +185,7 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
      * item itself is moved.
      */
     private void moved(String oldFullName, String newFullName) {
-        synchronized (refs) {
+        synchronized (lock) {
             Ref ref = refs.get(oldFullName);
             if (ref != null) {
                 remove(ref);
@@ -177,7 +197,7 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
 
     private void deleted(Item item) {
         String fullName = item.getFullName();
-        synchronized (refs) {
+        synchronized (lock) {
             if (item instanceof Job) {
                 Ref ref = refs.get(fullName);
                 if (ref != null) {
@@ -186,26 +206,56 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
                 return;
             }
             // Folders usually delete their items one by one first, but not every item group does
-            String prefix = fullName + '/';
-            for (Ref ref : List.copyOf(refs.values())) {
-                if (ref.job().startsWith(prefix)) {
-                    remove(ref);
-                }
+            for (Ref ref : List.copyOf(inside(fullName + '/'))) {
+                remove(ref);
             }
         }
     }
 
+    /** The entries of the jobs whose full names start with a prefix. */
+    private Collection<Ref> inside(String prefix) {
+        return refs.subMap(prefix, true, prefix + Character.MAX_VALUE, false).values();
+    }
+
     /**
-     * The most recently completed runs that the current user can see, newest first, one per job.
+     * The entries inside an item group, newest first. Rather than sorting them all, they are put in a queue, which
+     * takes linear time, and each is taken from it as it is read, as reading usually stops after the first few.
+     */
+    private Iterable<Ref> newestFirstInside(String prefix) {
+        // Built from the collection in one go, in the natural order of the entries, rather than one entry at a time
+        PriorityQueue<Ref> queue = new PriorityQueue<>(inside(prefix));
+        return () -> new Iterator<>() {
+            @Override
+            public boolean hasNext() {
+                return !queue.isEmpty();
+            }
+
+            @Override
+            public Ref next() {
+                Ref next = queue.poll();
+                if (next == null) {
+                    throw new NoSuchElementException();
+                }
+                return next;
+            }
+        };
+    }
+
+    /**
+     * The most recently completed runs of jobs inside an item group that the current user can see, newest first,
+     * one per job.
      *
      * @param limit the maximum number of runs to return
+     * @param prefix the prefix of the full names of the jobs to include, such as {@code team/}, or empty for
+     *     every job
      */
     @NonNull
-    public List<Run<?, ?>> getCompleted(int limit) {
+    public List<Run<?, ?>> getCompleted(int limit, @NonNull String prefix) {
         seedOnce();
+        Iterable<Ref> candidates = prefix.isEmpty() ? newestFirst : newestFirstInside(prefix);
         ReadableFolders folders = new ReadableFolders();
         List<Run<?, ?>> result = new ArrayList<>();
-        for (Ref ref : newestFirst) {
+        for (Ref ref : candidates) {
             if (result.size() >= limit) {
                 break;
             }
@@ -227,7 +277,7 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
             if (run == null) {
                 // The build is gone, for example deleted while the index was being filled. The job's current last
                 // completed build takes its place from the next read.
-                synchronized (refs) {
+                synchronized (lock) {
                     remove(ref);
                 }
                 Run<?, ?> last = lastCompletedBuild(job);
@@ -330,7 +380,7 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
                 Ref ref = Ref.of(run);
                 // The job may have been renamed, moved or deleted since it was read. Holding the lock while
                 // checking means that a later change is applied by the item listener to what is added here.
-                synchronized (refs) {
+                synchronized (lock) {
                     String name = job.getFullName();
                     if (jenkins.getItemByFullName(name, Job.class) == job) {
                         add(new Ref(name, ref.number(), ref.endTime()));
@@ -370,7 +420,7 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
      * @param seed whether the next read fills the index from existing builds
      */
     void reset(boolean seed) {
-        synchronized (refs) {
+        synchronized (lock) {
             refs.clear();
             newestFirst.clear();
         }
