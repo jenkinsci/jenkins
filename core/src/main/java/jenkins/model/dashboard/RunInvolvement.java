@@ -35,7 +35,6 @@ import hudson.model.Run;
 import hudson.model.User;
 import hudson.scm.ChangeLogSet;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -195,17 +194,21 @@ public abstract class RunInvolvement implements ExtensionPoint {
             if (!run.isBuilding() && !withScm.shouldCalculateCulprits() && !contains(withScm.getCulpritIds(), userId)) {
                 return null;
             }
-            return contains(authorsOf(withScm), userId) ? Messages.RunInvolvement_ChangeAuthor() : null;
+            return isAuthor(withScm, userId) ? Messages.RunInvolvement_ChangeAuthor() : null;
         }
 
-        private static Set<String> authorsOf(RunWithSCM<?, ?> run) {
-            Set<String> ids = new HashSet<>();
+        /**
+         * Whether the user wrote any of the build's changes, stopping at the first one they wrote.
+         */
+        private static boolean isAuthor(RunWithSCM<?, ?> run, String userId) {
             for (ChangeLogSet<? extends ChangeLogSet.Entry> changeSet : run.getChangeSets()) {
                 for (ChangeLogSet.Entry entry : changeSet) {
-                    ids.add(entry.getAuthor().getId());
+                    if (sameUser(entry.getAuthor().getId(), userId)) {
+                        return true;
+                    }
                 }
             }
-            return Set.copyOf(ids);
+            return false;
         }
 
         private static boolean contains(@CheckForNull Collection<String> ids, String userId) {
