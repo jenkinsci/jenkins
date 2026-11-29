@@ -31,12 +31,16 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 
+import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.User;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import jenkins.model.Jenkins;
+import jenkins.model.Tab;
+import jenkins.model.TransientActionFactory;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.HtmlForm;
@@ -47,6 +51,7 @@ import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockFolder;
+import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 @WithJenkins
@@ -83,6 +88,26 @@ class DashboardUserPropertyTest {
             HtmlPage folder = wc.goTo("job/team/");
             assertThat(currentTab(folder), is("All"));
             assertThat(tabLinks(folder), contains(j.contextPath + "/job/team/recent/", j.contextPath + "/job/team/"));
+        }
+    }
+
+    @Test
+    void tabsWithoutAUrlNameKeepTheirOwnUrlWhenTheUserChoseAnotherTab() throws Exception {
+        j.createFreeStyleProject("pinned");
+        j.createFreeStyleProject("other");
+        preferences("alice", "all", 0);
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("");
+            assertThat(currentTab(page), is("All"));
+            assertThat(tabLinks(page), contains(j.contextPath + "/recent/", j.contextPath + "/",
+                    j.contextPath + "/defaultTab/"));
+
+            HtmlPage pinned = wc.goTo("defaultTab/");
+            assertThat(currentTab(pinned), is("Pinned"));
+            assertThat(((DomElement) pinned.querySelector(".app-dashboard-items")).getAttribute("data-items-url"),
+                    is(j.contextPath + "/defaultTab/items"));
+            assertThat(rowLabels(pinned), contains("pinned"));
+            assertThat(rowLabels((HtmlPage) wc.goTo("defaultTab/items?start=0", null)), contains("pinned"));
         }
     }
 
@@ -152,6 +177,50 @@ class DashboardUserPropertyTest {
         try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
             HtmlForm form = wc.goTo("user/bob/preferences/").getFormByName("config");
             assertThat(form.getSelectsByName("_.defaultTab"), hasSize(0));
+        }
+    }
+
+    /**
+     * A tab without a URL name, as a plugin may add.
+     */
+    public static final class PinnedTab extends ItemListTab {
+        PinnedTab(Dashboard dashboard) {
+            super(dashboard);
+        }
+
+        @Override
+        public String getIconFileName() {
+            return "symbol-star";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Pinned";
+        }
+
+        @Override
+        public String getUrlName() {
+            return null;
+        }
+
+        @NonNull
+        @Override
+        public Iterable<? extends Item> getItems() {
+            return List.of(Jenkins.get().getItem("pinned"));
+        }
+    }
+
+    @TestExtension("tabsWithoutAUrlNameKeepTheirOwnUrlWhenTheUserChoseAnotherTab")
+    public static final class PinnedTabFactory extends TransientActionFactory<Dashboard> {
+        @Override
+        public Class<Dashboard> type() {
+            return Dashboard.class;
+        }
+
+        @NonNull
+        @Override
+        public Collection<? extends Tab> createFor(@NonNull Dashboard target) {
+            return List.of(new PinnedTab(target));
         }
     }
 
