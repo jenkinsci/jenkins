@@ -646,13 +646,28 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
 
             @Override
             public void suggest(String token, List<SearchItem> result) {
+                RunT exactMatch = getBuildByToken(token);
+                if (exactMatch != null) {
+                    result.add(exactMatch);
+                }
+
                 SearchMatcher matcher = SearchMatcher.of(token);
                 getBuilds().limit(getSearch().getMaxSearchSize()).stream()
-                        .filter(run -> matcher.matches(run.getDisplayName()))
+                        .filter(run -> run != exactMatch && matcher.matches(run.getDisplayName()))
                         .limit(MAX_SCOPED_BUILD_RESULTS)
                         .forEach(result::add);
             }
         };
+    }
+
+    @CheckForNull
+    private RunT getBuildByToken(String token) {
+        String number = token.startsWith("#") ? token.substring(1) : token;
+        try {
+            return getBuildByNumber(Integer.parseInt(number));
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     @Override
@@ -660,17 +675,10 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         return super.makeSearchIndex().add(new SearchIndex() {
             @Override
             public void find(String token, List<SearchItem> result) {
-                try {
-                    if (token.startsWith("#"))
-                        token = token.substring(1); // ignore leading '#'
-                    int n = Integer.parseInt(token);
-                    Run b = getBuildByNumber(n);
-                    if (b == null)
-                        return; // no such build
-                    result.add(SearchItems.create("#" + n, "" + n, b));
-                } catch (NumberFormatException e) {
-                    // not a number.
-                }
+                Run b = getBuildByToken(token);
+                if (b == null)
+                    return; // no such build
+                result.add(SearchItems.create("#" + b.getNumber(), "" + b.getNumber(), b));
             }
 
             @Override

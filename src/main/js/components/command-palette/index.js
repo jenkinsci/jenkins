@@ -55,7 +55,8 @@ function init() {
 
   makeKeyboardNavigable(
     searchResultsContainer,
-    () => searchResults.querySelectorAll(resultSelector),
+    () =>
+      searchResults.inert ? [] : searchResults.querySelectorAll(resultSelector),
     hoverClass,
     (selectedItem, key, e) => {
       if (key !== "Tab" || e.shiftKey) {
@@ -186,6 +187,8 @@ function init() {
   }
 
   function updateScopes() {
+    searchResults.inert = true;
+    searchResults.querySelector("." + hoverClass)?.classList.remove(hoverClass);
     updateScopeChips();
     updateViewportHeight();
     commandPaletteInput.focus();
@@ -255,6 +258,7 @@ function init() {
 
       // Clear current search results
       searchResults.innerHTML = "";
+      searchResults.inert = false;
       updatePlaceholder(null);
 
       if (showHelp || Object.keys(results).length > 0) {
