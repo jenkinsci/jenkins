@@ -167,10 +167,13 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
     @Restricted(NoExternalUse.class)
     public @NonNull List<HistoryPageEntryDecorator.EntryContext> getEntryDecorators(@NonNull Run<?, ?> run) {
         Job<?, ?> job = run.getParent();
-        // Owned by the build's job, as on the job's page. The widget only reads the builds when it renders itself.
+        // Owned by the build's job, as on the job's page, with the job's URL, as the job is not an ancestor of this
+        // request. The widget only reads the builds when it renders itself.
+        StaplerRequest2 request = Stapler.getCurrentRequest2();
+        String jobUrl = (request == null ? "" : request.getContextPath()) + "/" + Util.removeTrailingSlash(job.getUrl());
         @SuppressWarnings({"rawtypes", "unchecked"})
         HistoryWidget<Job<?, ?>, HistoricalBuild> widget =
-                new HistoryWidget<>(job, (Iterable) job.getBuilds(), Job.HISTORY_ADAPTER);
+                new HistoryWidget<>(job, (Iterable) job.getBuilds(), Job.HISTORY_ADAPTER, jobUrl);
         return widget.getEntryDecorators(new HistoryPageEntry<>(run));
     }
 

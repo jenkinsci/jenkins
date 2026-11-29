@@ -70,6 +70,9 @@ class RecentTabEntryDecoratorTest {
             // A running and a finished build of the decorated job, each with what the decorator renders for it
             assertThat(decorations(page, "running"), contains("decorated#2 2"));
             assertThat(decorations(page, "finished"), contains("decorated#1 1"));
+            // The widget has the job's URL, as on the job's page
+            assertThat(page.querySelector("[data-section=finished] .test-decoration-url").getTextContent().trim(),
+                    is(j.contextPath + "/job/decorated"));
             // Every row has a column for each decorator, so the columns line up, even where it doesn't apply
             int decorators = HistoryPageEntryDecorator.all().size();
             List<Integer> columns = page.querySelectorAll("[data-section] .app-build-item--columns").stream()
@@ -108,6 +111,7 @@ class RecentTabEntryDecoratorTest {
 
             String entries = wc.goTo("job/decorated/buildHistory/ajax", null).getWebResponse().getContentAsString();
             assertThat(entries, containsString("<span class=\"test-decoration\">decorated#1 1</span>"));
+            assertThat(entries, containsString("<span class=\"test-decoration-url\">" + j.contextPath + "/job/decorated</span>"));
             assertThat(entries, not(containsString("test-decoration-resources")));
         }
     }
