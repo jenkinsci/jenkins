@@ -49,16 +49,16 @@ THE SOFTWARE.
           <div class="app-temporary-list__item__details" href="${rootURL}/${run.url}">
             <div class="app-temporary-list__item__details__text">
               <a class="app-temporary-list__item__label" href="${rootURL}/${run.url}">
-                ${job.fullDisplayName}
+                ${it.nameOf(job)}
                 <span class="app-dashboard-run-name">${run.displayName}</span>
               </a>
               <div class="app-temporary-list__item__description">
                 <j:choose>
                   <j:when test="${run.building}">
-                    <j:set var="executor" value="${attrs.executor}" />
+                    <j:set var="remaining" value="${it.remaining(attrs.executor)}" />
                     <j:choose>
-                      <j:when test="${executor != null and !executor.likelyStuck and executor.progress ge 0}">
-                        ${%RunningDescription(it.startedAgo(run), executor.estimatedRemainingTime)}
+                      <j:when test="${remaining != null}">
+                        ${%RunningDescription(it.startedAgo(run), remaining)}
                       </j:when>
                       <j:otherwise>
                         ${%RunningDescriptionNoEstimate(it.startedAgo(run))}
@@ -81,15 +81,29 @@ THE SOFTWARE.
     </d:tag>
 
     <d:tag name="section">
-      <j:if test="${!empty(attrs.entries)}">
+      <!-- Shown when it has entries, or a note saying why it has none yet -->
+      <j:if test="${!empty(attrs.entries) or attrs.note != null}">
         <section class="app-dashboard-section" data-section="${attrs.id}">
           <div class="app-dashboard-section__header">
-            <h2 class="jenkins-section__title">${attrs.title}</h2>
+            <h2 class="jenkins-section__title">
+              ${attrs.title}
+              <j:if test="${attrs.count != null}">
+                <span class="app-dashboard-section__count">${attrs.count}</span>
+              </j:if>
+            </h2>
+            <j:if test="${attrs.count != null and attrs.count gt attrs.entries.size()}">
+              <p class="app-dashboard-section__note">${%ShowingSome(attrs.entries.size(), attrs.count)}</p>
+            </j:if>
+            <j:if test="${attrs.note != null}">
+              <p class="app-dashboard-section__note">${attrs.note}</p>
+            </j:if>
           </div>
           <div class="app-dashboard-section__body">
-            <div class="app-temporary-list">
-              <d:invokeBody />
-            </div>
+            <j:if test="${!empty(attrs.entries)}">
+              <div class="app-temporary-list">
+                <d:invokeBody />
+              </div>
+            </j:if>
           </div>
         </section>
       </j:if>
@@ -101,16 +115,19 @@ THE SOFTWARE.
     <div class="app-dashboard-recent">
       <!-- The tab's badge, so that a refresh can update it in the tab bar -->
       <template class="app-dashboard-recent__badge">
-        <l:badge badge="${it.badge}" />
+        <l:badge badge="${it.badgeFor(model)}" />
       </template>
       <j:choose>
+        <j:when test="${model.isEmpty() and it.loading}">
+          <l:notice title="${%Looking for recent builds}" icon="symbol-clock" />
+        </j:when>
         <j:when test="${model.isEmpty()}">
           <l:notice title="${%Nothing has run recently}" icon="symbol-clock">
-            <a href="${rootURL}/all/">${%Browse all items}</a>
+            <a href="${rootURL}/${it.dashboard.url}all/">${%Browse all items}</a>
           </l:notice>
         </j:when>
         <j:otherwise>
-          <local:section id="running" title="${%Running}" entries="${model.running()}">
+          <local:section id="running" title="${%Running}" entries="${model.running()}" count="${model.runningCount()}">
             <j:forEach var="entry" items="${model.running()}">
               <local:run entry="${entry}" executor="${model.executorOf(entry.value())}" />
             </j:forEach>
@@ -131,14 +148,17 @@ THE SOFTWARE.
                     </j:otherwise>
                   </j:choose>
                   <button type="button" class="jenkins-button jenkins-button--tertiary app-dashboard-section__toggle"
+                          aria-controls="dashboard-recent-queued" aria-expanded="${it.isExpanded('queued')}"
                           data-show-text="${showText}" data-hide-text="${%Show fewer}">
                     ${showText}
                   </button>
                 </j:if>
               </div>
-              <div class="app-dashboard-section__body">
+              <div class="app-dashboard-section__body" id="dashboard-recent-queued">
                 <div class="app-temporary-list">
-                  <j:forEach var="entry" items="${queued}" varStatus="status">
+                  <!-- The rows past the first few only when the section is expanded, as working out why each item is
+                       waiting can take a while -->
+                  <j:forEach var="entry" items="${it.shown('queued', queued)}" varStatus="status">
                     <j:set var="item" value="${entry.value()}" />
                     <div class="app-temporary-list__item ${status.index ge it.collapsedQueueSize ? 'app-dashboard-section__extra' : ''}"
                          page-entry-id="queue-${item.id}">
@@ -148,9 +168,9 @@ THE SOFTWARE.
                         </div>
                         <div class="app-temporary-list__item__details">
                           <div class="app-temporary-list__item__details__text">
-                            <a class="app-temporary-list__item__label" href="${rootURL}/${item.task.url}">${item.task.fullDisplayName}</a>
+                            <a class="app-temporary-list__item__label" href="${rootURL}/${item.task.url}">${it.nameOfTask(item.task)}</a>
                             <div class="app-temporary-list__item__description">
-                              ${%QueuedDescription(item.inQueueForString)}
+                              ${%QueuedDescription(it.waitingFor(item))}
                               <j:if test="${item.why != null}">
                                 <span class="app-dashboard-why">${item.why}</span>
                               </j:if>
@@ -171,7 +191,10 @@ THE SOFTWARE.
             </section>
           </j:if>
 
-          <local:section id="finished" title="${%Recently finished}" entries="${model.finished()}">
+          <j:if test="${it.loading}">
+            <j:set var="finishedNote" value="${%StillLooking}" />
+          </j:if>
+          <local:section id="finished" title="${%Recently finished}" entries="${model.finished()}" note="${finishedNote}">
             <j:forEach var="entry" items="${model.finished()}">
               <local:run entry="${entry}" />
             </j:forEach>
