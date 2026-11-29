@@ -340,6 +340,7 @@ function init() {
   }, 150);
 
   commandPaletteInput.addEventListener("input", () => {
+    latestRequest++;
     debouncedSpinner();
     debouncedLoad();
   });
