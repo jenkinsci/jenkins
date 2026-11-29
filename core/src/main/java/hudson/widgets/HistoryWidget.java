@@ -112,10 +112,21 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
      *      The parent model object that owns this widget.
      */
     public HistoryWidget(O owner, Iterable<T> baseList, Adapter<? super T> adapter) {
+        this(owner, baseList, adapter, Functions.getNearestAncestorUrl(Stapler.getCurrentRequest2(), owner));
+    }
+
+    /**
+     * For a widget rendered on a page other than its owner's, which the owner's URL cannot be found from.
+     *
+     * @param ownerUrl the URL of the owner from the root of the server, including the context path, without a
+     *     trailing slash, as {@link #baseUrl}
+     */
+    @Restricted(NoExternalUse.class)
+    public HistoryWidget(O owner, Iterable<T> baseList, Adapter<? super T> adapter, String ownerUrl) {
         StaplerRequest2 currentRequest = Stapler.getCurrentRequest2();
         this.adapter = adapter;
         this.baseList = baseList;
-        this.baseUrl = Functions.getNearestAncestorUrl(currentRequest, owner);
+        this.baseUrl = ownerUrl;
         this.owner = owner;
         this.newerThan = getPagingParam(currentRequest, "newer-than");
         this.olderThan = getPagingParam(currentRequest, "older-than");
