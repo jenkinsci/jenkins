@@ -137,8 +137,11 @@ public class DashboardUserProperty extends UserProperty {
 
         public ListBoxModel doFillDefaultTabItems() {
             ListBoxModel items = new ListBoxModel();
-            items.add(Messages.DashboardUserProperty_DefaultTab_Default(), "");
             Dashboard dashboard = Dashboard.of(Jenkins.get());
+            Tab defaultTab = dashboard == null ? null : dashboard.getDefaultTabWithoutPreference();
+            items.add(defaultTab == null
+                    ? Messages.DashboardUserProperty_DefaultTab_Default()
+                    : Messages.DashboardUserProperty_DefaultTab_DefaultNamed(defaultTab.getDisplayName()), "");
             if (dashboard != null) {
                 for (Tab tab : dashboard.getDashboardTabs()) {
                     String urlName = tab.getUrlName();

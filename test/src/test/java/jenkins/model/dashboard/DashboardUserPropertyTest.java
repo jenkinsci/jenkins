@@ -161,7 +161,7 @@ class DashboardUserPropertyTest {
             // The choices are filled by script
             wc.waitForBackgroundJavaScript(10_000);
             HtmlSelect defaultTab = form.getSelectByName("_.defaultTab");
-            assertThat(defaultTab.getOptions().stream().map(o -> o.getText()).toList(), contains("Default", "Recent", "All"));
+            assertThat(defaultTab.getOptions().stream().map(o -> o.getText()).toList(), contains("Default (Recent)", "Recent", "All"));
             defaultTab.setSelectedAttribute("all", true);
             HtmlSelect itemsPerPage = form.getSelectByName("_.itemsPerPage");
             itemsPerPage.setSelectedAttribute(String.valueOf(DashboardUserProperty.ALL_AT_ONCE), true);
