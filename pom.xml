@@ -474,7 +474,8 @@ THE SOFTWARE.
                 <phase>initialize</phase>
                 <configuration>
                   <nodeVersion>v${node.version}</nodeVersion>
-                  <nodeDownloadRoot>https://repo.jenkins-ci.org/nodejs-dist/</nodeDownloadRoot>
+                  <corepackVersion>${corepack.version}</corepackVersion>
+                  <nodeDownloadRoot>${nodeDownloadRoot}</nodeDownloadRoot>
                   <skip>${skip.frontend}</skip>
                 </configuration>
               </execution>
