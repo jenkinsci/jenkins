@@ -14,7 +14,8 @@ properties([
 ])
 
 def axes = [
-  platforms: ['linux', 'windows'],
+  // ARM64 support: 'windows-arm64' runs the Windows build/test steps natively on a Windows on Arm (ARM64) agent
+  platforms: ['linux', 'windows', 'windows-arm64'],
   jdks: [21, 25],
 ]
 
@@ -35,7 +36,7 @@ stage('Record build') {
         sh "launchable verify && launchable record build --name ${launchableName} --source jenkinsci/jenkins=."
         axes.values().combinations {
           def (platform, jdk) = it
-          if (platform == 'windows' && jdk != axes.jdks.last()) {
+          if (platform.startsWith('windows') && jdk != axes.jdks.last()) {
             return // unnecessary use of hardware
           }
           def sessionFile = "launchable-session-${platform}-jdk${jdk}.txt"
@@ -61,7 +62,7 @@ def builds = [:]
 
 axes.values().combinations {
   def (platform, jdk) = it
-  if (platform == 'windows' && jdk != axes.jdks.last()) {
+  if (platform.startsWith('windows') && jdk != axes.jdks.last()) {
     return // unnecessary use of hardware
   }
   builds["${platform}-jdk${jdk}"] = {
@@ -69,6 +70,10 @@ axes.values().combinations {
     def agentContainerLabel = 'maven-' + jdk
     if (platform == 'windows') {
       agentContainerLabel += '-windows'
+    } else if (platform == 'windows-arm64') {
+      // ARM64 support: this label (maven-<jdk>-windows-arm64-nonspot) must match a native Windows ARM64 agent
+      // provisioned on the CI infrastructure; it deliberately cannot match any x64 Windows agent
+      agentContainerLabel += '-windows-arm64'
     }
     agentContainerLabel += '-nonspot'
     retry(conditions: [kubernetesAgent(handleNonKubernetes: true), nonresumable()], count: 2) {
@@ -110,7 +115,7 @@ axes.values().combinations {
             ]
             if (env.CHANGE_ID && !pullRequest.labels.contains('full-test')) {
               def excludesFile
-              def target = platform == 'windows' ? '30%' : '100%'
+              def target = platform.startsWith('windows') ? '30%' : '100%'
               withCredentials([string(credentialsId: 'launchable-jenkins-jenkins', variable: 'LAUNCHABLE_TOKEN')]) {
                 if (isUnix()) {
                   excludesFile = "${tmpDir}/excludes.txt"
