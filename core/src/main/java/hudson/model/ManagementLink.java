@@ -81,6 +81,16 @@ public abstract class ManagementLink implements ExtensionPoint, Action {
     }
 
     /**
+     * Short secondary text shown next to this link in search results.
+     *
+     * @return the text, or {@code null} for none
+     * @since TODO
+     */
+    public @CheckForNull String getSearchDescription() {
+        return null;
+    }
+
+    /**
      * {@inheritDoc}
      *
      * <p>
@@ -134,7 +144,7 @@ public abstract class ManagementLink implements ExtensionPoint, Action {
      * for example, checking either {@link Jenkins#MANAGE} or {@link Jenkins#SYSTEM_READ}.
      * </p>
      * @see #getRequiredPermission()
-     * @since TODO
+     * @since 2.579
      */
     public boolean hasRequiredPermission() {
         return Jenkins.get().hasPermission(getRequiredPermission());
