@@ -277,7 +277,7 @@ THE SOFTWARE.
             <dependency>
               <groupId>com.puppycrawl.tools</groupId>
               <artifactId>checkstyle</artifactId>
-              <version>14.4.0</version>
+              <version>14.5.0</version>
             </dependency>
           </dependencies>
           <executions>
