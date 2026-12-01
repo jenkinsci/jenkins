@@ -1,7 +1,7 @@
 /*
  * The MIT License
  *
- * Copyright 2026 CloudBees, inc.
+ * Copyright 2026 Jenkins Contributors.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
