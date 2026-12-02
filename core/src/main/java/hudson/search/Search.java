@@ -43,6 +43,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -129,14 +130,16 @@ public class Search implements StaplerProxy {
                         rsp.sendRedirect2(req.getContextPath() + target.getUrl());
                         return;
                     }
-
-                    List<SuggestedItem> suggestions = suggest(index, query, smo);
-
-                    if (suggestions.size() == 1) {
-                        rsp.sendRedirect2(req.getContextPath() + suggestions.get(0).getUrl());
-                        return;
-                    }
                 }
+            }
+        }
+
+        String query = req.getParameter("q");
+        if (query != null) {
+            SearchResult suggestions = getSuggestions(req, query);
+            if (suggestions.size() == 1 && !suggestions.hasMoreResults()) {
+                rsp.sendRedirect2(req.getContextPath() + suggestions.getFirst().getUrl());
+                return;
             }
         }
 
@@ -206,6 +209,22 @@ public class Search implements StaplerProxy {
         rsp.serveExposedBean(req, r, new ExportConfig());
     }
 
+    private static final String SUGGESTIONS_CACHE_ATTRIBUTE = Search.class.getName() + ".suggestionsCache";
+
+    private static final class CachedSuggestions {
+        private final Search search;
+        private final String query;
+        private final String max;
+        private final SearchResult result;
+
+        private CachedSuggestions(Search search, String query, String max, SearchResult result) {
+            this.search = search;
+            this.query = query;
+            this.max = max;
+            this.result = result;
+        }
+    }
+
     /**
      * Gets the list of suggestions that match the given query.
      *
@@ -214,11 +233,22 @@ public class Search implements StaplerProxy {
      *      a certain threshold to avoid showing too many options.
      */
     public SearchResult getSuggestions(StaplerRequest2 req, String query) {
-        if (Util.isOverridden(Search.class, getClass(), "getSuggestions", StaplerRequest.class, String.class)) {
-            return getSuggestions(StaplerRequest.fromStaplerRequest2(req), query);
-        } else {
-            return getSuggestionsImpl(req, query);
+        String max = req.getParameter("max");
+        Object attr = req.getAttribute(SUGGESTIONS_CACHE_ATTRIBUTE);
+        if (attr instanceof CachedSuggestions cached
+                && cached.search == this
+                && Objects.equals(cached.query, query)
+                && Objects.equals(cached.max, max)) {
+            return cached.result;
         }
+        SearchResult result;
+        if (Util.isOverridden(Search.class, getClass(), "getSuggestions", StaplerRequest.class, String.class)) {
+            result = getSuggestions(StaplerRequest.fromStaplerRequest2(req), query);
+        } else {
+            result = getSuggestionsImpl(req, query);
+        }
+        req.setAttribute(SUGGESTIONS_CACHE_ATTRIBUTE, new CachedSuggestions(this, query, max, result));
+        return result;
     }
 
     /**
