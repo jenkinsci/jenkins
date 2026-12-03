@@ -5,15 +5,6 @@
   "prConcurrentLimit": 0,
   "packageRules": [
     {
-      "description": "Should be upgraded in lockstep in order to keep their corresponding Jetty versions aligned",
-      "matchManagers": ["maven"],
-      "groupName": "Winstone and Jetty",
-      "matchPackageNames": [
-        "org.eclipse.jetty.ee9:jetty-ee9-maven-plugin",
-        "org.jenkins-ci:winstone"
-      ]
-    },
-    {
       "description": "Provided by Jetty and should be aligned with the version provided by the version of Jetty we deliver. See: https://github.com/jenkinsci/jenkins/pull/5211",
       "matchManagers": ["maven"],
       "enabled": false,
@@ -47,6 +38,12 @@
       "matchPackageNames": ["com.google.inject:guice-bom"]
     },
     {
+      "description": "Apache Commons Codec 1.23.0 breaks some Base64 parsing. See https://github.com/jenkinsci/jenkins/issues/27539",
+      "matchManagers": ["maven"],
+      "allowedVersions": "<1.23.0",
+      "matchPackageNames": ["commons-codec:commons-codec"]
+    },
+    {
       "matchFileNames": ["core/pom.xml", "test/pom.xml", "war/pom.xml"],
       "matchPackageNames": ["org.jenkins-ci.main:remoting"],
       "description": "Avoid updating the remoting.minimum.supported.version property but still update latest one by not placing this property in the parent pom.xml",
@@ -66,6 +63,15 @@
       "matchStrings": ["<node.version>(?<currentValue>.*?)</node.version>"],
       "depNameTemplate": "node",
       "datasourceTemplate": "node-version"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/pom.xml/"],
+      "matchStrings": [
+        "<corepack.version>(?<currentValue>.*?)</corepack.version>"
+      ],
+      "depNameTemplate": "corepack",
+      "datasourceTemplate": "npm"
     },
     {
       "customType": "regex",

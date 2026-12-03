@@ -62,15 +62,9 @@ public abstract class CollectionSearchIndex<SMT extends SearchableModelObject> i
 
     @Override
     public void suggest(String token, List<SearchItem> result) {
-        boolean isCaseSensitive = UserSearchProperty.isCaseInsensitive();
-        if (isCaseSensitive) {
-          token = token.toLowerCase();
-        }
+        SearchMatcher matcher = SearchMatcher.of(token);
         for (SMT o : allAsIterable()) {
-            String name = getName(o);
-            if (isCaseSensitive)
-                name = name.toLowerCase();
-            if (o != null && name.contains(token))
+            if (o != null && matcher.matches(getName(o)))
                 result.add(o);
         }
     }
