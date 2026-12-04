@@ -889,6 +889,7 @@ public class SlaveComputer extends Computer {
     }
 
     @WebMethod(name = "agent-secret")
+    @Restricted(NoExternalUse.class)
     public HttpResponse doAgentSecret(StaplerRequest2 req, StaplerResponse2 rsp) throws  IOException {
         checkPermission(CONNECT);
         rsp.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
