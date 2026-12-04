@@ -504,23 +504,23 @@
       flex-shrink: 0;
 
       // The cause is the only item rendered as a link
-  &:is(a) {
-    flex-shrink: 1;
-    min-width: 0;
-    justify-content: flex-start;
+      &:is(a) {
+        flex-shrink: 1;
+        min-width: 0;
+        justify-content: flex-start;
 
-    .jenkins-details__item__icon {
-      flex-shrink: 0;
-    }
+        .jenkins-details__item__icon {
+          flex-shrink: 0;
+        }
 
-    > span {
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+        > span {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+      }
     }
-  }
-}
   }
 
   & > .app-build-item__column--hidden {
