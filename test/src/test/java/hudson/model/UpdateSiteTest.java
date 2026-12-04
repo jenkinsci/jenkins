@@ -190,6 +190,44 @@ public class UpdateSiteTest {
     }
 
     @Test
+    void neverEverPreventsRefreshAndPreservesCachedData() throws Exception {
+        URL url = new URL(baseUrl, "update-center.json");
+
+        UpdateSite cachedSite =
+                new UpdateSite("never-ever-cached", url.toExternalForm());
+
+        UpdateSite uncachedSite =
+                new UpdateSite("never-ever-uncached", url.toExternalForm());
+
+        // Seed the cache before enabling neverEver.
+        assertEquals(FormValidation.ok(), cachedSite.updateDirectly(false).get());
+        assertNotNull(cachedSite.getPlugin("AdaptivePlugin"));
+
+        boolean originalValue = UpdateCenter.neverEver;
+
+        try {
+            UpdateCenter.neverEver = true;
+
+            // Even a missing cache must not trigger a scheduled download.
+            assertNull(uncachedSite.updateDirectly(false));
+
+            // Forced refresh must return a warning instead of downloading.
+            FormValidation validation = cachedSite.updateDirectlyNow(false);
+
+            assertEquals(FormValidation.Kind.WARNING, validation.kind);
+            assertThat(
+                    validation.getMessage(),
+                    containsString("hudson.model.UpdateCenter.neverEver")
+            );
+
+            // Existing cached metadata must remain available.
+            assertNotNull(cachedSite.getPlugin("AdaptivePlugin"));
+        } finally {
+            UpdateCenter.neverEver = originalValue;
+        }
+    }
+
+    @Test
     void updateDirectlyWithJson() throws Exception {
         UpdateSite us = new UpdateSite("default", new URL(baseUrl, "update-center.json").toExternalForm());
         assertNull(us.getPlugin("AdaptivePlugin"));

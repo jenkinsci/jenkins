@@ -2938,6 +2938,11 @@ public class UpdateCenter extends AbstractModelObject implements Loadable, Savea
     @Deprecated
     public static boolean neverUpdate = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".never");
 
+    /**
+     * Whether all update site data refreshes are disabled.
+     */
+    public static boolean neverEver = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".neverEver");
+
     public static final XStream2 XSTREAM = new XStream2();
 
     static {
