@@ -1303,7 +1303,7 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
             }
 
             Run<?, ?> getBuild() {
-                return e.getParent().build;
+                return e.getParent().getRun();
             }
         }
 
