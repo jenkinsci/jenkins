@@ -317,13 +317,13 @@ public class Search implements StaplerProxy {
     }
 
     private static boolean isSearchScope(SearchItem item) {
-        return item instanceof ItemGroup || item instanceof Run || item instanceof SearchScope;
+        return item instanceof ItemGroup || item instanceof SearchScope;
     }
 
     private static List<SuggestedItem> suggestScoped(SearchableModelObject scope, String query) {
         String token = query == null ? "" : query.trim();
         List<SearchItem> items = new ArrayList<>(ActionSearchItem.of(scope, token));
-        if (!(scope instanceof Jenkins || scope instanceof Run)) {
+        if (!(scope instanceof Jenkins)) {
             SearchIndex index = scope instanceof SearchScope searchScope ? searchScope.getScopedSearchIndex() : scope.getSearchIndex();
             index.suggest(token, items);
         }
