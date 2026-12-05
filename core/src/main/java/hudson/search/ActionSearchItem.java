@@ -14,7 +14,9 @@ import jenkins.model.ModelObjectWithContextMenu.MenuItem;
 import jenkins.model.menu.MenuActions;
 import jenkins.model.menu.action.BaseUrlAction;
 import jenkins.model.menu.event.DropdownEvent;
+import jenkins.model.menu.event.Event;
 import jenkins.model.menu.event.LinkEvent;
+import jenkins.model.menu.event.SplitButtonEvent;
 import jenkins.search.SearchGroup;
 import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest2;
@@ -39,7 +41,7 @@ record ActionSearchItem(Action action, String name, @CheckForNull String link) i
 
         SearchMatcher matcher = SearchMatcher.of(token);
         return actions.stream()
-                .filter(action -> !(action.getEvent() instanceof DropdownEvent) && MenuActions.isShownInMenu(action))
+                .filter(action -> !(getPrimaryEvent(action) instanceof DropdownEvent) && MenuActions.isShownInMenu(action))
                 .filter(action -> matcher.matches(action.getDisplayName()))
                 .limit(MAX_ACTIONS)
                 .map(action -> new ActionSearchItem(action, action.getDisplayName().trim(), getLink(action)))
@@ -92,9 +94,17 @@ record ActionSearchItem(Action action, String name, @CheckForNull String link) i
         return SearchIndex.EMPTY;
     }
 
+    private static Event getPrimaryEvent(Action action) {
+        Event event = action.getEvent();
+        if (event instanceof SplitButtonEvent splitButtonEvent) {
+            return splitButtonEvent.getEvent();
+        }
+        return event;
+    }
+
     @CheckForNull
     private static String getLink(Action action) {
-        if (!(action.getEvent() instanceof LinkEvent linkEvent) || linkEvent.getType() != LinkEvent.LinkEventType.GET) {
+        if (!(getPrimaryEvent(action) instanceof LinkEvent linkEvent) || linkEvent.getType() != LinkEvent.LinkEventType.GET) {
             return null;
         }
 
