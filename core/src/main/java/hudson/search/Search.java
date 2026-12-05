@@ -33,6 +33,7 @@ import hudson.ExtensionComponent;
 import hudson.ExtensionList;
 import hudson.Util;
 import hudson.model.ItemGroup;
+import hudson.model.Run;
 import hudson.util.EditDistance;
 import io.jenkins.servlet.ServletExceptionWrapper;
 import jakarta.servlet.ServletException;
@@ -316,18 +317,20 @@ public class Search implements StaplerProxy {
     }
 
     private static boolean isSearchScope(SearchItem item) {
-        return item instanceof ItemGroup || item instanceof SearchScope;
+        return item instanceof ItemGroup || item instanceof Run || item instanceof SearchScope;
     }
 
     private static List<SuggestedItem> suggestScoped(SearchableModelObject scope, String query) {
         String token = query == null ? "" : query.trim();
         List<SearchItem> items = new ArrayList<>(ActionSearchItem.of(scope, token));
-        if (!(scope instanceof Jenkins)) {
+        if (!(scope instanceof Jenkins || scope instanceof Run)) {
             SearchIndex index = scope instanceof SearchScope searchScope ? searchScope.getScopedSearchIndex() : scope.getSearchIndex();
             index.suggest(token, items);
         }
 
-        SuggestedItem scopeItem = SuggestedItem.build(null, scope);
+        SuggestedItem scopeItem = scope instanceof Run<?, ?> run
+                ? new SuggestedItem(SuggestedItem.build(null, run.getParent()), run)
+                : SuggestedItem.build(null, scope);
         List<SuggestedItem> result = new ArrayList<>();
         for (SearchItem item : items) {
             result.add(item instanceof hudson.model.Item ? SuggestedItem.build(scope, item) : new SuggestedItem(scopeItem, item));
