@@ -136,6 +136,8 @@ function badge(opt) {
  * @return {Element}
  */
 function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
+  context = dropdownItem.baseUrl || context;
+
   /**
    * @type {DropdownItem}
    */
@@ -161,8 +163,17 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
     .filter(Boolean)
     .join(" ");
 
-  // If submenu
+  // If split button
   if (itemOptions.event && itemOptions.event.event) {
+    // In a dropdown, only show the primary action
+    if (type === "jenkins-dropdown__item") {
+      return menuItem(
+        Object.assign({}, dropdownItem, { event: dropdownItem.event.event }),
+        type,
+        context,
+      );
+    }
+
     const wrapper = createElementFromHtml(
       `<div class="jenkins-split-button"></div>`,
     );
@@ -181,7 +192,11 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
       button,
       (instance) => {
         instance.setContent(
-          Utils.generateDropdownItems(dropdownItem.subMenu.items),
+          Utils.generateDropdownItems(
+            dropdownItem.subMenu.items,
+            false,
+            context,
+          ),
         );
         instance.loaded = true;
       },
@@ -216,11 +231,12 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
           class: clazz,
           href: url,
           id: itemOptions.id,
-          "data-html-tooltip": itemOptions.tooltip,
+          tooltip: itemOptions.tooltip,
           type: tag === "button" ? "button" : null,
+          role: type === "jenkins-dropdown__item" ? "menuitem" : null,
         })}>
           ${icon(itemOptions, type)}
-          ${label}
+          ${label ? `<span class="jenkins-dropdown__item__label">${label}</span>` : ""}
           ${description}
           ${badge(itemOptions)}
           ${
@@ -235,6 +251,7 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
 
   // Handle special cases
   tryOnClickEvent(item, dropdownItem);
+  tryOnKeyPressEvent(item, dropdownItem);
   tryLoadScripts(item, dropdownItem, context);
   tryPost(item, dropdownItem, context);
   tryConfirmationPost(item, dropdownItem, context);
@@ -251,6 +268,21 @@ function tryOnClickEvent(element, opt) {
   }
 
   element.addEventListener("click", opt.onClick);
+}
+
+/**
+ * If the menu item has a custom onKeyPress handler, assign it to the element.
+ * Set as a DOM property (not a listener) so it is invoked as
+ * selectedItem.onkeypress(evt) by the dropdown keyboard-navigation callback
+ * registered in utils.js, which makeKeyboardNavigable (util/keyboard.js)
+ * dispatches to.
+ */
+function tryOnKeyPressEvent(element, opt) {
+  if (!opt.onKeyPress) {
+    return;
+  }
+
+  element.onkeypress = opt.onKeyPress;
 }
 
 /**
@@ -323,8 +355,19 @@ function tryPost(element, opt, context) {
     fetch(context + xmlEscape(opt.event.url), {
       method: "post",
       headers: crumb.wrap({}),
+    }).then((rsp) => {
+      sessionStorage.setItem(
+        "jenkins-dropdown-notification",
+        JSON.stringify({
+          message: rsp.ok
+            ? opt.displayName + ": Done."
+            : opt.displayName + ": Failed.",
+          type: rsp.ok ? "SUCCESS" : "ERROR",
+        }),
+      );
+
+      window.location.href = ".";
     });
-    window.location.href = ".";
   });
 }
 
