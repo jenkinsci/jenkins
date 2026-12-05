@@ -2941,6 +2941,10 @@ public class UpdateCenter extends AbstractModelObject implements Loadable, Savea
     /**
      * Whether all update site data refreshes are disabled.
      */
+    @SuppressFBWarnings(
+        value = "MS_SHOULD_BE_FINAL",
+        justification = "for script console"
+    )
     public static boolean neverEver = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".neverEver");
 
     public static final XStream2 XSTREAM = new XStream2();
