@@ -33,6 +33,7 @@ import hudson.ExtensionComponent;
 import hudson.ExtensionList;
 import hudson.Util;
 import hudson.model.ItemGroup;
+import hudson.model.Run;
 import hudson.util.EditDistance;
 import io.jenkins.servlet.ServletExceptionWrapper;
 import jakarta.servlet.ServletException;
@@ -318,7 +319,9 @@ public class Search implements StaplerProxy {
         List<SearchItem> items = new ArrayList<>();
         index.suggest(query == null ? "" : query.trim(), items);
 
-        SuggestedItem scopeItem = SuggestedItem.build(null, scope);
+        SuggestedItem scopeItem = scope instanceof Run<?, ?> run
+                ? new SuggestedItem(SuggestedItem.build(null, run.getParent()), run)
+                : SuggestedItem.build(null, scope);
         List<SuggestedItem> result = new ArrayList<>();
         for (SearchItem item : items) {
             result.add(item instanceof hudson.model.Item ? SuggestedItem.build(scope, item) : new SuggestedItem(scopeItem, item));
