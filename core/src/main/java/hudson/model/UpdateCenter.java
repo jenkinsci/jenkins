@@ -2941,6 +2941,7 @@ public class UpdateCenter extends AbstractModelObject implements Loadable, Savea
     /**
      * Whether all update site data refreshes are disabled.
      */
+    @Restricted(NoExternalUse.class)
     @SuppressFBWarnings(
         value = "MS_SHOULD_BE_FINAL",
         justification = "for script console"
