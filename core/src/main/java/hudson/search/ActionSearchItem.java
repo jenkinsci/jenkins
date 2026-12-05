@@ -23,6 +23,7 @@ import org.kohsuke.stapler.export.ModelBuilder;
 
 record ActionSearchItem(Action action, String name, @CheckForNull String link) implements SearchItem {
 
+    private static final int MAX_ACTIONS = 5;
     private static final ModelBuilder MODEL_BUILDER = new ModelBuilder();
 
     @NonNull
@@ -40,6 +41,7 @@ record ActionSearchItem(Action action, String name, @CheckForNull String link) i
         return actions.stream()
                 .filter(action -> !(action.getEvent() instanceof DropdownEvent) && MenuActions.isShownInMenu(action))
                 .filter(action -> matcher.matches(action.getDisplayName()))
+                .limit(MAX_ACTIONS)
                 .map(action -> new ActionSearchItem(action, action.getDisplayName().trim(), getLink(action)))
                 .toList();
     }
