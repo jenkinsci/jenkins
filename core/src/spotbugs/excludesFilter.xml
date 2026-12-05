@@ -94,7 +94,6 @@
           <Class name="hudson.model.AbstractBuild$AbstractBuildExecution"/>
           <Class name="hudson.model.AbstractProject"/>
           <Class name="hudson.model.Build$BuildExecution"/>
-          <Class name="hudson.model.Cause$UserIdCause"/>
           <Class name="hudson.model.Computer"/>
           <Class name="hudson.model.Descriptor$HelpRedirect"/>
           <Class name="hudson.model.Descriptor$NewInstanceBindInterceptor"/>
