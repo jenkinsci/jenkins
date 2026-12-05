@@ -53,6 +53,7 @@ class ConfigureLinkTest {
     @BeforeEach
     void setUp(JenkinsRule rule) {
         j = rule;
+        clearOtherMonitors();
     }
 
     private void clearOtherMonitors() {
@@ -65,7 +66,6 @@ class ConfigureLinkTest {
     @Issue("#27230")
     @Test
     void badgeReturnsNullWhenNoMonitorsActive() {
-        clearOtherMonitors();
         ConfigureLink link = j.jenkins.getExtensionList(ManagementLink.class).get(ConfigureLink.class);
         assertThat(link, notNullValue());
         assertThat(link.getBadge(), nullValue());
@@ -74,7 +74,6 @@ class ConfigureLinkTest {
     @Issue("#27230")
     @Test
     void badgeReturnsActiveCountWhenMonitorsActive() {
-        clearOtherMonitors();
         ConfigureLink link = j.jenkins.getExtensionList(ManagementLink.class).get(ConfigureLink.class);
         assertThat(link, notNullValue());
 
@@ -88,7 +87,6 @@ class ConfigureLinkTest {
     @Issue("#27230")
     @Test
     void badgeReturnsDangerSeverityWhenSecurityMonitorActive() {
-        clearOtherMonitors();
         ConfigureLink link = j.jenkins.getExtensionList(ManagementLink.class).get(ConfigureLink.class);
         assertThat(link, notNullValue());
 
@@ -119,7 +117,6 @@ class ConfigureLinkTest {
     @Issue("#27230")
     @Test
     void badgeReturnsNullWhenMonitorActivationFake() {
-        clearOtherMonitors();
         ConfigureLink link = j.jenkins.getExtensionList(ManagementLink.class).get(ConfigureLink.class);
         assertThat(link, notNullValue());
         assertThat(link.getBadge(), nullValue());
@@ -128,7 +125,6 @@ class ConfigureLinkTest {
     @Issue("#27230")
     @Test
     void badgeReturnsNullWhenUserLacksPermission() {
-        clearOtherMonitors();
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
         j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
                 .grant(Jenkins.READ, Jenkins.SYSTEM_READ).everywhere().to("alice")
