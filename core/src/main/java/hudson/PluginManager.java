@@ -108,6 +108,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.TreeMap;
@@ -121,6 +122,8 @@ import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.ParserConfigurationException;
@@ -340,7 +343,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
      * Hold the status of the last try to check update centers. Consumed from the check.jelly to show an
      * error message if the last attempt failed.
      */
-    private String lastErrorCheckUpdateCenters = null;
+    private volatile String lastErrorCheckUpdateCenters = null;
 
     /**
      * If non-null, the base directory for all exploded .hpi/.jpi plugins. Controlled by the system property / servlet
@@ -2120,6 +2123,24 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     @RequirePOST public HttpResponse doCheckUpdatesServer() throws IOException {
         Jenkins.get().checkPermission(Jenkins.SYSTEM_READ);
 
+        String error = checkUpdatesServerNow();
+        if (error != null && error.contains(Messages.PluginManager_CheckUpdateServerInterrupted())) {
+            // The interruption stopped the check, which reports it; the request thread still has to write the response
+            Thread.interrupted();
+        }
+
+        // Stay in the same page in any case
+        return HttpResponses.forwardToPreviousPage();
+    }
+
+    /**
+     * Checks the update sites and the downloadables, with retries, like "Check now" in the plugin manager.
+     * The error is also kept for {@link #getLastErrorCheckUpdateCenters}.
+     *
+     * @return the error as plain text, or {@code null} if the check succeeded
+     */
+    @Restricted(NoExternalUse.class)
+    public @CheckForNull String checkUpdatesServerNow() throws IOException {
         // We'll check the update servers with a try-retry mechanism. The retrier is built with a builder
         Retrier<FormValidation> updateServerRetrier = new Retrier.Builder<>(
                 // the action to perform
@@ -2141,26 +2162,43 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 .withDuringActionExceptions(new Class[] {Exception.class})
 
                 // what we do with a failed attempt due to an allowed exception, return an FormValidation.error with the message
-                .withDuringActionExceptionListener((attempt, e) -> FormValidation.errorWithMarkup(e.getClass().getSimpleName() + ": " + e.getLocalizedMessage()))
+                .withDuringActionExceptionListener((attempt, e) -> checkUpdatesServerError(e))
 
                 // lets get our retrier object
                 .build();
 
+        boolean finished = false;
         try {
             // Begin the process
             FormValidation result = updateServerRetrier.start();
 
             // Check how it went
+            String error = null;
             if (!FormValidation.Kind.OK.equals(result.kind)) {
-                LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteError(CHECK_UPDATE_ATTEMPTS, result.getMessage()));
-                if (CHECK_UPDATE_ATTEMPTS > 1 && !Logger.getLogger(Retrier.class.getName()).isLoggable(Level.WARNING)) {
-                    LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteChangeLogLevel(Retrier.class.getName()));
+                // The message of a FormValidation is HTML, but the log and the plugin manager show plain text
+                String message = checkUpdatesServerTextOrKind(result);
+                // The plain text leaves out the hidden details of a failure created from an exception, such as its stack trace
+                LOGGER.log(Level.FINE, "Update check failed: {0}", result);
+                if (Thread.currentThread().isInterrupted()) {
+                    // The check was cut short, for example while Jenkins shuts down, also when it happened
+                    // between two attempts, so it is said so, and it is logged as a warning, not as a failure of the update sites
+                    String interrupted = Messages.PluginManager_CheckUpdateServerInterrupted();
+                    if (!message.contains(interrupted)) {
+                        message = message + "; " + interrupted;
+                    }
+                    LOGGER.log(Level.WARNING, message);
+                } else {
+                    LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteError(CHECK_UPDATE_ATTEMPTS, message));
+                    if (CHECK_UPDATE_ATTEMPTS > 1 && !Logger.getLogger(Retrier.class.getName()).isLoggable(Level.WARNING)) {
+                        LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteChangeLogLevel(Retrier.class.getName()));
+                    }
                 }
 
-                lastErrorCheckUpdateCenters = Messages.PluginManager_CheckUpdateServerError(result.getMessage());
-            } else {
-                lastErrorCheckUpdateCenters = null;
+                error = Messages.PluginManager_CheckUpdateServerError(message);
             }
+            lastErrorCheckUpdateCenters = error;
+            finished = true;
+            return error;
 
         } catch (Exception e) {
             // It's never going to be reached because we declared all Exceptions in the withDuringActionExceptions, so
@@ -2169,33 +2207,219 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
 
             // In order to leave this method as it was, rethrow as IOException
             throw new IOException(e);
+        } finally {
+            if (!finished) {
+                // Something escaped the check, for example an Error, so the plugin manager does not keep showing the previous result
+                lastErrorCheckUpdateCenters = Messages.PluginManager_CheckUpdateServerError(Messages.PluginManager_UnexpectedException());
+            }
         }
-
-        // Stay in the same page in any case
-        return HttpResponses.forwardToPreviousPage();
     }
 
     private FormValidation checkUpdatesServer() throws Exception {
-        for (UpdateSite site : Jenkins.get().getUpdateCenter().getSites()) {
-            FormValidation v = site.updateDirectlyNow();
-            if (v.kind != FormValidation.Kind.OK) {
-                // Stop with an error
-                return v;
+        // Check every update site and every downloadable, even when one of them fails (JENKINS-42896)
+        List<UpdateSite> sites = Jenkins.get().getUpdateCenter().getSites();
+        // Name the update site of a failure when more than one is configured, so the failing ones can be told apart
+        boolean nameSites = sites.size() > 1;
+        List<CheckUpdatesServerFailure> failures = new ArrayList<>();
+        boolean interrupted = false;
+        for (UpdateSite site : sites) {
+            if (Thread.currentThread().isInterrupted()) {
+                interrupted = true;
+                break;
+            }
+            String name = nameSites ? site.getId() : null;
+            try {
+                FormValidation v = site.updateDirectlyNow();
+                if (v.kind != FormValidation.Kind.OK) {
+                    failures.add(new CheckUpdatesServerFailure(name, v));
+                }
+            } catch (Exception | LinkageError | AssertionError | ServiceConfigurationError e) {
+                // Any exception, including checked ones a plugin written in another JVM language may throw,
+                // and the errors an incompatible or broken plugin may throw should not stop the other checks either
+                restoreCheckUpdatesServerInterrupt(e);
+                LOGGER.log(checkUpdatesServerLogLevel(), "Failed to check the update site " + site.getId(), e);
+                failures.add(new CheckUpdatesServerFailure(name, checkUpdatesServerError(e)));
             }
         }
         for (DownloadService.Downloadable d : DownloadService.Downloadable.all()) {
-            FormValidation v = d.updateNow();
-            if (v.kind != FormValidation.Kind.OK) {
-                // Stop with an error
-                return v;
+            if (interrupted || Thread.currentThread().isInterrupted()) {
+                interrupted = true;
+                break;
+            }
+            try {
+                FormValidation v = d.updateNow();
+                if (v.kind != FormValidation.Kind.OK) {
+                    // The result of a downloadable describes the problem itself
+                    failures.add(new CheckUpdatesServerFailure(null, v));
+                }
+            } catch (Exception | LinkageError | AssertionError | ServiceConfigurationError e) {
+                restoreCheckUpdatesServerInterrupt(e);
+                LOGGER.log(checkUpdatesServerLogLevel(), "Failed to update the downloadable " + d.getId(), e);
+                // An exception does not say which downloadable failed
+                failures.add(new CheckUpdatesServerFailure(d.getId(), checkUpdatesServerError(e)));
             }
         }
-        return FormValidation.ok();
+        if (interrupted) {
+            // The checks were cut short, but what failed before the interruption is still reported.
+            // An interruption after the last check does not undo it; checkUpdatesServerNow() reports it if something failed.
+            failures.add(new CheckUpdatesServerFailure(null, FormValidation.error(Messages.PluginManager_CheckUpdateServerInterrupted())));
+        }
+        return combineCheckUpdatesServerFailures(failures);
+    }
+
+    /**
+     * A failure found while checking the update sites and the downloadables.
+     *
+     * @param name what the failure is shown with, or {@code null} if its message says enough
+     * @param result the failure
+     */
+    private record CheckUpdatesServerFailure(@CheckForNull String name, @NonNull FormValidation result) {
+    }
+
+    /**
+     * Throwing an {@link InterruptedException} clears the interrupt flag of the thread, so the flag is set again,
+     * and the checks stop like for any other interruption. Only the exception and its direct cause are looked at,
+     * as in {@code throw new IOException(interruptedException)}: an {@link InterruptedException} deeper in the chain,
+     * such as in an {@link java.util.concurrent.ExecutionException}, may come from another thread.
+     */
+    private static void restoreCheckUpdatesServerInterrupt(Throwable e) {
+        if (e instanceof InterruptedException || e.getCause() instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * A failure caused by an interruption, for example while Jenkins shuts down, is expected, so its stack trace is not logged as a warning.
+     */
+    private static Level checkUpdatesServerLogLevel() {
+        return Thread.currentThread().isInterrupted() ? Level.FINE : Level.WARNING;
+    }
+
+    /**
+     * The text of a failure, or its kind if it has no visible text, such as {@link FormValidation#ok()} or a failure with only hidden details.
+     */
+    private static String checkUpdatesServerTextOrKind(FormValidation failure) {
+        String text = checkUpdatesServerText(failure);
+        return text.isEmpty() ? failure.kind.toString() : text;
+    }
+
+    /**
+     * Turns an exception or a {@link LinkageError} thrown while checking an update site or a downloadable into an error.
+     * The exception message is plain text, so it is escaped like the message of any other {@link FormValidation#error(String)}.
+     * A thrown {@link FormValidation} error is used as it is, because its message is HTML already.
+     * A thrown warning or OK is still a failure, so it becomes an error named like other exceptions,
+     * since the class of a {@link FormValidation} has no simple name.
+     */
+    private static FormValidation checkUpdatesServerError(Throwable e) {
+        if (e instanceof FormValidation failure) {
+            return failure.kind == FormValidation.Kind.ERROR
+                    ? failure
+                    : FormValidation.error(FormValidation.class.getSimpleName() + ": " + checkUpdatesServerTextOrKind(failure));
+        }
+        String message = e.getLocalizedMessage();
+        // An anonymous class has no simple name
+        String type = e.getClass().getSimpleName().isEmpty() ? e.getClass().getName() : e.getClass().getSimpleName();
+        return FormValidation.error(message == null ? type : type + ": " + message);
+    }
+
+    /**
+     * Combines the failures of one check into a single result.
+     * {@link FormValidation#aggregate} is not used, because its result has no message,
+     * and {@link #checkUpdatesServerNow} logs and returns the message.
+     */
+    private static FormValidation combineCheckUpdatesServerFailures(List<CheckUpdatesServerFailure> failures) {
+        if (failures.isEmpty()) {
+            return FormValidation.ok();
+        }
+        if (failures.size() == 1 && failures.getFirst().name() == null) {
+            return failures.getFirst().result();
+        }
+        // Identical messages are shown once, e.g. the same warning from many tool installers
+        Set<String> messages = new LinkedHashSet<>();
+        boolean error = false;
+        for (CheckUpdatesServerFailure failure : failures) {
+            String text = checkUpdatesServerTextOrKind(failure.result());
+            messages.add(failure.name() == null ? text : failure.name() + ": " + text);
+            error |= failure.result().kind == FormValidation.Kind.ERROR;
+        }
+        // The messages are plain text now, so they are escaped again for the combined result
+        String message = String.join("; ", messages);
+        return error ? FormValidation.error(message) : FormValidation.warning(message);
+    }
+
+    /**
+     * The details of a failure created from an exception: a link and the hidden stack trace.
+     * See {@link FormValidation#error(Throwable, String)}.
+     */
+    private static final Pattern CHECK_UPDATES_SERVER_HIDDEN_DETAILS =
+            Pattern.compile("<a href='#' class='showDetails'>.*?</a>|<pre style='display:none'>.*?</pre>", Pattern.DOTALL);
+    // A line break, or the end of a block such as each item of FormValidation.aggregate, so the messages do not run together
+    private static final Pattern CHECK_UPDATES_SERVER_LINE_BREAK = Pattern.compile("<br\\s*/?>|</(li|div|p|tr)>", Pattern.CASE_INSENSITIVE);
+    // A tag starts with a letter, so text such as "1 < 2 and 3 > 2" is kept
+    private static final Pattern CHECK_UPDATES_SERVER_TAG = Pattern.compile("</?[a-zA-Z][^<>]*>");
+    private static final Pattern CHECK_UPDATES_SERVER_ENTITY = Pattern.compile("&(lt|gt|amp|quot|apos|nbsp|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});");
+
+    /**
+     * Turns the message of a {@link FormValidation}, which is HTML, into plain text.
+     * {@link #getLastErrorCheckUpdateCenters} and the log hold plain text, and the plugin manager shows it as text,
+     * so HTML in it shows up as entities and tags. The hidden details of a failure created from an exception,
+     * such as its stack trace, are left out.
+     * The named entities decoded are the ones {@link Util#escape} writes, plus {@code &apos;}; numeric entities are decoded too.
+     */
+    @Restricted(NoExternalUse.class)
+    public static String checkUpdatesServerText(FormValidation v) {
+        String html = v.getMessage() != null ? v.getMessage() : v.renderHtml();
+        if (html == null) {
+            return "";
+        }
+        html = CHECK_UPDATES_SERVER_HIDDEN_DETAILS.matcher(html).replaceAll("");
+        html = CHECK_UPDATES_SERVER_LINE_BREAK.matcher(html).replaceAll("\n");
+        html = CHECK_UPDATES_SERVER_TAG.matcher(html).replaceAll("");
+        String text = CHECK_UPDATES_SERVER_ENTITY.matcher(html)
+                .replaceAll(entity -> Matcher.quoteReplacement(decodeCheckUpdatesServerEntity(entity.group(1), entity.group())));
+        // Leave out characters that may not appear in a page, such as control characters from a response body in an exception message
+        StringBuilder valid = new StringBuilder(text.length());
+        text.codePoints().filter(PluginManager::isCheckUpdatesServerTextCharacter).forEach(valid::appendCodePoint);
+        return valid.toString().strip();
+    }
+
+    /**
+     * Whether a character is allowed in XML 1.0, which the plugin manager page is written as.
+     */
+    private static boolean isCheckUpdatesServerTextCharacter(int codePoint) {
+        return codePoint == '\t' || codePoint == '\n' || codePoint == '\r'
+                || codePoint >= 0x20 && codePoint <= 0xD7FF
+                || codePoint >= 0xE000 && codePoint <= 0xFFFD
+                || codePoint >= 0x10000 && codePoint <= 0x10FFFF;
+    }
+
+    private static String decodeCheckUpdatesServerEntity(String name, String entity) {
+        switch (name) {
+            case "lt":
+                return "<";
+            case "gt":
+                return ">";
+            case "amp":
+                return "&";
+            case "quot":
+                return "\"";
+            case "apos":
+                return "'";
+            case "nbsp":
+                return " ";
+            default:
+                int codePoint = name.charAt(1) == 'x' || name.charAt(1) == 'X'
+                        ? Integer.parseInt(name.substring(2), 16)
+                        : Integer.parseInt(name.substring(1));
+                // Leave an entity as it is if it is no character that may appear in a page
+                return isCheckUpdatesServerTextCharacter(codePoint) ? Character.toString(codePoint) : entity;
+        }
     }
 
     /**
      * Returns the last error raised during the update sites checking.
-     * @return the last error message
+     * @return the last error message as plain text, which has to be escaped wherever it is shown as HTML,
+     *         or {@code null} if the last check succeeded
      */
     public String getLastErrorCheckUpdateCenters() {
         return lastErrorCheckUpdateCenters;
