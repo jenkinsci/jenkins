@@ -32,7 +32,7 @@ Remoting updates in the core are subject to the process though.
 === Roles
 
 * Contributor
-* Issue Triage Team Member 
+* Issue Triage Team Member
 * Core Pull Request Reviewer
 * Core Maintainer
 ** Pull Request Assignee
@@ -70,7 +70,7 @@ Team members get `Write` permissions in the Jenkins core repository, and they al
 
 * **Contributors**. Anyone can participate.
   There is no precondition except having a GitHub account, just submit pull requests or comment on existing ones!
-* **Core Pull Request Reviewers** can be nominated by contributors in the link:https://groups.google.com/d/forum/jenkinsci-dev[developer mailing list]. 
+* **Core Pull Request Reviewers** can be nominated by contributors in the link:https://groups.google.com/d/forum/jenkinsci-dev[developer mailing list].
 Self-nomination is fine.
 The Decision is made by a consensus in the mailing list or via voting at the link:https://www.jenkins.io/project/governance-meeting/[governance meeting].
 * **Core Maintainers** - same process as for Core PR reviewers.
@@ -302,7 +302,7 @@ An example rejection message is as follows:
 
 Code reviews do NOT pursue the following goals:
 
-* Accepting/merging any pull request. 
+* Accepting/merging any pull request.
   Not everything is going to be merged, and reviewers are expected to focus on the Jenkins ecosystem integrity first.
   We guide contributors and help them to get their changes integrated, but it needs cooperation on both sides.
   It is **fine** to close invalid and inactive pull requests if there is no activity by a submitter or other contributors.
@@ -379,7 +379,7 @@ Initial issue triage has the following objectives:
   For support requests, users are expected to use the link:https://community.jenkins.io/c/using-jenkins/support/8[community forum],
   link:https://www.jenkins.io/mailing-lists[mailing lists],
   link:https://www.jenkins.io/chat/[chats] and other resources (e.g. Stackoverflow).
-  It is fine to link users to link:https://github.com/jenkinsci/.github/blob/master/SUPPORT.md[this page]. 
+  It is fine to link users to link:https://github.com/jenkinsci/.github/blob/master/SUPPORT.md[this page].
 * **Resolve duplicates**.
   It is often that the same issue is already reported in the Jenkins issue tracker.
   Newly reported duplicates can be just closed as duplicate and linked to the original issue.
@@ -443,8 +443,8 @@ triage team members are not responsible for handling the ticket after initial tr
 
 Other materials which might help:
 
-* link:https://www.jenkins.io/participate/code/[Contribute to Jenkins / Code] or 
-  link:https://github.com/jenkinsci/jenkins/blob/master/CONTRIBUTING.md[Contributing to the Jenkins Core] - 
+* link:https://www.jenkins.io/participate/code/[Contribute to Jenkins / Code] or
+  link:https://github.com/jenkinsci/jenkins/blob/master/CONTRIBUTING.md[Contributing to the Jenkins Core] -
   extended version of "feel free to contribute".
 * link:https://github.com/jenkinsci/.github/blob/master/SUPPORT.md[Jenkins Support Disclaimer Page] -
 for those requesters who expect quick response and SLA.
@@ -505,7 +505,7 @@ LTS backporting, if needed, will be handled separately by the release team.
   Note that the 24-hour waiting period still applies.
 * 24 hours waiting period after adding the `ready-for-merge` label is not required for:
 ** changes that do not result in changes to the primary functionality, such as typo fixes in documentation or localization files
-** changes that do not affect the production code: Jenkinsfile tweaks, tools inside the repo, etc. 
+** changes that do not affect the production code: Jenkinsfile tweaks, tools inside the repo, etc.
 ** broken master build
 
 === Squashing pull requests OR not?
@@ -523,9 +523,9 @@ When do we merge pull requests as is?
 * There are multiple atomic commits. Each commit has a reasonable message and can be compiled on its own
 ** Example:
 *** **Commit 1**: `Reproduce the issue in tests`
-*** **Commit 2**: `Fix the issue by updating Foo` 
+*** **Commit 2**: `Fix the issue by updating Foo`
 * There are multiple commit authors who expressed the desire to keep commit history as is.
-  By default, we do not consider multiple authors as a blocker for squash, because GitHub now 
+  By default, we do not consider multiple authors as a blocker for squash, because GitHub now
   link:https://help.github.com/en/github/committing-changes-to-your-project/creating-a-commit-with-multiple-authors[supports co-authors]
 
 When do we squash commits?
