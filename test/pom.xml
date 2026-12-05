@@ -137,7 +137,7 @@ THE SOFTWARE.
       <dependency>
         <groupId>org.jenkins-ci.plugins.workflow</groupId>
         <artifactId>workflow-step-api</artifactId>
-        <version>724.v538c2362b_dfb_</version>
+        <version>730.vdc9cb_b_1ea_43a_</version>
       </dependency>
       <dependency>
         <!-- Required by plugin-util-api -->
