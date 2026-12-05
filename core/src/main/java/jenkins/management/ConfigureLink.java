@@ -84,10 +84,6 @@ public class ConfigureLink extends ManagementLink {
 
     @Override
     public Badge getBadge() {
-        if (!AdministrativeMonitor.hasPermissionToDisplay()) {
-            return null;
-        }
-
         Jenkins jenkins = Jenkins.getInstanceOrNull();
         if (jenkins == null) {
             return null;
@@ -95,6 +91,10 @@ public class ConfigureLink extends ManagementLink {
 
         var app = jenkins.getServletContext() != null ? jenkins.getServletContext().getAttribute("app") : null;
         if (app instanceof HudsonIsLoading || app instanceof HudsonIsRestarting) {
+            return null;
+        }
+
+        if (!AdministrativeMonitor.hasPermissionToDisplay()) {
             return null;
         }
 
