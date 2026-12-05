@@ -128,7 +128,6 @@
           <Class name="hudson.util.AtomicFileWriter"/>
           <Class name="hudson.util.DirScanner$Full"/>
           <Class name="hudson.util.KeyedDataStorage"/>
-          <Class name="hudson.util.PluginServletFilter"/>
           <Class name="jenkins.fingerprints.FileFingerprintStorage"/>
           <Class name="jenkins.fingerprints.FingerprintStorage"/>
           <Class name="jenkins.install.SetupWizard"/>
