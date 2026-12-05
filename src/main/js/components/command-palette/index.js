@@ -57,7 +57,8 @@ function init() {
 
   makeKeyboardNavigable(
     searchResultsContainer,
-    () => searchResults.querySelectorAll(resultSelector),
+    () =>
+      searchResults.inert ? [] : searchResults.querySelectorAll(resultSelector),
     hoverClass,
     (selectedItem, key, e) => {
       if (key !== "Tab" || e.shiftKey) {
@@ -188,6 +189,8 @@ function init() {
   }
 
   function updateScopes() {
+    searchResults.inert = true;
+    searchResults.querySelector("." + hoverClass)?.classList.remove(hoverClass);
     updateScopeChips();
     updateViewportHeight();
     commandPaletteInput.focus();
@@ -226,7 +229,7 @@ function init() {
 
   function renderResults() {
     const query = commandPaletteInput.value;
-    const scope = scopes.at(-1);
+    const scope = scopes[scopes.length - 1];
     const request = ++latestRequest;
     const showHelp = !scope && query.length === 0;
     let results;
@@ -261,6 +264,7 @@ function init() {
 
       // Clear current search results
       searchResults.innerHTML = "";
+      searchResults.inert = false;
       updatePlaceholder(null);
 
       if (showHelp || Object.keys(results).length > 0) {
@@ -272,11 +276,13 @@ function init() {
             searchResults.append(heading);
           }
 
-          const prioritisedItems = [...items].sort(
-            (a, b) =>
-              Number(startsWithQuery(b, query)) -
-              Number(startsWithQuery(a, query)),
-          );
+          const prioritisedItems = items
+            .slice()
+            .sort(
+              (a, b) =>
+                Number(startsWithQuery(b, query)) -
+                Number(startsWithQuery(a, query)),
+            );
 
           prioritisedItems
             .slice(0, scope ? undefined : MAX_RESULTS_PER_GROUP)
@@ -348,6 +354,7 @@ function init() {
   }, 150);
 
   commandPaletteInput.addEventListener("input", () => {
+    latestRequest++;
     debouncedSpinner();
     debouncedLoad();
   });

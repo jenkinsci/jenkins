@@ -173,8 +173,6 @@ public class Search implements StaplerProxy {
         Result r = new Result();
         boolean scoped = isScoped(req);
         SearchableModelObject scope = scoped ? findClosestSearchableModelObject(req) : null;
-        // The same item can be suggested more than once, e.g. matched by both its name and display name
-        Set<String> seen = new HashSet<>();
         for (SuggestedItem curItem : getSuggestions(req, query)) {
             String iconName = curItem.item.getSearchIcon();
             String group = curItem.item.getSearchGroup().getDisplayName();
@@ -203,9 +201,6 @@ public class Search implements StaplerProxy {
                 item.setMenuItem(actionItem.getMenuItemJson());
             }
             item.parent = segments.isEmpty() ? null : segments;
-            if (!seen.add(String.join("/", segments) + "/" + name + " " + item.getUrl())) {
-                continue;
-            }
             r.suggestions.add(item);
         }
 
@@ -264,8 +259,7 @@ public class Search implements StaplerProxy {
                 r.hasMoreResults = true;
                 break;
             }
-            // Dedupe on name and URL
-            String path = i.getPath() + " " + i.getUrl();
+            String path = String.join("/", getSegments(i, null)) + " " + i.getUrl();
             if (paths.contains(path)) {
                 continue;
             }
