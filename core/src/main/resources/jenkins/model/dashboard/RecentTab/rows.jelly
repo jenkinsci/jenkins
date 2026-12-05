@@ -28,14 +28,9 @@ THE SOFTWARE.
        Rows carry page-entry-id so a refresh only replaces the rows that changed. -->
   <d:taglib uri="local">
     <d:tag name="involvement">
-      <j:switch on="${attrs.value.name()}">
-        <j:case value="STARTED">
-          <span class="jenkins-badge app-dashboard-involvement">${%Started by you}</span>
-        </j:case>
-        <j:case value="CHANGES">
-          <span class="jenkins-badge app-dashboard-involvement">${%Includes your changes}</span>
-        </j:case>
-      </j:switch>
+      <j:if test="${attrs.label != null}">
+        <span class="jenkins-badge app-dashboard-involvement">${attrs.label}</span>
+      </j:if>
     </d:tag>
 
     <d:tag name="run">
@@ -69,7 +64,7 @@ THE SOFTWARE.
                     ${%FinishedDescription(it.startedAgo(run), run.durationString)}
                   </j:otherwise>
                 </j:choose>
-                <local:involvement value="${attrs.entry.involvement()}" />
+                <local:involvement label="${attrs.entry.involvement()}" />
               </div>
             </div>
           </div>
@@ -174,7 +169,7 @@ THE SOFTWARE.
                               <j:if test="${item.why != null}">
                                 <span class="app-dashboard-why">${item.why}</span>
                               </j:if>
-                              <local:involvement value="${entry.involvement()}" />
+                              <local:involvement label="${entry.involvement()}" />
                             </div>
                           </div>
                         </div>
