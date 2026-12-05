@@ -218,7 +218,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: start;
-    min-height: 38px;
+    min-height: var(--control-height);
     grid-column: 1;
 
     @media (width < 740px) {
