@@ -73,9 +73,9 @@ THE SOFTWARE.
   </issueManagement>
 
   <properties>
-    <revision>2.593</revision>
+    <revision>2.594</revision>
     <changelist>-SNAPSHOT</changelist>
-    <project.build.outputTimestamp>2026-11-24T06:10:11Z</project.build.outputTimestamp>
+    <project.build.outputTimestamp>2026-12-01T06:02:36Z</project.build.outputTimestamp>
 
     <!-- configuration for patch tracker plugin  -->
     <project.patchManagement.system>github</project.patchManagement.system>
@@ -104,7 +104,8 @@ THE SOFTWARE.
          war/src/main/webapp/jsbundles is already populated from an earlier build. -->
     <skip.frontend>false</skip.frontend>
     <winstone.version>8.1055.v194fede4b_064</winstone.version>
-    <node.version>26.13.1</node.version>
+    <node.version>26.14.0</node.version>
+    <nodeDownloadRoot>https://repo.jenkins-ci.org/nodejs-dist/</nodeDownloadRoot>
     <!-- Corepack is no longer distributed with Node.js as of 25.0.0, so it is downloaded from the npm registry. -->
     <corepack.version>0.36.0</corepack.version>
   </properties>
@@ -276,7 +277,7 @@ THE SOFTWARE.
             <dependency>
               <groupId>com.puppycrawl.tools</groupId>
               <artifactId>checkstyle</artifactId>
-              <version>14.4.0</version>
+              <version>14.5.0</version>
             </dependency>
           </dependencies>
           <executions>
@@ -477,7 +478,7 @@ THE SOFTWARE.
                 <configuration>
                   <nodeVersion>v${node.version}</nodeVersion>
                   <corepackVersion>${corepack.version}</corepackVersion>
-                  <nodeDownloadRoot>https://repo.jenkins-ci.org/nodejs-dist/</nodeDownloadRoot>
+                  <nodeDownloadRoot>${nodeDownloadRoot}</nodeDownloadRoot>
                   <skip>${skip.frontend}</skip>
                 </configuration>
               </execution>
