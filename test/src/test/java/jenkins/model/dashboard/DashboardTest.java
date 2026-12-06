@@ -49,6 +49,7 @@ import hudson.model.Item;
 import hudson.model.Items;
 import hudson.model.ListView;
 import hudson.model.Queue;
+import hudson.model.Run;
 import hudson.model.User;
 import hudson.util.OneShotEvent;
 import java.net.URL;
@@ -611,9 +612,7 @@ class DashboardTest {
             HtmlPage page = wc.goTo("");
             assertThat(sectionLabels(page, "finished"),
                     contains(startsWith("with-changes"), startsWith("started"), startsWith("other")));
-            String content = page.getWebResponse().getContentAsString();
-            assertThat(content, containsString("Started by you"));
-            assertThat(content, containsString("Includes your changes"));
+            assertThat(involvementLabels(page, "finished"), contains("Includes your changes", "Started by you"));
         }
     }
 
@@ -637,6 +636,32 @@ class DashboardTest {
             HtmlPage page = wc.goTo("");
             assertThat(sectionLabels(page, "finished"), contains(startsWith("other"), startsWith("with-changes")));
             assertThat(page.getWebResponse().getContentAsString(), not(containsString("Includes your changes")));
+        }
+    }
+
+    @Test
+    void pluginsCanMarkBuildsThatInvolveTheUser() throws Exception {
+        enableFlag("alice");
+        enableFlag("bob");
+        // Oldest first, so ranking is what moves the involved builds up
+        FreeStyleProject reviewed = j.createFreeStyleProject("reviewed");
+        j.buildAndAssertSuccess(reviewed);
+        FreeStyleProject reviewedAndStarted = j.createFreeStyleProject("reviewed-and-started");
+        j.assertBuildStatusSuccess(reviewedAndStarted.scheduleBuild2(0, new CauseAction(new Cause.UserIdCause("alice"))));
+        j.buildAndAssertSuccess(j.createFreeStyleProject("other"));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("");
+            assertThat(sectionLabels(page, "finished"),
+                    contains(startsWith("reviewed-and-started"), startsWith("reviewed"), startsWith("other")));
+            // The built-in reason takes precedence over the plugin's, which has a lower ordinal
+            assertThat(involvementLabels(page, "finished"), contains("Started by you", "You reviewed it"));
+        }
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
+            HtmlPage page = wc.goTo("");
+            assertThat(sectionLabels(page, "finished"),
+                    contains(startsWith("other"), startsWith("reviewed-and-started"), startsWith("reviewed")));
+            assertThat(involvementLabels(page, "finished"), empty());
         }
     }
 
@@ -1080,6 +1105,12 @@ class DashboardTest {
                 .toList();
     }
 
+    private static List<String> involvementLabels(HtmlPage page, String section) {
+        return page.querySelectorAll("[data-section=" + section + "] .app-dashboard-involvement").stream()
+                .map(n -> n.getTextContent().trim())
+                .toList();
+    }
+
     private static String nextStart(HtmlPage page) {
         List<DomElement> pages = page.querySelectorAll(".app-dashboard-items__page").stream().map(DomElement.class::cast).toList();
         return pages.get(pages.size() - 1).getAttribute("data-next-start");
@@ -1137,6 +1168,26 @@ class DashboardTest {
         @Override
         public Collection<? extends Tab> createFor(@NonNull Dashboard target) {
             return List.of(new StarredTab(target));
+        }
+    }
+
+    @TestExtension("pluginsCanMarkBuildsThatInvolveTheUser")
+    public static final class ReviewerInvolvement extends RunInvolvement {
+        @Override
+        public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
+            return user.getId().equals("alice") && run.getParent().getName().startsWith("reviewed") ? "You reviewed it" : null;
+        }
+    }
+
+    /**
+     * Has the same ordinal as {@link ReviewerInvolvement} and sorts before it by class name, so it shows that
+     * a failing implementation does not stop the others.
+     */
+    @TestExtension("pluginsCanMarkBuildsThatInvolveTheUser")
+    public static final class BrokenInvolvement extends RunInvolvement {
+        @Override
+        public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
+            throw new IllegalStateException("broken");
         }
     }
 }
