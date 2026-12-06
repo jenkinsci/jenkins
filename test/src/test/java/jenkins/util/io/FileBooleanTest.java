@@ -8,6 +8,8 @@ import java.io.File;
 import jenkins.model.Jenkins;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
@@ -102,5 +104,58 @@ class FileBooleanTest {
     void innerOnOff() {
         FileBoolean inner = new FileBoolean(FileBooleanTest.StaticNestedClass.class, "inner");
         testMethods(inner);
+    }
+
+    @Test
+    void rootPathAsName() {
+        // Invalid to use root directory
+        FileBoolean root = new FileBoolean(new File(File.separator));
+        assertTrue(root.fastGet());
+        assertTrue(root.get());
+        assertTrue(root.isOn());
+        assertFalse(root.isOff());
+
+        // Confirm that the off() method ignores the failure to toggle the boolean
+        root.off();
+        assertTrue(root.fastGet());
+        assertTrue(root.get());
+        assertTrue(root.isOn());
+        assertFalse(root.isOff());
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "/x/y/z can be created on Windows")
+    void exceptionOnInvalidPath() {
+        // Invalid to use path that does not have write permission
+        FileBoolean willThrow = new FileBoolean(new File("/x/y/z"));
+        assertFalse(willThrow.fastGet());
+        assertFalse(willThrow.get());
+        assertFalse(willThrow.isOn());
+        assertTrue(willThrow.isOff());
+
+        // Confirm that the on() method ignores the failure to toggle the boolean
+        willThrow.on();
+        assertFalse(willThrow.fastGet());
+        assertFalse(willThrow.get());
+        assertFalse(willThrow.isOn());
+        assertTrue(willThrow.isOff());
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "/bin/ is not an existing Windows directory")
+    void exceptionOffInvalidPath() {
+        // Invalid to use directory that cannot be deleted as File argument
+        FileBoolean willThrow = new FileBoolean(new File("/bin/"));
+        assertTrue(willThrow.fastGet());
+        assertTrue(willThrow.get());
+        assertTrue(willThrow.isOn());
+        assertFalse(willThrow.isOff());
+
+        // Confirm that the off() method ignores failure to delete the File
+        willThrow.off();
+        assertTrue(willThrow.fastGet());
+        assertTrue(willThrow.get());
+        assertTrue(willThrow.isOn());
+        assertFalse(willThrow.isOff());
     }
 }
