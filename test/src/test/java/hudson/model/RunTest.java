@@ -67,6 +67,7 @@ import jenkins.model.ArtifactManagerFactory;
 import jenkins.model.ArtifactManagerFactoryDescriptor;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
+import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import jenkins.util.VirtualFile;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
@@ -368,20 +369,25 @@ class RunTest  {
     void searchScopeSuggestsRunTabs() throws Exception {
         var project = j.createFreeStyleProject("my project");
         j.buildAndAssertSuccess(project);
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "true")));
+        JenkinsRule.WebClient wc = j.createWebClient().login("alice");
 
-        JSONArray all = scopedSearch("");
+        assertTrue(scopedSearch(j.createWebClient(), "").isEmpty());
+
+        JSONArray all = scopedSearch(wc, "");
         assertThat(names(all), hasItems("Overview", "Console"));
         assertEquals("/job/my%20project/1/", findByName(all, "Overview").getString("url"));
 
-        JSONArray filtered = scopedSearch("cons");
+        JSONArray filtered = scopedSearch(wc, "cons");
         assertEquals(List.of("Console"), names(filtered));
         String url = filtered.getJSONObject(0).getString("url");
         assertEquals("/job/my%20project/1/console", url);
-        j.assertGoodStatus(j.createWebClient().goTo(url.substring(1)));
+        j.assertGoodStatus(wc.goTo(url.substring(1)));
     }
 
-    private JSONArray scopedSearch(String query) throws Exception {
-        return j.getJSON("job/my%20project/1/search/suggest?scoped=true&query=" + query).getJSONObject().getJSONArray("suggestions");
+    private static JSONArray scopedSearch(JenkinsRule.WebClient wc, String query) throws Exception {
+        return wc.getJSON("job/my%20project/1/search/suggest?scoped=true&query=" + query).getJSONObject().getJSONArray("suggestions");
     }
 
     private static List<String> names(JSONArray suggestions) {
