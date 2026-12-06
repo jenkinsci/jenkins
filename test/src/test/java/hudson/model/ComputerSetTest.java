@@ -26,6 +26,7 @@ package hudson.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.instanceOf;
@@ -39,9 +40,12 @@ import hudson.slaves.DumbSlave;
 import hudson.slaves.OfflineCause;
 import hudson.slaves.RetentionStrategy;
 import java.net.HttpURLConnection;
+import java.util.List;
 import jenkins.model.Jenkins;
 import jenkins.widgets.ExecutorsWidget;
 import jenkins.widgets.HasWidgetHelper;
+import net.sf.json.JSONArray;
+import net.sf.json.JSONObject;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
@@ -247,5 +251,26 @@ class ComputerSetTest {
             assertThat(agent.getLabelString(), is("linux"));
             assertThat(agent.getRetentionStrategy(), is(instanceOf(RetentionStrategy.Always.class)));
         }
+    }
+
+    @Test
+    void nodesSearchScopeSuggestsComputers() throws Exception {
+        j.createSlave("my agent", null, null);
+
+        assertThat(names(scopedSearch("")), containsInAnyOrder("Built-In Node", "my agent"));
+
+        JSONArray filtered = scopedSearch("my");
+        assertEquals(List.of("my agent"), names(filtered));
+        String url = filtered.getJSONObject(0).getString("url");
+        assertEquals("/computer/my%20agent/", url);
+        j.assertGoodStatus(j.createWebClient().goTo(url.substring(1)));
+    }
+
+    private JSONArray scopedSearch(String query) throws Exception {
+        return j.getJSON("computer/search/suggest?scoped=true&query=" + query).getJSONObject().getJSONArray("suggestions");
+    }
+
+    private static List<String> names(JSONArray suggestions) {
+        return suggestions.stream().map(o -> ((JSONObject) o).getString("name")).toList();
     }
 }
