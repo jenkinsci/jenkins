@@ -34,27 +34,39 @@ class FileBooleanTest {
     @Test
     void simpleOnOff() {
         FileBoolean simple = new FileBoolean(Jenkins.class, "simple");
-        assertFalse(simple.get());
-        assertFalse(simple.fastGet());
-        assertFalse(simple.isOn());
-        assertTrue(simple.isOff());
-
-        simple.on();
-        assertTrue(simple.isOn());
-        assertFalse(simple.isOff());
-
-        simple.off();
-        assertFalse(simple.isOn());
-        assertTrue(simple.isOff());
-
-        simple.set(true);
-        assertTrue(simple.isOn());
-        assertFalse(simple.isOff());
-
-        simple.set(false);
-        assertFalse(simple.isOn());
-        assertTrue(simple.isOff());
+        testMethods(simple);
     }
+
+    private void testMethods(FileBoolean fileBoolean) {
+        assertFalse(fileBoolean.fastGet());
+        assertFalse(fileBoolean.get());
+        assertFalse(fileBoolean.isOn());
+        assertTrue(fileBoolean.isOff());
+
+        fileBoolean.on();
+        assertTrue(fileBoolean.isOn());
+        assertFalse(fileBoolean.isOff());
+        assertTrue(fileBoolean.fastGet());
+        assertTrue(fileBoolean.get());
+
+        fileBoolean.off();
+        assertFalse(fileBoolean.isOn());
+        assertTrue(fileBoolean.isOff());
+        assertFalse(fileBoolean.fastGet());
+        assertFalse(fileBoolean.get());
+
+        fileBoolean.set(true);
+        assertTrue(fileBoolean.isOn());
+        assertFalse(fileBoolean.isOff());
+        assertTrue(fileBoolean.get());
+        assertTrue(fileBoolean.fastGet());
+
+        fileBoolean.set(false);
+        assertFalse(fileBoolean.isOn());
+        assertTrue(fileBoolean.isOff());
+        assertFalse(fileBoolean.get());
+        assertFalse(fileBoolean.fastGet());
+   }
 
     public static class StaticNestedClass {
     }
@@ -71,26 +83,7 @@ class FileBooleanTest {
     @Test
     void staticNestedOnOff() {
         FileBoolean staticNested = new FileBoolean(FileBooleanTest.StaticNestedClass.class, "staticNested");
-        assertFalse(staticNested.get());
-        assertFalse(staticNested.fastGet());
-        assertFalse(staticNested.isOn());
-        assertTrue(staticNested.isOff());
-
-        staticNested.on();
-        assertTrue(staticNested.isOn());
-        assertFalse(staticNested.isOff());
-
-        staticNested.off();
-        assertFalse(staticNested.isOn());
-        assertTrue(staticNested.isOff());
-
-        staticNested.set(true);
-        assertTrue(staticNested.isOn());
-        assertFalse(staticNested.isOff());
-
-        staticNested.set(false);
-        assertFalse(staticNested.isOn());
-        assertTrue(staticNested.isOff());
+        testMethods(staticNested);
     }
 
     private class InnerClass {
@@ -108,25 +101,6 @@ class FileBooleanTest {
     @Test
     void innerOnOff() {
         FileBoolean inner = new FileBoolean(FileBooleanTest.StaticNestedClass.class, "inner");
-        assertFalse(inner.get());
-        assertFalse(inner.fastGet());
-        assertFalse(inner.isOn());
-        assertTrue(inner.isOff());
-
-        inner.on();
-        assertTrue(inner.isOn());
-        assertFalse(inner.isOff());
-
-        inner.off();
-        assertFalse(inner.isOn());
-        assertTrue(inner.isOff());
-
-        inner.set(true);
-        assertTrue(inner.isOn());
-        assertFalse(inner.isOff());
-
-        inner.set(false);
-        assertFalse(inner.isOn());
-        assertTrue(inner.isOff());
+        testMethods(inner);
     }
 }
