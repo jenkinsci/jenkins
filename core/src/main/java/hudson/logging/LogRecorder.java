@@ -405,6 +405,11 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
         return Util.rawEncode(name);
     }
 
+    @Override
+    public String getSearchIcon() {
+        return "symbol-logs";
+    }
+
     public String getName() {
         return name;
     }

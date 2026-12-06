@@ -41,6 +41,7 @@ import hudson.model.ManagementLink;
 import hudson.model.RSS;
 import hudson.search.FixedSet;
 import hudson.search.SearchIndex;
+import hudson.search.SearchItem;
 import hudson.util.CopyOnWriteMap;
 import hudson.util.FormValidation;
 import jakarta.servlet.ServletException;
@@ -141,7 +142,30 @@ public class LogRecorderManager extends AbstractModelObject implements ModelObje
     @Override
     @Restricted(Beta.class)
     public SearchIndex getScopedSearchIndex() {
-        return new FixedSet(getRecorders());
+        List<SearchItem> items = new ArrayList<>();
+        items.add(new SearchItem() {
+            @Override
+            public String getSearchName() {
+                return Messages.LogRecorderManager_AllJenkinsLogs();
+            }
+
+            @Override
+            public String getSearchUrl() {
+                return "all";
+            }
+
+            @Override
+            public String getSearchIcon() {
+                return "symbol-logs";
+            }
+
+            @Override
+            public SearchIndex getSearchIndex() {
+                return SearchIndex.EMPTY;
+            }
+        });
+        items.addAll(getRecorders());
+        return new FixedSet(items);
     }
 
     public LogRecorder getDynamic(String token) {
