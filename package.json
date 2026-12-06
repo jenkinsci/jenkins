@@ -25,9 +25,9 @@
     "lint": "yarn lint:js && yarn lint:css"
   },
   "devDependencies": {
-    "@babel/cli": "8.1.4",
-    "@babel/core": "8.1.4",
-    "@babel/preset-env": "8.1.4",
+    "@babel/cli": "8.1.5",
+    "@babel/core": "8.1.5",
+    "@babel/preset-env": "8.1.5",
     "@eslint/js": "10.0.1",
     "babel-loader": "10.1.1",
     "clean-webpack-plugin": "4.0.0",
