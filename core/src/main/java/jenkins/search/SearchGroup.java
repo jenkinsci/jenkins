@@ -1,5 +1,6 @@
 package jenkins.search;
 
+import static jenkins.search.Messages.SearchGroup_ActionSearchGroup_DisplayName;
 import static jenkins.search.Messages.SearchGroup_ComputerSearchGroup_DisplayName;
 import static jenkins.search.Messages.SearchGroup_ItemSearchGroup_DisplayName;
 import static jenkins.search.Messages.SearchGroup_ManagementLinkSearchGroup_DisplayName;
@@ -34,6 +35,15 @@ public interface SearchGroup extends ExtensionPoint, ModelObject {
         @Override
         public String getDisplayName() {
             return SearchGroup_UnclassifiedSearchGroup_DisplayName();
+        }
+    }
+
+    @Extension(ordinal = -0.2)
+    class ActionSearchGroup implements SearchGroup {
+
+        @Override
+        public String getDisplayName() {
+            return SearchGroup_ActionSearchGroup_DisplayName();
         }
     }
 

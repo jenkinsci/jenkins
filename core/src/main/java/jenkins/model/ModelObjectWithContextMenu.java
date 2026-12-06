@@ -1,5 +1,6 @@
 package jenkins.model;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Functions;
 import hudson.Util;
@@ -350,7 +351,9 @@ public interface ModelObjectWithContextMenu extends ModelObject {
             return addAll(actions);
         }
 
-        private static List<Action> getAppBarActions(ModelObjectWithContextMenu self) {
+        @Restricted(NoExternalUse.class)
+        @CheckForNull
+        public static List<Action> getAppBarActions(ModelObjectWithContextMenu self) {
             if (self instanceof Job<?, ?> job && new NewJobPageUserExperimentalFlag().getFlagValue()) {
                 return job.getAppBarActions();
             }
