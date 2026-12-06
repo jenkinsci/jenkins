@@ -18,6 +18,9 @@
   min-height: 2.375rem;
   white-space: nowrap;
   gap: 1ch;
+  box-shadow:
+    inset 0 10px 10px color-mix(in sRGB, white 1.5%, transparent),
+    var(--elevation-2-box-shadow);
 
   svg {
     width: 1.125rem;
@@ -48,7 +51,18 @@
   --button-background--active: oklch(from currentColor l c h / 0.25);
   --button-box-shadow--focus: oklch(from currentColor l c h / 0.125);
 
+  &:not(.jenkins-button--primary) {
+    &::before {
+      border: var(--jenkins-border--inherit-subtle);
+    }
+  }
+
   color: var(--color) !important;
+
+  // Keep in sync with theme.scss' --elevation-2-box-shadow
+  box-shadow:
+    inset 0 10px 10px color-mix(in sRGB, white 1.5%, transparent),
+    0 2px 2px color-mix(in sRGB, var(--color) 4%, transparent);
 }
 
 .jenkins-button--primary[class*="color"] {
@@ -63,7 +77,15 @@
 .jenkins-button--tertiary {
   --button-background: transparent !important;
 
-  &:not(:hover, &:active, &:focus) {
+  &:not(
+    :hover,
+    &:active,
+    &:focus,
+    &[aria-describedby],
+    &[aria-expanded="true"]
+  ) {
+    box-shadow: none;
+
     &::before {
       border-color: transparent;
     }
@@ -156,16 +178,6 @@
   }
 
   &--copied {
-    color: var(--success-color) !important;
-
-    --button-background: color-mix(
-      in sRGB,
-      var(--success-color) 10%,
-      transparent
-    ) !important;
-    --button-background--hover: var(--button-background);
-    --button-background--active: var(--button-background);
-
     .jenkins-copy-button__icon {
       &::before,
       &::after {
@@ -218,8 +230,7 @@
   }
 }
 
-.advanced-button,
-.hetero-list-add {
+.advanced-button {
   svg {
     width: 0.875rem;
     height: 0.875rem;
@@ -241,25 +252,32 @@
   }
 }
 
-$jenkins-split-button-border-radius: 0.2rem;
+$jenkins-split-button-border-radius: 0.25rem;
 
 .jenkins-split-button {
   display: flex;
-  gap: 1px;
+  gap: 1.5px;
 
   & > :first-child {
     border-top-right-radius: $jenkins-split-button-border-radius;
     border-bottom-right-radius: $jenkins-split-button-border-radius;
   }
 
-  & > .jenkins-button:last-of-type {
+  & > * + * {
     padding: 0 5px;
     border-top-left-radius: $jenkins-split-button-border-radius;
     border-bottom-left-radius: $jenkins-split-button-border-radius;
 
     svg {
-      width: 0.8rem;
-      height: 0.8rem;
+      width: 0.875rem;
+      height: 0.875rem;
+    }
+  }
+
+  @media (width < 740px) {
+    & > :first-child + * {
+      flex: none;
+      width: 3.25rem;
     }
   }
 }

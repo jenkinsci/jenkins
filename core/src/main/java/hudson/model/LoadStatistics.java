@@ -36,8 +36,6 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.io.IOException;
 import java.io.Serializable;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import jenkins.model.Jenkins;
@@ -54,6 +52,7 @@ import org.jfree.chart.renderer.category.LineAndShapeRenderer;
 import org.jfree.data.category.CategoryDataset;
 import org.jfree.ui.RectangleInsets;
 import org.kohsuke.stapler.QueryParameter;
+import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.export.Exported;
 import org.kohsuke.stapler.export.ExportedBean;
 
@@ -74,12 +73,6 @@ import org.kohsuke.stapler.export.ExportedBean;
  */
 @ExportedBean
 public abstract class LoadStatistics {
-    /**
-     * {@code true} if and only if the new way of building statistics has been implemented by this class.
-     * @since 1.607
-     */
-    private final boolean modern;
-
     /**
      * Number of executors defined for Jenkins and how it changes over time.
      * @since 1.607
@@ -154,35 +147,6 @@ public abstract class LoadStatistics {
         this.queueLength = new MultiStageTimeSeries(
                 Messages._LoadStatistics_Legends_QueueLength(), ColorPalette.GREY, 0, DECAY);
         this.totalExecutors = onlineExecutors;
-        modern = isModern(getClass());
-    }
-
-    /*package*/ static boolean isModern(Class<? extends LoadStatistics> clazz) {
-        // cannot use Util.isOverridden as these are protected methods.
-        boolean hasGetNodes = false;
-        boolean hasMatches = false;
-        while (clazz != LoadStatistics.class && clazz != null && !(hasGetNodes && hasMatches)) {
-            if (!hasGetNodes) {
-                try {
-                    final Method getNodes = clazz.getDeclaredMethod("getNodes");
-                    hasGetNodes = !Modifier.isAbstract(getNodes.getModifiers());
-                } catch (NoSuchMethodException e) {
-                    // ignore
-                }
-            }
-            if (!hasMatches) {
-                try {
-                    final Method getNodes = clazz.getDeclaredMethod("matches", Queue.Item.class, SubTask.class);
-                    hasMatches = !Modifier.isAbstract(getNodes.getModifiers());
-                } catch (NoSuchMethodException e) {
-                    // ignore
-                }
-            }
-            if (!(hasGetNodes && hasMatches) && LoadStatistics.class.isAssignableFrom(clazz.getSuperclass())) {
-                clazz = (Class<? extends LoadStatistics>) clazz.getSuperclass();
-            }
-        }
-        return hasGetNodes && hasMatches;
     }
 
     /**
@@ -198,21 +162,27 @@ public abstract class LoadStatistics {
      * @deprecated use {@link #computeSnapshot()} and then {@link LoadStatisticsSnapshot#getIdleExecutors()}
      */
     @Deprecated
-    public abstract int computeIdleExecutors();
+    public int computeIdleExecutors() {
+        return computeSnapshot().getIdleExecutors();
+    }
 
     /**
      * Computes the # of total executors right now and obtains the snapshot value.
      * @deprecated use {@link #computeSnapshot()} and then {@link LoadStatisticsSnapshot#getOnlineExecutors()}
      */
     @Deprecated
-    public abstract int computeTotalExecutors();
+    public int computeTotalExecutors() {
+        return computeSnapshot().getOnlineExecutors();
+    }
 
     /**
      * Computes the # of queue length right now and obtains the snapshot value.
      * @deprecated use {@link #computeSnapshot()} and then {@link LoadStatisticsSnapshot#getQueueLength()}
      */
     @Deprecated
-    public abstract int computeQueueLength();
+    public int computeQueueLength() {
+        return computeSnapshot().getQueueLength();
+    }
 
     /**
      * Creates a trend chart.
@@ -278,6 +248,20 @@ public abstract class LoadStatistics {
         return createTrendChart(TimeScale.parse(type));
     }
 
+    /**
+     * Generates the load statistics graph as an inline SVG with an HTML legend.
+     *
+     * <p>
+     * In contrast to {@link #doGraph(String)}, which serves a fixed-size PNG, this serves an HTML
+     * fragment (an HTML legend followed by an inline SVG) meant to be embedded directly into the
+     * page DOM so that it picks up the active theme (via CSS custom properties) and rescales with
+     * its container.
+     */
+    public void doGraphSvg(StaplerResponse2 rsp, @QueryParameter String type) throws IOException {
+        rsp.setContentType("text/html;charset=UTF-8");
+        rsp.getWriter().write(createTrendChart(TimeScale.parse(type)).createSvgWithLegend());
+    }
+
     public Api getApi() {
         return new Api(this);
     }
@@ -333,13 +317,7 @@ public abstract class LoadStatistics {
      * @since 1.607
      */
     public LoadStatisticsSnapshot computeSnapshot() {
-        if (modern) {
-            return computeSnapshot(Jenkins.get().getQueue().getBuildableItems());
-        } else {
-            int t = computeTotalExecutors();
-            int i = computeIdleExecutors();
-            return new LoadStatisticsSnapshot(t, t, Math.max(i - t, 0), Math.max(t - i, 0), i, i, computeQueueLength());
-        }
+        return computeSnapshot(Jenkins.get().getQueue().getBuildableItems());
     }
 
     /**

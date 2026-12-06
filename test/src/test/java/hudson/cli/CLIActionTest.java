@@ -4,7 +4,9 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
-import static org.junit.Assert.assertEquals;
+import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import hudson.Functions;
 import hudson.Launcher;
@@ -32,6 +34,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import jenkins.model.Jenkins;
 import jenkins.security.ApiTokenProperty;
@@ -43,30 +47,36 @@ import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.input.NullInputStream;
 import org.apache.commons.io.output.CountingOutputStream;
 import org.apache.commons.io.output.TeeOutputStream;
-import org.junit.Ignore;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
-import org.jvnet.hudson.test.LoggerRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.TestExtension;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.kohsuke.args4j.Option;
 
-public class CLIActionTest {
-    @Rule
-    public JenkinsRule j = new JenkinsRule();
+@WithJenkins
+class CLIActionTest {
 
-    @Rule
-    public TemporaryFolder tmp = new TemporaryFolder();
+    @TempDir
+    private File tmp;
 
-    @Rule
-    public LoggerRule logging = new LoggerRule();
+    private final LogRecorder logging = new LogRecorder();
+
+    private JenkinsRule j;
+
+    @BeforeEach
+    void setUp(JenkinsRule rule) {
+        j = rule;
+    }
 
     @Test
     @Issue("SECURITY-192")
-    public void serveCliActionToAnonymousUserWithoutPermissions() throws Exception {
+    void serveCliActionToAnonymousUserWithoutPermissions() throws Exception {
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
         j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy());
         JenkinsRule.WebClient wc = j.createWebClient();
@@ -75,19 +85,19 @@ public class CLIActionTest {
     }
 
     @Test
-    public void serveCliActionToAnonymousUserWithAnonymousUserWithPermissions() throws Exception {
+    void serveCliActionToAnonymousUserWithAnonymousUserWithPermissions() throws Exception {
         JenkinsRule.WebClient wc = j.createWebClient();
         wc.goTo("cli");
     }
 
     @Issue({"JENKINS-12543", "JENKINS-41745"})
     @Test
-    public void authentication() throws Exception {
+    void authentication() throws Exception {
         ApiTokenPropertyConfiguration config = ApiTokenPropertyConfiguration.get();
         config.setTokenGenerationOnCreationEnabled(true);
 
         logging.record(PlainCLIProtocol.class, Level.FINE);
-        File jar = tmp.newFile("jenkins-cli.jar");
+        File jar = File.createTempFile("jenkins-cli.jar", null, tmp);
         FileUtils.copyURLToFile(j.jenkins.getJnlpJars("jenkins-cli.jar").getURL(), jar);
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
         j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy().grant(Jenkins.ADMINISTER).everywhere().to(ADMIN));
@@ -136,10 +146,12 @@ public class CLIActionTest {
         assertEquals(code, proc.join());
     }
 
-    @Ignore("TODO flaky test") @Test public void authenticationFailed() throws Exception {
+    @Disabled("TODO flaky test")
+    @Test
+    void authenticationFailed() throws Exception {
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
         j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy().grant(Jenkins.ADMINISTER).everywhere().toAuthenticated());
-        var jar = tmp.newFile("jenkins-cli.jar");
+        var jar = File.createTempFile("jenkins-cli.jar", null, tmp);
         FileUtils.copyURLToFile(j.jenkins.getJnlpJars("jenkins-cli.jar").getURL(), jar);
         var baos = new ByteArrayOutputStream();
         var exitStatus = new Launcher.LocalLauncher(StreamTaskListener.fromStderr()).launch().cmds(
@@ -151,8 +163,8 @@ public class CLIActionTest {
 
     @Issue("JENKINS-41745")
     @Test
-    public void encodingAndLocale() throws Exception {
-        File jar = tmp.newFile("jenkins-cli.jar");
+    void encodingAndLocale() throws Exception {
+        File jar = File.createTempFile("jenkins-cli.jar", null, tmp);
         FileUtils.copyURLToFile(j.jenkins.getJnlpJars("jenkins-cli.jar").getURL(), jar);
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         assertEquals(0, new Launcher.LocalLauncher(StreamTaskListener.fromStderr()).launch().cmds(
@@ -166,9 +178,9 @@ public class CLIActionTest {
 
     @Issue("JENKINS-41745")
     @Test
-    public void interleavedStdio() throws Exception {
+    void interleavedStdio() throws Exception {
         logging.record(PlainCLIProtocol.class, Level.FINE).record(FullDuplexHttpService.class, Level.FINE);
-        File jar = tmp.newFile("jenkins-cli.jar");
+        File jar = File.createTempFile("jenkins-cli.jar", null, tmp);
         FileUtils.copyURLToFile(j.jenkins.getJnlpJars("jenkins-cli.jar").getURL(), jar);
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         PipedInputStream pis = new PipedInputStream();
@@ -195,8 +207,8 @@ public class CLIActionTest {
 
     @Issue("SECURITY-754")
     @Test
-    public void noPreAuthOptionHandlerInfoLeak() throws Exception {
-        File jar = tmp.newFile("jenkins-cli.jar");
+    void noPreAuthOptionHandlerInfoLeak() throws Exception {
+        File jar = File.createTempFile("jenkins-cli.jar", null, tmp);
         FileUtils.copyURLToFile(j.jenkins.getJnlpJars("jenkins-cli.jar").getURL(), jar);
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
         j.jenkins.addView(new AllView("v1"));
@@ -236,9 +248,9 @@ public class CLIActionTest {
 
     @Issue("JENKINS-64294")
     @Test
-    public void largeTransferWebSocket() throws Exception {
+    void largeTransferWebSocket() throws Exception {
         logging.record(CLIAction.class, Level.FINE);
-        File jar = tmp.newFile("jenkins-cli.jar");
+        File jar = File.createTempFile("jenkins-cli.jar", null, tmp);
         FileUtils.copyURLToFile(j.jenkins.getJnlpJars("jenkins-cli.jar").getURL(), jar);
         long size = /*999_*/999_999;
         try (OutputStream nos = OutputStream.nullOutputStream(); CountingOutputStream cos = new CountingOutputStream(nos)) {
@@ -262,6 +274,34 @@ public class CLIActionTest {
             stdin(new NullInputStream(size)).
             stdout(baos).stderr(System.err).join());
         assertEquals("received " + size + " bytes", baos.toString(Charset.defaultCharset()).trim());
+    }
+
+    @Test
+    void handleCloseDoesNotLeakInterruptIntoRequestThread() throws Exception {
+        // The window in which a late interrupt can leak is narrow, so repeat the scenario.
+        for (int i = 0; i < 100; i++) {
+            CLIAction.ServerSideImpl connection = new CLIAction.ServerSideImpl(new PlainCLIProtocol.FramedOutput(OutputStream.nullOutputStream()), Jenkins.ANONYMOUS2);
+            connection.onArg("who-am-i");
+            connection.onStart();
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            AtomicBoolean interruptedAfterRun = new AtomicBoolean();
+            Thread requestThread = new Thread(() -> {
+                try {
+                    connection.run();
+                } catch (Throwable t) {
+                    failure.set(t);
+                }
+                interruptedAfterRun.set(Thread.currentThread().isInterrupted());
+            }, "simulated request thread");
+            requestThread.start();
+            // PlainCLIProtocol.FramedReader may call handleClose more than once, at any point relative to the request thread.
+            while (requestThread.isAlive()) {
+                connection.handleClose();
+            }
+            requestThread.join();
+            assertThat(failure.get(), nullValue());
+            assertFalse(interruptedAfterRun.get(), "request thread must not be left interrupted, or the next request it serves fails (iteration " + i + ")");
+        }
     }
 
     @TestExtension("largeTransferWebSocket")

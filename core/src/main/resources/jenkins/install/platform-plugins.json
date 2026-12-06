@@ -58,14 +58,11 @@
     "category": "Source Code Management",
     "plugins": [
       { "name": "bitbucket" },
-      { "name": "clearcase" },
-      { "name": "cvs" },
       { "name": "git", "suggested": true },
       { "name": "git-parameter" },
       { "name": "github" },
       { "name": "gitlab-plugin" },
       { "name": "p4" },
-      { "name": "repo" },
       { "name": "subversion" }
     ]
   },
@@ -80,7 +77,7 @@
     "category": "User Management and Security",
     "plugins": [
       { "name": "matrix-auth", "suggested": true },
-      { "name": "pam-auth", "suggested": true },
+      { "name": "pam-auth" },
       { "name": "ldap", "suggested": true },
       { "name": "role-strategy" },
       { "name": "active-directory" }

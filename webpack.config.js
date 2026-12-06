@@ -22,6 +22,9 @@ module.exports = (env, argv) => ({
       path.join(__dirname, "src/main/js/pages/computer-set"),
     ],
     "pages/dashboard": [path.join(__dirname, "src/main/js/pages/dashboard")],
+    "pages/dashboard/home": [
+      path.join(__dirname, "src/main/js/pages/dashboard/home.js"),
+    ],
     "pages/manage-jenkins/system-information": [
       path.join(
         __dirname,
@@ -29,6 +32,7 @@ module.exports = (env, argv) => ({
       ),
     ],
     app: [path.join(__dirname, "src/main/js/app.js")],
+    header: [path.join(__dirname, "src/main/js/components/header/index.js")],
     "pages/cloud-set": [
       path.join(__dirname, "src/main/js/pages/cloud-set/index.js"),
       path.join(__dirname, "src/main/js/pages/cloud-set/index.scss"),
@@ -52,6 +56,12 @@ module.exports = (env, argv) => ({
     ],
     "pages/project/builds-card": [
       path.join(__dirname, "src/main/js/pages/project/builds-card.js"),
+    ],
+    "pages/project/builds-card-new": [
+      path.join(__dirname, "src/main/js/pages/project/builds-card-new.js"),
+    ],
+    "pages/project/build": [
+      path.join(__dirname, "src/main/js/pages/project/build.js"),
     ],
     "simple-page": [path.join(__dirname, "src/main/scss/simple-page.scss")],
     styles: [path.join(__dirname, "src/main/scss/styles.scss")],
@@ -88,11 +98,14 @@ module.exports = (env, argv) => ({
             loader: "css-loader",
             options: {
               sourceMap: true,
-              // ignore the URLS on the base styles as they are picked
+              // ignore the URLS on the base styles and mask images as they are picked
               // from the war/src/main/webapp/images dir
               url: {
                 filter: (url, resourcePath) => {
-                  return !resourcePath.includes("styles.scss");
+                  return (
+                    !resourcePath.includes("styles.scss") &&
+                    !url.includes("../images/svgs/")
+                  );
                 },
               },
             },
@@ -153,7 +166,7 @@ module.exports = (env, argv) => ({
       chunks: "async",
       cacheGroups: {
         commons: {
-          test: /[\\/]node_modules[\\/]/,
+          test: /[\\/]node_modules[\\/](?!(jquery|handlebars)[\\/])/,
           name: "vendors",
           chunks: "all",
         },

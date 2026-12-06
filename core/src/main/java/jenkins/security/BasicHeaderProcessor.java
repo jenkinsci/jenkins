@@ -2,11 +2,11 @@ package jenkins.security;
 
 import static java.util.logging.Level.FINE;
 import static java.util.logging.Level.FINER;
+import static java.util.logging.Level.WARNING;
 
 import hudson.security.ACL;
 import hudson.security.ACLContext;
 import hudson.security.SecurityRealm;
-import hudson.util.Scrambler;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.FilterConfig;
@@ -16,8 +16,11 @@ import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
@@ -57,7 +60,7 @@ public class BasicHeaderProcessor implements CompatibleFilter {
     }
 
     public void setRememberMeServices(RememberMeServices rememberMeServices) {
-        this.rememberMeServices = rememberMeServices;
+        LOGGER.log(WARNING, "No-op: SECURITY-4189 this should not have been called, please report an issue", new Throwable());
     }
 
     @Override
@@ -68,7 +71,13 @@ public class BasicHeaderProcessor implements CompatibleFilter {
 
         if (authorization != null && authorization.toLowerCase(Locale.ROOT).startsWith("Basic ".toLowerCase(Locale.ROOT))) {
             // authenticate the user
-            String uidpassword = Scrambler.descramble(authorization.substring(6));
+            String uidpassword = null;
+            try {
+                uidpassword = new String(Base64.getDecoder().decode(authorization.substring(6).getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException ex) {
+                LOGGER.log(Level.FINE, ex, () -> "Failed to decode authentication from: " + authorization);
+                uidpassword = "";
+            }
             int idx = uidpassword.indexOf(':');
             if (idx >= 0) {
                 String username = uidpassword.substring(0, idx);

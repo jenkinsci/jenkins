@@ -27,8 +27,8 @@ package hudson.model;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.DescriptorExtensionList;
-import hudson.EnvVars;
 import hudson.FilePath;
 import hudson.Launcher;
 import hudson.Launcher.RemoteLauncher;
@@ -63,6 +63,7 @@ import java.net.URLConnection;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -70,8 +71,10 @@ import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
 import jenkins.security.MasterToSlaveCallable;
+import jenkins.security.XStreamDeserializable;
 import jenkins.slaves.WorkspaceLocator;
 import jenkins.util.SystemProperties;
 import org.kohsuke.accmod.Restricted;
@@ -100,6 +103,7 @@ import org.kohsuke.stapler.StaplerResponse2;
  *
  * @author Kohsuke Kawaguchi
  */
+@SuppressFBWarnings(value = "DESERIALIZATION_GADGET", justification = "unhappy about existence of readResolve?")
 public abstract class Slave extends Node implements Serializable {
 
     private static final Logger LOGGER = Logger.getLogger(Slave.class.getName());
@@ -156,6 +160,7 @@ public abstract class Slave extends Node implements Serializable {
      * @deprecated Removed with no replacement.
      */
     @Deprecated
+    @XStreamDeserializable
     private transient String userId;
 
     /**
@@ -236,16 +241,16 @@ public abstract class Slave extends Node implements Serializable {
     }
 
     public ComputerLauncher getLauncher() {
-        if (launcher == null && agentCommand != null && !agentCommand.isEmpty()) {
-            try {
-                launcher = (ComputerLauncher) Jenkins.get().getPluginManager().uberClassLoader.loadClass("hudson.slaves.CommandLauncher").getConstructor(String.class, EnvVars.class).newInstance(agentCommand, null);
-                agentCommand = null;
-                save();
-            } catch (Exception x) {
-                LOGGER.log(Level.WARNING, "could not update historical agentCommand setting to CommandLauncher", x);
-            }
-        }
         return launcher == null ? new JNLPLauncher() : launcher;
+    }
+
+    /**
+     * @deprecated In most cases, you should not call this method directly, but {@link Jenkins#updateNode(Node)} instead.
+     */
+    @Override
+    @Deprecated
+    public void save() throws IOException {
+        super.save();
     }
 
     public void setLauncher(ComputerLauncher launcher) {
@@ -331,6 +336,23 @@ public abstract class Slave extends Node implements Serializable {
         return Util.fixNull(label).trim();
     }
 
+    private transient Set<LabelAtom> previouslyAssignedLabels = new HashSet<>();
+
+    /**
+     * @return the labels to be trimmed for this node. This includes current and previous labels that were applied before the last call to this method.
+     */
+    @Override
+    @NonNull
+    @Restricted(NoExternalUse.class)
+    public Set<LabelAtom> drainLabelsToTrim() {
+        var result = new HashSet<>(super.drainLabelsToTrim());
+        synchronized (previouslyAssignedLabels) {
+            result.addAll(previouslyAssignedLabels);
+            previouslyAssignedLabels.clear();
+        }
+        return result;
+    }
+
     @Override
     @DataBoundSetter
     public void setLabelString(String labelString) throws IOException {
@@ -340,6 +362,9 @@ public abstract class Slave extends Node implements Serializable {
     }
 
     private void _setLabelString(String labelString) {
+        synchronized (this.previouslyAssignedLabels) {
+            this.previouslyAssignedLabels.addAll(getAssignedLabels().stream().filter(Objects::nonNull).collect(Collectors.toSet()));
+        }
         this.label = Util.fixNull(labelString).trim();
         this.labelAtomSet = Collections.unmodifiableSet(Label.parse(label));
     }
@@ -350,7 +375,9 @@ public abstract class Slave extends Node implements Serializable {
     @Override
     protected Set<LabelAtom> getLabelAtomSet() {
         if (labelAtomSet == null) {
-            warnPlugin();
+            if (!insideReadResolve.get()) {
+                warnPlugin();
+            }
             this.labelAtomSet = Collections.unmodifiableSet(Label.parse(label));
         }
         return labelAtomSet;
@@ -596,13 +623,21 @@ public abstract class Slave extends Node implements Serializable {
         return name.hashCode();
     }
 
+    private static final ThreadLocal<Boolean> insideReadResolve = ThreadLocal.withInitial(() -> false);
+
     /**
      * Invoked by XStream when this object is read into memory.
      */
     protected Object readResolve() {
         if (nodeProperties == null)
             nodeProperties = new DescribableList<>(this);
-        _setLabelString(label);
+        previouslyAssignedLabels = new HashSet<>();
+        insideReadResolve.set(true);
+        try {
+            _setLabelString(label);
+        } finally {
+            insideReadResolve.set(false);
+        }
         return this;
     }
 
@@ -693,17 +728,6 @@ public abstract class Slave extends Node implements Serializable {
 
     }
 
-
-//
-// backward compatibility
-//
-    /**
-     * Command line to launch the agent, like
-     * "ssh myagent java -jar /path/to/hudson-remoting.jar"
-     * @deprecated in 1.216
-     */
-    @Deprecated
-    private transient String agentCommand; // this was called 'agentCommand' from the beginning; not an accidental 2016 rename
 
     /**
      * Obtains the clock difference between this side and that side of the channel.

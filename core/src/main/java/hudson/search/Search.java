@@ -29,7 +29,10 @@ import static jakarta.servlet.http.HttpServletResponse.SC_NOT_FOUND;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import hudson.ExtensionComponent;
+import hudson.ExtensionList;
 import hudson.Util;
+import hudson.model.ItemGroup;
 import hudson.util.EditDistance;
 import io.jenkins.servlet.ServletExceptionWrapper;
 import jakarta.servlet.ServletException;
@@ -37,21 +40,30 @@ import java.io.IOException;
 import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
+import jenkins.search.SearchGroup;
+import jenkins.search.SearchScope;
 import jenkins.security.stapler.StaplerNotDispatchable;
 import jenkins.util.MemoryReductionUtil;
 import jenkins.util.SystemProperties;
+import net.sf.json.JSONArray;
+import net.sf.json.JSONObject;
 import org.jenkins.ui.symbol.Symbol;
 import org.jenkins.ui.symbol.SymbolRequest;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.Ancestor;
 import org.kohsuke.stapler.QueryParameter;
+import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerProxy;
 import org.kohsuke.stapler.StaplerRequest;
 import org.kohsuke.stapler.StaplerRequest2;
@@ -109,8 +121,7 @@ public class Search implements StaplerProxy {
         List<Ancestor> l = req.getAncestors();
         for (int i = l.size() - 1; i >= 0; i--) {
             Ancestor a = l.get(i);
-            if (a.getObject() instanceof SearchableModelObject) {
-                SearchableModelObject smo = (SearchableModelObject) a.getObject();
+            if (a.getObject() instanceof SearchableModelObject smo) {
                 if (LOGGER.isLoggable(Level.FINE)) {
                     LOGGER.fine(String.format("smo.displayName=%s, searchName=%s", smo.getDisplayName(), smo.getSearchName()));
                 }
@@ -160,8 +171,12 @@ public class Search implements StaplerProxy {
      */
     public void doSuggest(StaplerRequest2 req, StaplerResponse2 rsp, @QueryParameter String query) throws IOException, ServletException {
         Result r = new Result();
+        boolean scoped = isScoped(req);
+        SearchableModelObject scope = scoped ? findClosestSearchableModelObject(req) : null;
         for (SuggestedItem curItem : getSuggestions(req, query)) {
             String iconName = curItem.item.getSearchIcon();
+            String group = curItem.item.getSearchGroup().getDisplayName();
+            String description = curItem.item.getSearchDescription();
 
             if (iconName == null ||
                     (!iconName.startsWith("symbol-") && !iconName.startsWith("http"))
@@ -169,13 +184,32 @@ public class Search implements StaplerProxy {
                 iconName = "symbol-search";
             }
 
+            List<String> segments = getSegments(curItem, scope);
+            String name = segments.removeLast();
+
+            Item item;
             if (iconName.startsWith("symbol")) {
-                r.suggestions.add(new Item(curItem.getPath(), curItem.getUrl(),
-                        Symbol.get(new SymbolRequest.Builder().withRaw(iconName).build())));
+                item = new Item(name, curItem.getUrl(), renderSymbol(iconName), "symbol", group, description);
             } else {
-                r.suggestions.add(new Item(curItem.getPath(), curItem.getUrl(), iconName, "image"));
+                item = new Item(name, curItem.getUrl(), iconName, "image", group, description);
             }
+            item.setSearchScope(isSearchScope(curItem.item));
+            item.parent = segments.isEmpty() ? null : segments;
+            r.suggestions.add(item);
         }
+
+        // Sort results by group
+        ExtensionList<SearchGroup> groupsExtensionList = ExtensionList.lookup(SearchGroup.class);
+        List<ExtensionComponent<SearchGroup>> components = groupsExtensionList.getComponents();
+        Map<String, Double> searchGroupOrdinal = components.stream()
+                .collect(Collectors.toMap(
+                        (k) -> k.getInstance().getDisplayName(),
+                        ExtensionComponent::ordinal
+                ));
+        Comparator<Item> byGroup = Comparator.comparingDouble((Item item) -> searchGroupOrdinal.getOrDefault(item.getGroup(), Double.MAX_VALUE))
+                .reversed();
+        r.suggestions.sort(scoped ? byGroup : byGroup.thenComparing(item -> item.parent == null ? item.name : String.join(" / ", item.parent) + " / " + item.name));
+
         rsp.serveExposedBean(req, r, new ExportConfig());
     }
 
@@ -209,16 +243,87 @@ public class Search implements StaplerProxy {
                 req.hasParameter("max") ? Integer.parseInt(req.getParameter("max")) : 100,
                 MAX_SEARCH_SIZE
         );
+        Map<String, Integer> groupSizes = new HashMap<>();
         SearchableModelObject smo = findClosestSearchableModelObject(req);
-        for (SuggestedItem i : suggest(makeSuggestIndex(req), query, smo)) {
-            if (r.size() >= max) {
+        List<SuggestedItem> suggestions = isScoped(req) && smo != null
+                ? suggestScoped(smo, query)
+                : suggest(makeSuggestIndex(req), query, smo);
+        for (SuggestedItem i : suggestions) {
+            if (r.size() >= MAX_SEARCH_SIZE) {
                 r.hasMoreResults = true;
                 break;
             }
-            if (paths.add(i.getPath()))
-                r.add(i);
+            String path = String.join("/", getSegments(i, null)) + " " + i.getUrl();
+            if (paths.contains(path)) {
+                continue;
+            }
+            String group = i.item.getSearchGroup().getDisplayName();
+            if (groupSizes.getOrDefault(group, 0) >= max) {
+                r.hasMoreResults = true;
+                continue;
+            }
+            paths.add(path);
+            groupSizes.merge(group, 1, Integer::sum);
+            r.add(i);
         }
         return r;
+    }
+
+    private static boolean isScoped(StaplerRequest2 req) {
+        return Boolean.parseBoolean(req.getParameter("scoped"));
+    }
+
+    private static List<String> getSegments(SuggestedItem suggestedItem, @CheckForNull SearchableModelObject scope) {
+        List<String> segments = new ArrayList<>();
+        for (SuggestedItem s = suggestedItem; s != null && s.item != scope; s = s.getParent()) {
+            segments.addFirst(s.item instanceof hudson.model.Item item ? item.getDisplayName() : s.item.getSearchName());
+        }
+        return segments;
+    }
+
+    private static String renderSymbol(String name) {
+        return Symbol.get(new SymbolRequest.Builder().withRaw(name).build());
+    }
+
+    @Restricted(NoExternalUse.class)
+    public static String getPageScopes() {
+        StaplerRequest2 req = Stapler.getCurrentRequest2();
+        JSONArray scopes = new JSONArray();
+        if (req == null) {
+            return scopes.toString();
+        }
+
+        for (Ancestor a : req.getAncestors()) {
+            if (a.getObject() instanceof Jenkins || !(a.getObject() instanceof SearchableModelObject smo) || !isSearchScope(smo)) {
+                continue;
+            }
+            JSONObject scope = new JSONObject();
+            scope.put("label", smo.getDisplayName());
+            scope.put("url", a.getUrl() + "/");
+            String icon = smo.getSearchIcon();
+            if (icon != null && icon.startsWith("symbol-")) {
+                scope.put("icon", renderSymbol(icon));
+            }
+            scopes.add(scope);
+        }
+        return scopes.toString();
+    }
+
+    private static boolean isSearchScope(SearchItem item) {
+        return item instanceof ItemGroup || item instanceof SearchScope;
+    }
+
+    private static List<SuggestedItem> suggestScoped(SearchableModelObject scope, String query) {
+        SearchIndex index = scope instanceof SearchScope searchScope ? searchScope.getScopedSearchIndex() : scope.getSearchIndex();
+        List<SearchItem> items = new ArrayList<>();
+        index.suggest(query == null ? "" : query.trim(), items);
+
+        SuggestedItem scopeItem = SuggestedItem.build(null, scope);
+        List<SuggestedItem> result = new ArrayList<>();
+        for (SearchItem item : items) {
+            result.add(item instanceof hudson.model.Item ? SuggestedItem.build(scope, item) : new SuggestedItem(scopeItem, item));
+        }
+        return result;
     }
 
     public int getMaxSearchSize() {
@@ -242,14 +347,14 @@ public class Search implements StaplerProxy {
     private SearchIndex makeSuggestIndex(StaplerRequest2 req) {
         SearchIndexBuilder builder = new SearchIndexBuilder();
         for (Ancestor a : req.getAncestors()) {
-            if (a.getObject() instanceof SearchableModelObject) {
-                SearchableModelObject smo = (SearchableModelObject) a.getObject();
+            if (a.getObject() instanceof SearchableModelObject smo) {
                 builder.add(smo.getSearchIndex());
             }
         }
         return builder.make();
     }
 
+    @SuppressFBWarnings(value = "EQ_DOESNT_OVERRIDE_EQUALS", justification = "TODO needs triage")
     private static class SearchResultImpl extends ArrayList<SuggestedItem> implements SearchResult {
 
         private boolean hasMoreResults = false;
@@ -270,8 +375,12 @@ public class Search implements StaplerProxy {
     public static class Item {
 
         @Exported
-        @SuppressFBWarnings(value = "URF_UNREAD_PUBLIC_OR_PROTECTED_FIELD", justification = "read by Stapler")
         public String name;
+
+        private boolean searchScope;
+
+        @Exported
+        public List<String> parent;
 
         private final String url;
 
@@ -279,22 +388,35 @@ public class Search implements StaplerProxy {
 
         private final String icon;
 
+        private final String group;
+
+        private final String description;
+
         public Item(String name) {
-            this(name, null, null);
+            this(name, null, null, "symbol", null);
         }
 
-        public Item(String name, String url, String icon) {
-            this.name = name;
-            this.url = url;
-            this.icon = icon;
-            this.type = "symbol";
+        public Item(String name, String url, String icon, String type, String group) {
+            this(name, url, icon, type, group, null);
         }
 
-        public Item(String name, String url, String icon, String type) {
+        public Item(String name, String url, String icon, String type, String group, String description) {
             this.name = name;
             this.url = url;
             this.icon = icon;
             this.type = type;
+            this.group = group;
+            this.description = description;
+        }
+
+        @Exported
+        @Restricted(NoExternalUse.class)
+        public boolean isSearchScope() {
+            return searchScope;
+        }
+
+        void setSearchScope(boolean searchScope) {
+            this.searchScope = searchScope;
         }
 
         @Exported
@@ -310,6 +432,16 @@ public class Search implements StaplerProxy {
         @Exported
         public String getType() {
             return type;
+        }
+
+        @Exported
+        public String getGroup() {
+            return group;
+        }
+
+        @Exported
+        public String getDescription() {
+            return description;
         }
     }
 
@@ -354,7 +486,7 @@ public class Search implements StaplerProxy {
 
         // couldn't find an item with the query in the url so just
         // return the first one
-        return r.get(0);
+        return r.getFirst();
     }
 
     /**
@@ -376,7 +508,7 @@ public class Search implements StaplerProxy {
             return null;
         }
         else if (1 == r.size()) {
-            return r.get(0);
+            return r.getFirst();
         }
         else  {
             // we have more than one suggested item, so return the item who's url
@@ -398,6 +530,7 @@ public class Search implements StaplerProxy {
      * @since 1.527
      */
     public static List<SuggestedItem> suggest(SearchIndex index, final String tokenList, SearchableModelObject searchContext) {
+        final boolean caseInsensitive = UserSearchProperty.isCaseInsensitive();
 
         class Tag implements Comparable<Tag> {
             final SuggestedItem item;
@@ -408,7 +541,7 @@ public class Search implements StaplerProxy {
             Tag(SuggestedItem i) {
                 item = i;
                 distance = EditDistance.editDistance(i.getPath(), tokenList);
-                prefixMatch = i.getPath().startsWith(tokenList) ? 1 : 0;
+                prefixMatch = i.getPath().regionMatches(caseInsensitive, 0, tokenList, 0, tokenList.length()) ? 1 : 0;
             }
 
             @Override
