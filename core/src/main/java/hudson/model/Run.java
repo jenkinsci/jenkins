@@ -57,10 +57,9 @@ import hudson.model.Descriptor.FormException;
 import hudson.model.listeners.RunListener;
 import hudson.model.listeners.SaveableListener;
 import hudson.model.queue.SubTask;
+import hudson.search.FixedSet;
 import hudson.search.SearchIndex;
 import hudson.search.SearchIndexBuilder;
-import hudson.search.SearchItem;
-import hudson.search.SearchMatcher;
 import hudson.security.ACL;
 import hudson.security.AccessControlled;
 import hudson.security.Permission;
@@ -1058,19 +1057,7 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
     @Override
     @Restricted(Beta.class)
     public SearchIndex getScopedSearchIndex() {
-        return new SearchIndex() {
-            @Override
-            public void find(String token, List<SearchItem> result) {
-            }
-
-            @Override
-            public void suggest(String token, List<SearchItem> result) {
-                SearchMatcher matcher = SearchMatcher.of(token);
-                getRunTabs().stream()
-                        .filter(tab -> matcher.matches(tab.getDisplayName()))
-                        .forEach(result::add);
-            }
-        };
+        return new FixedSet(getRunTabs());
     }
 
     @Override

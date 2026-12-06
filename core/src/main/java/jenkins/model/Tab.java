@@ -24,6 +24,7 @@
 
 package jenkins.model;
 
+import hudson.Util;
 import hudson.model.Action;
 import hudson.model.Actionable;
 import hudson.search.SearchIndex;
@@ -67,7 +68,7 @@ public abstract class Tab implements Action, Badgeable, SearchItem {
     @Override
     @Restricted(NoExternalUse.class)
     public String getSearchUrl() {
-        return getUrlName() == null ? "" : getUrlName();
+        return Util.fixNull(getUrlName());
     }
 
     @Override
