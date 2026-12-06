@@ -373,7 +373,7 @@ class RunTest  {
         User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "true")));
         JenkinsRule.WebClient wc = j.createWebClient().login("alice");
 
-        assertTrue(scopedSearch(j.createWebClient(), "").isEmpty());
+        assertEquals(List.of("Overview"), names(scopedSearch(j.createWebClient(), "")));
 
         JSONArray all = scopedSearch(wc, "");
         assertThat(names(all), hasItems("Overview", "Console"));

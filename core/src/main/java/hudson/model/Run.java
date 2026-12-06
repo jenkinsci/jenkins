@@ -135,6 +135,7 @@ import jenkins.model.details.TimestampDetail;
 import jenkins.model.experimentalflags.NewBuildPageUserExperimentalFlag;
 import jenkins.model.lazy.BuildReference;
 import jenkins.model.lazy.LazyBuildMixIn;
+import jenkins.run.OverviewTab;
 import jenkins.search.SearchGroup;
 import jenkins.search.SearchScope;
 import jenkins.security.MasterToSlaveCallable;
@@ -1059,7 +1060,7 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
     @Restricted(Beta.class)
     public SearchIndex getScopedSearchIndex() {
         if (!new NewBuildPageUserExperimentalFlag().getFlagValue()) {
-            return SearchIndex.EMPTY;
+            return new FixedSet(new OverviewTab(this));
         }
 
         return new FixedSet(getRunTabs());
