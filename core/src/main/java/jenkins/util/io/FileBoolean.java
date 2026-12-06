@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
@@ -31,12 +32,11 @@ public class FileBoolean {
         this.file = file;
     }
 
-    @SuppressFBWarnings(value = {"NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE", "PATH_TRAVERSAL_IN"},
-                        justification = "API used by very few plugins, low risk.")
+    @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "Low risk: rarely used API.")
     public FileBoolean(@NonNull Class owner, @NonNull String name) {
         this(new File(Jenkins.get().getRootDir(),
                       Path.of(owner.getName().replace('$', '.'),
-                              Path.of(name).getFileName().toString()).toString()));
+                              Objects.toString(Path.of(name).getFileName(), "")).toString()));
     }
 
     /**
