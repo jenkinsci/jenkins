@@ -27,6 +27,7 @@ package hudson.logging;
 import static hudson.init.InitMilestone.PLUGINS_PREPARED;
 import static java.util.stream.Collectors.toMap;
 
+import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.ExtensionList;
 import hudson.FeedAdapter;
@@ -38,6 +39,9 @@ import hudson.model.AbstractModelObject;
 import hudson.model.Failure;
 import hudson.model.ManagementLink;
 import hudson.model.RSS;
+import hudson.search.FixedSet;
+import hudson.search.SearchIndex;
+import hudson.search.SearchItem;
 import hudson.util.CopyOnWriteMap;
 import hudson.util.FormValidation;
 import jakarta.servlet.ServletException;
@@ -61,9 +65,11 @@ import jenkins.model.Jenkins;
 import jenkins.model.JenkinsLocationConfiguration;
 import jenkins.model.ModelObjectWithChildren;
 import jenkins.model.ModelObjectWithContextMenu.ContextMenu;
+import jenkins.search.SearchScope;
 import jenkins.util.SystemProperties;
 import org.apache.commons.io.filefilter.WildcardFileFilter;
 import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.DoNotUse;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -81,7 +87,7 @@ import org.kohsuke.stapler.interceptor.RequirePOST;
  *
  * @author Kohsuke Kawaguchi
  */
-public class LogRecorderManager extends AbstractModelObject implements ModelObjectWithChildren, StaplerProxy {
+public class LogRecorderManager extends AbstractModelObject implements ModelObjectWithChildren, StaplerProxy, SearchScope {
 
     private static final Logger LOGGER = Logger.getLogger(LogRecorderManager.class.getName());
 
@@ -130,6 +136,36 @@ public class LogRecorderManager extends AbstractModelObject implements ModelObje
     @Override
     public String getSearchUrl() {
         return "/log";
+    }
+
+    @NonNull
+    @Override
+    @Restricted(Beta.class)
+    public SearchIndex getScopedSearchIndex() {
+        List<SearchItem> items = new ArrayList<>();
+        items.add(new SearchItem() {
+            @Override
+            public String getSearchName() {
+                return Messages.LogRecorderManager_AllJenkinsLogs();
+            }
+
+            @Override
+            public String getSearchUrl() {
+                return "all";
+            }
+
+            @Override
+            public String getSearchIcon() {
+                return "symbol-logs";
+            }
+
+            @Override
+            public SearchIndex getSearchIndex() {
+                return SearchIndex.EMPTY;
+            }
+        });
+        items.addAll(getRecorders());
+        return new FixedSet(items);
     }
 
     public LogRecorder getDynamic(String token) {
