@@ -1051,7 +1051,7 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
 
     @Override
     public final @NonNull String getSearchUrl() {
-        return getNumber() + "/";
+        return "/" + getUrl();
     }
 
     @NonNull
