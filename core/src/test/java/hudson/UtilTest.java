@@ -56,6 +56,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.UUID;
 import org.apache.commons.io.FileUtils;
 import org.hamcrest.BaseMatcher;
 import org.hamcrest.Description;
@@ -795,12 +796,15 @@ class UtilTest {
     @Issue("JENKINS-67372")
     @EnabledIf(value = "runningAsRoot", disabledReason = "Insufficient operating system permissions for this test")
     void createDirectoriesInRoot() throws Exception {
+        String uniqueSuffix = UUID.randomUUID().toString();
         Path newDirInRoot = Files.createTempDirectory(Path.of("/"), "new-dir-in-root-");
-        Path newSymlinkInRoot = Paths.get("/new-symlink-in-root");
-        Util.createDirectories(newDirInRoot.resolve("new1"));
-        assertEquals(newDirInRoot.resolve("new1"), Util.createDirectories(newDirInRoot.resolve("new1")).toRealPath());
+        Path newSymlinkInRoot = Paths.get("/new-symlink-in-root-" + uniqueSuffix);
+        String new1Name = "new1-" + uniqueSuffix;
+        String new2Name = "new2-" + uniqueSuffix;
+        Util.createDirectories(newDirInRoot.resolve(new1Name));
+        assertEquals(newDirInRoot.resolve(new1Name), Util.createDirectories(newDirInRoot.resolve(new1Name)).toRealPath());
         Util.createSymlink(newSymlinkInRoot.getParent().toFile(), newDirInRoot.getFileName().toString(), newSymlinkInRoot.getFileName().toString(), TaskListener.NULL);
-        assertEquals(newDirInRoot.resolve("new2"), Util.createDirectories(newSymlinkInRoot.resolve("new2")).toRealPath());
+        assertEquals(newDirInRoot.resolve(new2Name), Util.createDirectories(newSymlinkInRoot.resolve(new2Name)).toRealPath());
         /* If the test reached this location, the directory exists. Remove it */
         Util.deleteRecursive(newDirInRoot.toFile());
         /* If the test reached this location, the symlink exists. Remove it */
