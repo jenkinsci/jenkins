@@ -71,6 +71,7 @@ import java.util.concurrent.Future;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.Stream;
@@ -284,6 +285,11 @@ public class UpdateSite {
     }
 
     /**
+     * Where the hidden details start in the message of {@link FormValidation#error(Throwable, String)}.
+     */
+    private static final String HIDDEN_DETAILS = " </div><div><a href='#' class='showDetails'>";
+
+    /**
      * Verifies the signature in the update center data file.
      */
     @Restricted(NoExternalUse.class)
@@ -291,22 +297,40 @@ public class UpdateSite {
         FormValidation result = getJsonSignatureValidator(null).verifySignature(o);
 
         if (result.kind == FormValidation.Kind.ERROR) {
+            // The message of a FormValidation is HTML, so the URL is escaped before it is added
             String message = result.getMessage();
             if (message != null) {
-//                String siteUrl = getUrl();
-                String updatedMessage;
+                // getUrl() is the URL of this update site, which updateDirectlyNow() fetches; a subclass may override it.
+                // Other callers check data from elsewhere, such as the cached data file, and name this URL too.
+                String fetchedUrl = getUrl();
+                String siteUrl = String.valueOf(fetchedUrl);
+                String escapedUrl = Util.escape(siteUrl);
+                // Only the visible part is changed: the hidden details of a failure created from an exception,
+                // such as its stack trace (see FormValidation.error(Throwable, String)), are kept as they are
+                int details = message.indexOf(HIDDEN_DETAILS);
+                String visible = details < 0 ? message : message.substring(0, details);
+                String hidden = details < 0 ? "" : message.substring(details);
+                String updatedVisible;
 
-                if (message.contains("update site") && message.contains(" Path") && !message.contains(url)) {
+                if (fetchedUrl != null && !fetchedUrl.isBlank() && PluginManager.checkUpdatesServerText(result).contains(fetchedUrl)) {
+                    // The visible text names the URL already
+                    updatedVisible = visible;
+                } else if (visible.contains("update site") && visible.contains(" Path")) {
                     // Ensure the update site URL is included in error messages by replacing the site identifier in messages of the 'update site … Path' pattern or appending it otherwise.
-                    updatedMessage = message.replaceAll(
+                    updatedVisible = visible.replaceAll(
                             "(update site\\s+).*?(\\s+Path)",
-                            "$1" + url + "$2"
+                            "$1" + Matcher.quoteReplacement(escapedUrl) + "$2"
                     );
+                    if (updatedVisible.equals(visible)) {
+                        // The pattern did not match, for example because " Path" comes first, so the URL is added at the end
+                        updatedVisible = visible + " (URL: " + escapedUrl + ")";
+                    }
                 } else {
                     // Do not alter message structure; only add URL context
-                    updatedMessage = message + " (URL: " + url + ")";
+                    updatedVisible = visible + " (URL: " + escapedUrl + ")";
                 }
-                return FormValidation.error(updatedMessage);
+                // The message is HTML already, so it is not escaped again
+                return FormValidation.errorWithMarkup(updatedVisible + hidden);
             }
         }
 
