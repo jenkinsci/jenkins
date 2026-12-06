@@ -1,9 +1,15 @@
 document.addEventListener("DOMContentLoaded", function () {
   function initSearchBar() {
     const searchBarInput = document.querySelector("#settings-search-bar");
+    const rootUrl = document.head.dataset.rooturl;
+    let settings = [];
 
-    searchBarInput.suggestions = function () {
-      return Array.from(
+    function normalizeUrl(url) {
+      return new URL(url, window.location.href).href.replace(/\/$/, "");
+    }
+
+    function suggestions() {
+      const links = Array.from(
         document.querySelectorAll(
           ".jenkins-section__item, #tasks .task-link-wrapper",
         ),
@@ -20,7 +26,29 @@ document.addEventListener("DOMContentLoaded", function () {
           ).textContent,
         }))
         .filter((item) => !item.url.endsWith("#"));
-    };
+
+      // The server also returns the links shown on this page, only add what's new
+      const linkUrls = new Set(links.map((item) => normalizeUrl(item.url)));
+      return links.concat(
+        settings.filter((item) => !linkUrls.has(normalizeUrl(item.url))),
+      );
+    }
+
+    searchBarInput.suggestions = suggestions;
+
+    // Settings live on other pages, so ask the server which ones can be reached
+    fetch(`${rootUrl}/manage/search/suggest?query=&scoped=true`)
+      .then((rsp) => (rsp.ok ? rsp.json() : { suggestions: [] }))
+      .then((data) => {
+        settings = data.suggestions.map((item) => ({
+          url: `${rootUrl}${item.url}`,
+          icon: item.icon,
+          label: item.name,
+        }));
+        // Reassigning re-renders the results if the user has already typed something
+        searchBarInput.suggestions = suggestions;
+      })
+      .catch(() => {});
   }
 
   function initMessages() {
