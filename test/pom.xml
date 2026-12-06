@@ -104,30 +104,30 @@ THE SOFTWARE.
       <dependency>
         <groupId>org.jenkins-ci.plugins</groupId>
         <artifactId>ant</artifactId>
-        <version>520.vd082ecfb_16a_9</version>
+        <version>536.vd42b_474b_74b_f</version>
       </dependency>
       <dependency>
         <groupId>org.jenkins-ci.plugins</groupId>
         <artifactId>bouncycastle-api</artifactId>
-        <version>2.30.1.86.2-310.v4655f6742752</version>
+        <version>2.30.1.87-312.v7904f076cdfd</version>
       </dependency>
       <dependency>
         <!-- RequireUpperBoundDeps via mailer and junit -->
         <groupId>org.jenkins-ci.plugins</groupId>
         <artifactId>display-url-api</artifactId>
-        <version>2.217.va_6b_de84cc74b_</version>
+        <version>2.226.vff1391f4a_9c4</version>
       </dependency>
       <dependency>
         <!-- Required by workflow-support -->
         <groupId>org.jenkins-ci.plugins</groupId>
         <artifactId>scm-api</artifactId>
-        <version>728.vc30dcf7a_0df5</version>
+        <version>732.v830c71a_cfed3</version>
       </dependency>
       <dependency>
         <!-- requireUpperBoundDeps via matrix-project and junit -->
         <groupId>org.jenkins-ci.plugins</groupId>
         <artifactId>script-security</artifactId>
-        <version>1436.v1082791135e4</version>
+        <version>1436.1438.v3dc5ef7d16f2</version>
       </dependency>
       <dependency>
         <groupId>org.jenkins-ci.plugins.workflow</groupId>
@@ -137,7 +137,7 @@ THE SOFTWARE.
       <dependency>
         <groupId>org.jenkins-ci.plugins.workflow</groupId>
         <artifactId>workflow-step-api</artifactId>
-        <version>724.v538c2362b_dfb_</version>
+        <version>730.vdc9cb_b_1ea_43a_</version>
       </dependency>
       <dependency>
         <!-- Required by plugin-util-api -->
@@ -176,7 +176,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>
-      <version>4.3.0</version>
+      <version>4.4.0</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -238,13 +238,13 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>credentials</artifactId>
-      <version>1514.vb_01eb_014e7d4</version>
+      <version>1521.v1e4763284417</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>junit</artifactId>
-      <version>1463.v7508416a_349c</version>
+      <version>1467.v1b_59deb_c0280</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -262,7 +262,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>matrix-project</artifactId>
-      <version>928.v1effc3f3a_236</version>
+      <version>954.v656d2cf610c4</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -389,7 +389,7 @@ THE SOFTWARE.
                 <artifactItem>
                   <groupId>io.jenkins.plugins</groupId>
                   <artifactId>prism-api</artifactId>
-                  <version>1.30.0-741.v034eb_0b_0a_a_fa_</version>
+                  <version>1.30.0-830.v51e96b_cd8df4</version>
                   <type>hpi</type>
                   <outputDirectory>${project.build.outputDirectory}/plugins</outputDirectory>
                   <destFileName>prism-api.jpi</destFileName>
@@ -397,7 +397,7 @@ THE SOFTWARE.
                 <artifactItem>
                   <groupId>io.jenkins.plugins</groupId>
                   <artifactId>bootstrap5-api</artifactId>
-                  <version>5.3.8-1048.va_c299057e35c</version>
+                  <version>5.3.9-1156.va_4c7fef67c56</version>
                   <type>hpi</type>
                   <outputDirectory>${project.build.outputDirectory}/plugins</outputDirectory>
                   <destFileName>bootstrap5-api.jpi</destFileName>
