@@ -193,8 +193,10 @@ class BuildTimeTrendTest {
     }
 
     @Test
+    @DisabledIfEnvironmentVariable(named = "WORKSPACE",   // Defined on CI agents
+                                   matches = "^[C-Z]:.*", // Windows CI workspace path
+                                   disabledReason = "TODO: Windows agents do not have enough resources to run this test")
     void buildNameIsShownAsSet() throws Exception {
-        assumeFalse(Functions.isWindows() && System.getenv("CI") != null, "TODO: Windows container agents do not have enough resources to run this test");
         FreeStyleProject p = j.createFreeStyleProject();
         j.buildAndAssertSuccess(p).setDisplayName("build & test <v2>");
 
