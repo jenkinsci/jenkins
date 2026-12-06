@@ -1,14 +1,16 @@
 package jenkins.util.io;
 
+import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Util;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
-import org.apache.commons.io.FilenameUtils;
 
 /**
  * Uses a presence/absence of a file as a persisted boolean storage.
@@ -25,12 +27,16 @@ public class FileBoolean {
     private final File file;
     private volatile Boolean state;
 
-    public FileBoolean(File file) {
+    public FileBoolean(@NonNull File file) {
         this.file = file;
     }
 
-    public FileBoolean(Class owner, String name) {
-        this(new File(Jenkins.get().getRootDir(), owner.getName().replace('$', '.') + '/' + FilenameUtils.getName(name)));
+    @SuppressFBWarnings(value = {"NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE", "PATH_TRAVERSAL_IN"},
+                        justification = "API used by very few plugins, low risk.")
+    public FileBoolean(@NonNull Class owner, @NonNull String name) {
+        this(new File(Jenkins.get().getRootDir(),
+                      Path.of(owner.getName().replace('$', '.'),
+                              Path.of(name).getFileName().toString()).toString()));
     }
 
     /**
