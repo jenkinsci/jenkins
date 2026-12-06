@@ -27,17 +27,15 @@ package jenkins.management;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.model.ManagementLink;
-import hudson.search.SearchIndex;
 import hudson.security.Permission;
 import jenkins.model.Jenkins;
-import jenkins.search.SearchScope;
 import org.jenkinsci.Symbol;
 
 /**
  * @author <a href="mailto:nicolas.deloof@gmail.com">Nicolas De Loof</a>
  */
 @Extension(ordinal = Integer.MAX_VALUE - 1000) @Symbol("nodes")
-public class NodesLink extends ManagementLink implements SearchScope {
+public class NodesLink extends ManagementLink {
 
     @Override
     public String getIconFileName() {
@@ -66,19 +64,8 @@ public class NodesLink extends ManagementLink implements SearchScope {
     }
 
     @Override
-    public String getSearchName() {
-        return getDisplayName();
-    }
-
-    @Override
-    public String getSearchUrl() {
-        return getUrlName();
-    }
-
-    @NonNull
-    @Override
-    public SearchIndex getScopedSearchIndex() {
-        return Jenkins.get().getComputer().getScopedSearchIndex();
+    public boolean isSearchScope() {
+        return true;
     }
 
     @NonNull
