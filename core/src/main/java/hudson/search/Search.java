@@ -49,6 +49,7 @@ import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import jenkins.management.ManagementLinkSearchItem;
 import jenkins.model.Jenkins;
 import jenkins.search.SearchGroup;
 import jenkins.search.SearchScope;
@@ -310,7 +311,8 @@ public class Search implements StaplerProxy {
     }
 
     private static boolean isSearchScope(SearchItem item) {
-        return item instanceof ItemGroup || item instanceof SearchScope;
+        return item instanceof ItemGroup || item instanceof SearchScope
+                || item instanceof ManagementLinkSearchItem linkItem && linkItem.link().isSearchScope();
     }
 
     private static List<SuggestedItem> suggestScoped(SearchableModelObject scope, String query) {

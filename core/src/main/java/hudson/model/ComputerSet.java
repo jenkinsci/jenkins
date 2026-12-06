@@ -38,6 +38,9 @@ import hudson.init.Initializer;
 import hudson.model.Descriptor.FormException;
 import hudson.model.listeners.SaveableListener;
 import hudson.node_monitors.NodeMonitor;
+import hudson.search.SearchIndex;
+import hudson.search.SearchItem;
+import hudson.search.SearchMatcher;
 import hudson.slaves.NodeDescriptor;
 import hudson.triggers.SafeTimerTask;
 import hudson.util.DescribableList;
@@ -62,6 +65,7 @@ import jenkins.model.IComputer;
 import jenkins.model.Jenkins;
 import jenkins.model.ModelObjectWithChildren;
 import jenkins.model.ModelObjectWithContextMenu.ContextMenu;
+import jenkins.search.SearchScope;
 import jenkins.security.ExtendedReadRedaction;
 import jenkins.util.Timer;
 import jenkins.widgets.HasWidgets;
@@ -87,7 +91,7 @@ import org.springframework.security.access.AccessDeniedException;
  * @author Kohsuke Kawaguchi
  */
 @ExportedBean
-public final class ComputerSet extends AbstractModelObject implements Describable<ComputerSet>, ModelObjectWithChildren, HasWidgets {
+public final class ComputerSet extends AbstractModelObject implements Describable<ComputerSet>, ModelObjectWithChildren, HasWidgets, SearchScope {
     /**
      * This is the owner that persists {@link #monitors}.
      */
@@ -236,6 +240,27 @@ public final class ComputerSet extends AbstractModelObject implements Describabl
     @Override
     public String getSearchUrl() {
         return "/computers/";
+    }
+
+    @NonNull
+    @Override
+    @Restricted(Beta.class)
+    public SearchIndex getScopedSearchIndex() {
+        return new SearchIndex() {
+            @Override
+            public void find(String token, List<SearchItem> result) {
+            }
+
+            @Override
+            public void suggest(String token, List<SearchItem> result) {
+                SearchMatcher matcher = SearchMatcher.of(token);
+                getComputers().stream()
+                        .filter(Computer.class::isInstance)
+                        .map(Computer.class::cast)
+                        .filter(computer -> matcher.matches(computer.getDisplayName()))
+                        .forEach(result::add);
+            }
+        };
     }
 
     public Computer getDynamic(String token, StaplerRequest2 req, StaplerResponse2 rsp) {
