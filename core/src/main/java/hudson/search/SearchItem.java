@@ -83,6 +83,9 @@ public interface SearchItem {
         return SearchGroup.get(SearchGroup.UnclassifiedSearchGroup.class);
     }
 
+    /**
+     * Whether the Command Palette can drill into this item to search within it.
+     */
     @Restricted(Beta.class)
     default boolean isSearchScope() {
         return this instanceof ItemGroup || this instanceof SearchScope;
