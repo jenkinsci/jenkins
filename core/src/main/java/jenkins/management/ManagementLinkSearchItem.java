@@ -4,6 +4,7 @@ import hudson.model.ManagementLink;
 import hudson.search.SearchIndex;
 import hudson.search.SearchItem;
 import jenkins.search.SearchGroup;
+import jenkins.search.SearchScope;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
@@ -53,6 +54,6 @@ public record ManagementLinkSearchItem(ManagementLink link, String url, SearchGr
 
     @Override
     public boolean isSearchScope() {
-        return link.isSearchScope();
+        return link instanceof SearchScope;
     }
 }

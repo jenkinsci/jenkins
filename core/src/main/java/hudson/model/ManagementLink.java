@@ -38,7 +38,6 @@ import jenkins.management.Badge;
 import jenkins.model.Jenkins;
 import org.jvnet.localizer.Localizable;
 import org.kohsuke.accmod.Restricted;
-import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
@@ -253,11 +252,6 @@ public abstract class ManagementLink implements ExtensionPoint, Action {
      */
     public @CheckForNull Badge getBadge() {
         return null;
-    }
-
-    @Restricted(Beta.class)
-    public boolean isSearchScope() {
-        return false;
     }
 
     private static final Logger LOGGER = Logger.getLogger(ManagementLink.class.getName());
