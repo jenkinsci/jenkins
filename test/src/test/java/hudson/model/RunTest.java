@@ -27,6 +27,7 @@ package hudson.model;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.isA;
@@ -67,6 +68,8 @@ import jenkins.model.ArtifactManagerFactoryDescriptor;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
 import jenkins.util.VirtualFile;
+import net.sf.json.JSONArray;
+import net.sf.json.JSONObject;
 import org.htmlunit.ScriptResult;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
@@ -359,6 +362,34 @@ class RunTest  {
 
         assertThat(response, hasSize(1));
         assertThat(response.getFirst().getDisplayName(), equalTo("Test"));
+    }
+
+    @Test
+    void searchScopeSuggestsRunTabs() throws Exception {
+        var project = j.createFreeStyleProject("my project");
+        j.buildAndAssertSuccess(project);
+
+        JSONArray all = scopedSearch("");
+        assertThat(names(all), hasItems("Overview", "Console"));
+        assertEquals("/job/my%20project/1/", findByName(all, "Overview").getString("url"));
+
+        JSONArray filtered = scopedSearch("cons");
+        assertEquals(List.of("Console"), names(filtered));
+        String url = filtered.getJSONObject(0).getString("url");
+        assertEquals("/job/my%20project/1/console", url);
+        j.assertGoodStatus(j.createWebClient().goTo(url.substring(1)));
+    }
+
+    private JSONArray scopedSearch(String query) throws Exception {
+        return j.getJSON("job/my%20project/1/search/suggest?scoped=true&query=" + query).getJSONObject().getJSONArray("suggestions");
+    }
+
+    private static List<String> names(JSONArray suggestions) {
+        return suggestions.stream().map(o -> ((JSONObject) o).getString("name")).toList();
+    }
+
+    private static JSONObject findByName(JSONArray suggestions, String name) {
+        return suggestions.stream().map(JSONObject.class::cast).filter(o -> name.equals(o.getString("name"))).findFirst().orElseThrow();
     }
 
     public static final class SlowMgr extends ArtifactManager {
