@@ -47,10 +47,10 @@ public class FileBoolean {
     }
 
     /**
-     * @return the getFilePath or empty string
+     * @return the absolute path
+     * @since TODO
      */
-    public String getFilePath() {
-        if (file == null) return "";
+    public String getAbsolutePath() {
         return file.getAbsolutePath();
     }
 
