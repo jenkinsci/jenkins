@@ -29,7 +29,7 @@ window.buildTimeTrend_displayBuilds = function (data) {
     let link = document.createElement("a");
     link.href = "../" + e.number + "/";
     link.classList.add("model-link", "inside");
-    link.innerText = escapeHTML(e.displayName);
+    link.innerText = e.displayName;
 
     td.appendChild(link);
     tr.appendChild(td);
@@ -42,13 +42,13 @@ window.buildTimeTrend_displayBuilds = function (data) {
     td = document.createElement("td");
     td.setAttribute("data", e.duration);
 
-    td.innerText = escapeHTML(e.durationString);
+    td.innerText = e.durationString;
 
     tr.appendChild(td);
     if (showAgent) {
       /* eslint-disable-next-line no-useless-assignment */
       let buildInfo = null;
-      let buildInfoStr = escapeHTML(e.builtOnStr || "");
+      let buildInfoStr = e.builtOnStr || "";
       if (e.builtOn) {
         buildInfo = document.createElement("a");
         buildInfo.href = rootURL + "/computer/" + e.builtOn + "/";

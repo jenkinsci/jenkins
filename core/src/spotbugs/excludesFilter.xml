@@ -94,7 +94,6 @@
           <Class name="hudson.model.AbstractBuild$AbstractBuildExecution"/>
           <Class name="hudson.model.AbstractProject"/>
           <Class name="hudson.model.Build$BuildExecution"/>
-          <Class name="hudson.model.Cause$UserIdCause"/>
           <Class name="hudson.model.Computer"/>
           <Class name="hudson.model.Descriptor$HelpRedirect"/>
           <Class name="hudson.model.Descriptor$NewInstanceBindInterceptor"/>
@@ -128,7 +127,6 @@
           <Class name="hudson.util.AtomicFileWriter"/>
           <Class name="hudson.util.DirScanner$Full"/>
           <Class name="hudson.util.KeyedDataStorage"/>
-          <Class name="hudson.util.PluginServletFilter"/>
           <Class name="jenkins.fingerprints.FileFingerprintStorage"/>
           <Class name="jenkins.fingerprints.FingerprintStorage"/>
           <Class name="jenkins.install.SetupWizard"/>

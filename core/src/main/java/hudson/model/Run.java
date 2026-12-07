@@ -57,6 +57,7 @@ import hudson.model.Descriptor.FormException;
 import hudson.model.listeners.RunListener;
 import hudson.model.listeners.SaveableListener;
 import hudson.model.queue.SubTask;
+import hudson.search.FixedSet;
 import hudson.search.SearchIndex;
 import hudson.search.SearchIndexBuilder;
 import hudson.security.ACL;
@@ -131,8 +132,10 @@ import jenkins.model.details.DetailFactory;
 import jenkins.model.details.DurationDetail;
 import jenkins.model.details.KeptForeverDetail;
 import jenkins.model.details.TimestampDetail;
+import jenkins.model.experimentalflags.NewBuildPageUserExperimentalFlag;
 import jenkins.model.lazy.BuildReference;
 import jenkins.model.lazy.LazyBuildMixIn;
+import jenkins.run.OverviewTab;
 import jenkins.search.SearchGroup;
 import jenkins.search.SearchScope;
 import jenkins.security.MasterToSlaveCallable;
@@ -1049,14 +1052,18 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
 
     @Override
     public final @NonNull String getSearchUrl() {
-        return getNumber() + "/";
+        return "/" + getUrl();
     }
 
     @NonNull
     @Override
     @Restricted(Beta.class)
     public SearchIndex getScopedSearchIndex() {
-        return SearchIndex.EMPTY;
+        if (!new NewBuildPageUserExperimentalFlag().getFlagValue()) {
+            return new FixedSet(new OverviewTab(this));
+        }
+
+        return new FixedSet(getRunTabs());
     }
 
     @Override
