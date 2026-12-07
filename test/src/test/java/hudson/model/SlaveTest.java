@@ -26,6 +26,7 @@ package hudson.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
@@ -53,13 +54,16 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.logging.Level;
 import org.apache.commons.io.IOUtils;
 import org.htmlunit.Page;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
@@ -67,6 +71,8 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 class SlaveTest {
 
     private JenkinsRule j;
+
+    private final LogRecorder logging = new LogRecorder().record(Slave.class, Level.WARNING).capture(10);
 
     @BeforeEach
     void setUp(JenkinsRule rule) {
@@ -82,6 +88,16 @@ class SlaveTest {
             assertNotNull(j.jenkins.getDescriptor(DumbSlave.class).getCheckUrl("remoteFS"));
             return null;
         });
+    }
+
+    /**
+     * Cloud plugins such as swarm-agents-cloud and amazon-ecs still use this constructor.
+     */
+    @Test
+    void deprecatedConstructorDoesNotWarnAboutReadResolve() throws Exception {
+        DumbSlave s = new DumbSlave("deprecated-ctor", "", j.createTmpDir().getPath(), "1", Node.Mode.NORMAL, "a b", j.createComputerLauncher(null), RetentionStrategy.NOOP, List.of());
+        assertEquals("a b", s.getLabelString());
+        assertThat(logging.getMessages(), not(hasItem(containsString("overrides readResolve()"))));
     }
 
     /**
