@@ -166,10 +166,11 @@ public final class PluginServletFilter implements CompatibleFilter {
      */
     public static void removeFilter(Filter filter) throws ServletException {
         Jenkins j = Jenkins.getInstanceOrNull();
-        if (j == null || getInstance(j.getServletContext()) == null) {
+        PluginServletFilter container = j != null ? getInstance(j.getServletContext()) : null;
+        if (container == null) {
             LEGACY.remove(filter);
         } else {
-            getInstance(j.getServletContext()).list.remove(filter);
+            container.list.remove(filter);
         }
     }
 
