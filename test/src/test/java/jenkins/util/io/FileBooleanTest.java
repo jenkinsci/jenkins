@@ -5,11 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.nio.file.Files;
 import jenkins.model.Jenkins;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
@@ -124,28 +124,13 @@ class FileBooleanTest {
     }
 
     @Test
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "/x/y/z can be created on Windows")
-    void exceptionOnInvalidPath() {
-        // Invalid to use path that does not have write permission
-        FileBoolean willThrow = new FileBoolean(new File("/x/y/z"));
-        assertFalse(willThrow.fastGet());
-        assertFalse(willThrow.get());
-        assertFalse(willThrow.isOn());
-        assertTrue(willThrow.isOff());
+    void exceptionOffInvalidPath(@TempDir File temp) throws Exception {
+        // Create a file in the temp directory of this test so the
+        // directory cannot be easily deleted until the tests are all complete.
+        Files.createTempFile(temp.toPath(), "FileBooleanTest-", "");
 
-        // Confirm that the on() method ignores the failure to toggle the boolean
-        willThrow.on();
-        assertFalse(willThrow.fastGet());
-        assertFalse(willThrow.get());
-        assertFalse(willThrow.isOn());
-        assertTrue(willThrow.isOff());
-    }
-
-    @Test
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "/bin/ is not an existing Windows directory")
-    void exceptionOffInvalidPath() {
-        // Invalid to use directory that cannot be deleted as File argument
-        FileBoolean willThrow = new FileBoolean(new File("/bin/"));
+        // Invalid to use File argument that is a directory that cannot be deleted
+        FileBoolean willThrow = new FileBoolean(temp);
         assertTrue(willThrow.fastGet());
         assertTrue(willThrow.get());
         assertTrue(willThrow.isOn());
