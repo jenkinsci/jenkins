@@ -32,7 +32,6 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.ExtensionComponent;
 import hudson.ExtensionList;
 import hudson.Util;
-import hudson.model.ItemGroup;
 import hudson.util.EditDistance;
 import io.jenkins.servlet.ServletExceptionWrapper;
 import jakarta.servlet.ServletException;
@@ -196,7 +195,7 @@ public class Search implements StaplerProxy {
             } else {
                 item = new Item(name, url, iconName, "image", group, description);
             }
-            item.setSearchScope(isSearchScope(curItem.item));
+            item.setSearchScope(curItem.item.isSearchScope());
             if (actionItem != null) {
                 item.setMenuItem(actionItem.getMenuItemJson());
             }
@@ -300,7 +299,7 @@ public class Search implements StaplerProxy {
         }
 
         for (Ancestor a : req.getAncestors()) {
-            if (a.getObject() instanceof Jenkins || !(a.getObject() instanceof SearchableModelObject smo) || !isSearchScope(smo)) {
+            if (a.getObject() instanceof Jenkins || !(a.getObject() instanceof SearchableModelObject smo) || !smo.isSearchScope()) {
                 continue;
             }
             JSONObject scope = new JSONObject();
@@ -313,10 +312,6 @@ public class Search implements StaplerProxy {
             scopes.add(scope);
         }
         return scopes.toString();
-    }
-
-    private static boolean isSearchScope(SearchItem item) {
-        return item instanceof ItemGroup || item instanceof SearchScope;
     }
 
     private static List<SuggestedItem> suggestScoped(SearchableModelObject scope, String query) {
