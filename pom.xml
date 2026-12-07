@@ -107,7 +107,7 @@ THE SOFTWARE.
     <node.version>26.14.0</node.version>
     <nodeDownloadRoot>https://repo.jenkins-ci.org/nodejs-dist/</nodeDownloadRoot>
     <!-- Corepack is no longer distributed with Node.js as of 25.0.0, so it is downloaded from the npm registry. -->
-    <corepack.version>0.36.0</corepack.version>
+    <corepack.version>0.37.0</corepack.version>
   </properties>
 
   <!--
