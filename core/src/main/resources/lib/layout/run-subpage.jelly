@@ -66,16 +66,6 @@ THE SOFTWARE.
 
             <div class="app-build-bar__controls">
               <l:actions it="${it.object}" />
-              <j:set var="apiUrl" value="${h.getNearestApiUrl(request2)}" />
-              <j:if test="${apiUrl != null}">
-                <a href="${apiUrl}"
-                   class="jenkins-button jenkins-button--tertiary"
-                   tooltip="${%REST API}"
-                   aria-label="${%REST API}"
-                   data-testid="app-bar-rest-api-button">
-                  <l:icon src="symbol-code-working" />
-                </a>
-              </j:if>
             </div>
           </div>
 

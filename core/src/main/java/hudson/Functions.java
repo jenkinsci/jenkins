@@ -882,23 +882,21 @@ public class Functions {
     }
 
     /**
-     * Finds the inner-most object in scope that has a remote API, i.e. a {@code getApi()} method returning an {@link Api},
-     * and returns the URL of that API, e.g. {@code /job/foo/1/testReport/api/} on a test report or {@code /job/foo/1/api/}
-     * on the console of a build.
+     * Returns the URL of the remote API of the object the current page shows, i.e. the inner-most object in scope,
+     * if it has a {@code getApi()} method returning an {@link Api},
+     * e.g. {@code /job/foo/1/api/} on a build or its console, or {@code /job/foo/1/testReport/api/} on a test report.
      *
-     * @return the URL of the remote API, or {@code null} if no object in scope has one
+     * @return the URL of the remote API, or {@code null} if the object has none
      */
     @Restricted(NoExternalUse.class)
     @CheckForNull
-    public static String getNearestApiUrl(StaplerRequest2 req) {
-        List<Ancestor> list = req.getAncestors();
-        for (int i = list.size() - 1; i >= 0; i--) {
-            Ancestor anc = list.get(i);
-            if (hasApi(anc.getObject())) {
-                return anc.getUrl() + "/api/";
-            }
+    public static String getApiUrl(StaplerRequest2 req) {
+        List<Ancestor> ancestors = req.getAncestors();
+        if (ancestors.isEmpty()) {
+            return null;
         }
-        return null;
+        Ancestor current = ancestors.get(ancestors.size() - 1);
+        return hasApi(current.getObject()) ? current.getUrl() + "/api/" : null;
     }
 
     private static boolean hasApi(Object o) {
