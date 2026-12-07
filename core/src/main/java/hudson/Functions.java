@@ -37,6 +37,7 @@ import hudson.init.InitMilestone;
 import hudson.model.AbstractProject;
 import hudson.model.Action;
 import hudson.model.Actionable;
+import hudson.model.Api;
 import hudson.model.Computer;
 import hudson.model.Describable;
 import hudson.model.Descriptor;
@@ -114,6 +115,7 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.MonitorInfo;
 import java.lang.management.ThreadInfo;
 import java.lang.management.ThreadMXBean;
+import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.net.MalformedURLException;
@@ -877,6 +879,36 @@ public class Functions {
     @Deprecated
     public static String getNearestAncestorUrl(StaplerRequest req, Object it) {
         return getNearestAncestorUrl(StaplerRequest.toStaplerRequest2(req), it);
+    }
+
+    /**
+     * Finds the inner-most object in scope that has a remote API, i.e. a {@code getApi()} method returning an {@link Api},
+     * and returns the URL of that API, e.g. {@code /job/foo/1/testReport/api/} on a test report or {@code /job/foo/1/api/}
+     * on the console of a build.
+     *
+     * @return the URL of the remote API, or {@code null} if no object in scope has one
+     */
+    @Restricted(NoExternalUse.class)
+    @CheckForNull
+    public static String getNearestApiUrl(StaplerRequest2 req) {
+        List<Ancestor> list = req.getAncestors();
+        for (int i = list.size() - 1; i >= 0; i--) {
+            Ancestor anc = list.get(i);
+            if (hasApi(anc.getObject())) {
+                return anc.getUrl() + "/api/";
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasApi(Object o) {
+        try {
+            Method getApi = o.getClass().getMethod("getApi");
+            return Api.class.isAssignableFrom(getApi.getReturnType()) && getApi.invoke(o) != null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            LOGGER.log(Level.FINE, e, () -> "Could not determine whether " + o + " has a remote API");
+            return false;
+        }
     }
 
     /**
