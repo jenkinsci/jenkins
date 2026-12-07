@@ -63,6 +63,12 @@
     <Bug pattern="SF_SWITCH_NO_DEFAULT"/>
     <Class name="hudson.scheduler.CrontabParser"/>
   </Match>
+  <Match>
+    <!-- Incorrectly reports dead local store in getBuildTimeGraphSvg -->
+    <Bug pattern="DLS_DEAD_LOCAL_STORE"/>
+    <Class name="hudson.model.Job"/>
+    <Method name="getBuildTimeGraphSvg"/>
+  </Match>
   <!--
     Here lies technical debt. Exclusions in this section have not yet been triaged. When working on
     on this section, pick an exclusion to triage, then:
@@ -88,7 +94,6 @@
           <Class name="hudson.model.AbstractBuild$AbstractBuildExecution"/>
           <Class name="hudson.model.AbstractProject"/>
           <Class name="hudson.model.Build$BuildExecution"/>
-          <Class name="hudson.model.Cause$UserIdCause"/>
           <Class name="hudson.model.Computer"/>
           <Class name="hudson.model.Descriptor$HelpRedirect"/>
           <Class name="hudson.model.Descriptor$NewInstanceBindInterceptor"/>
@@ -119,11 +124,9 @@
           <Class name="hudson.tasks.Maven$MavenInstallation"/>
           <Class name="hudson.tools.DownloadFromUrlInstaller$DescriptorImpl"/>
           <Class name="hudson.tools.ToolInstallation"/>
-          <Class name="hudson.triggers.SCMTrigger$DescriptorImpl"/>
           <Class name="hudson.util.AtomicFileWriter"/>
           <Class name="hudson.util.DirScanner$Full"/>
           <Class name="hudson.util.KeyedDataStorage"/>
-          <Class name="hudson.util.PluginServletFilter"/>
           <Class name="jenkins.fingerprints.FileFingerprintStorage"/>
           <Class name="jenkins.fingerprints.FingerprintStorage"/>
           <Class name="jenkins.install.SetupWizard"/>
@@ -155,6 +158,7 @@
           <Class name="hudson.FilePath$MoveAllChildrenTo"/>
           <Class name="hudson.FilePath$RenameTo"/>
           <Class name="hudson.FilePath$SymlinkTo"/>
+          <Class name="hudson.FilePath$SymlinkToStrict"/>
           <Class name="hudson.FilePath$UnzipLocal"/>
           <Class name="hudson.init.InitStrategy"/>
           <Class name="hudson.Launcher$LocalLauncher"/>

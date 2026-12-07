@@ -57,6 +57,8 @@ import hudson.model.Descriptor.FormException;
 import hudson.model.listeners.RunListener;
 import hudson.model.listeners.SaveableListener;
 import hudson.model.queue.SubTask;
+import hudson.search.FixedSet;
+import hudson.search.SearchIndex;
 import hudson.search.SearchIndexBuilder;
 import hudson.security.ACL;
 import hudson.security.AccessControlled;
@@ -106,6 +108,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.zip.GZIPInputStream;
@@ -118,6 +121,8 @@ import jenkins.model.BuildDiscarder;
 import jenkins.model.HistoricalBuild;
 import jenkins.model.Jenkins;
 import jenkins.model.JenkinsLocationConfiguration;
+import jenkins.model.ModelObjectWithContextMenu.ContextMenu;
+import jenkins.model.ModelObjectWithContextMenu.MenuItem;
 import jenkins.model.RunAction2;
 import jenkins.model.StandardArtifactManager;
 import jenkins.model.Tab;
@@ -127,8 +132,12 @@ import jenkins.model.details.DetailFactory;
 import jenkins.model.details.DurationDetail;
 import jenkins.model.details.KeptForeverDetail;
 import jenkins.model.details.TimestampDetail;
+import jenkins.model.experimentalflags.NewBuildPageUserExperimentalFlag;
 import jenkins.model.lazy.BuildReference;
 import jenkins.model.lazy.LazyBuildMixIn;
+import jenkins.run.OverviewTab;
+import jenkins.search.SearchGroup;
+import jenkins.search.SearchScope;
 import jenkins.security.MasterToSlaveCallable;
 import jenkins.security.XStreamNotDeserializable;
 import jenkins.security.stapler.StaplerNotDispatchable;
@@ -139,6 +148,7 @@ import net.sf.json.JSONObject;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.jelly.XMLOutput;
 import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.DoNotUse;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.HttpResponse;
@@ -169,7 +179,7 @@ import org.springframework.security.core.Authentication;
  */
 @ExportedBean
 public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, RunT>>
-        extends Actionable implements ExtensionPoint, Comparable<RunT>, AccessControlled, PersistenceRoot, DescriptorByNameOwner, OnMaster, StaplerProxy, HistoricalBuild, WithConsoleUrl {
+        extends Actionable implements ExtensionPoint, Comparable<RunT>, AccessControlled, PersistenceRoot, DescriptorByNameOwner, OnMaster, StaplerProxy, HistoricalBuild, WithConsoleUrl, SearchScope {
 
     /**
      * The original {@link Queue.Item#getId()} has not yet been mapped onto the {@link Run} instance.
@@ -806,6 +816,55 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         return null;
     }
 
+    @Restricted(NoExternalUse.class)
+    public BuildsMenu getPreviousBuildsMenu() {
+        return new BuildsMenu(Messages.Run_PreviousBuilds(), getPreviousBuild(), Run::getPreviousBuild);
+    }
+
+    @Restricted(NoExternalUse.class)
+    public BuildsMenu getNextBuildsMenu() {
+        return new BuildsMenu(Messages.Run_NextBuilds(), getNextBuild(), Run::getNextBuild);
+    }
+
+    @Restricted(NoExternalUse.class)
+    public static final class BuildsMenu {
+        private static final int BUILD_COUNT = 5;
+
+        private final String title;
+        private final Run<?, ?> first;
+        private final UnaryOperator<Run<?, ?>> step;
+
+        private BuildsMenu(String title, Run<?, ?> first, UnaryOperator<Run<?, ?>> step) {
+            this.title = title;
+            this.first = first;
+            this.step = step;
+        }
+
+        /**
+         * Lists up to five builds adjacent to this run, newest first, for the run navigation dropdown.
+         */
+        public ContextMenu doContextMenu(StaplerRequest2 request, StaplerResponse2 response) {
+            List<Run<?, ?>> builds = new ArrayList<>();
+            Run<?, ?> build = first;
+            for (int i = 0; i < BUILD_COUNT && build != null; i++, build = step.apply(build)) {
+                builds.add(build);
+            }
+            builds.sort(Comparator.comparingInt(Run<?, ?>::getNumber).reversed());
+
+            String rest = request.getParameter("rest");
+            String subpage = rest == null ? "" : rest.replaceFirst("^/+", "");
+
+            ContextMenu menu = new ContextMenu().addHeader(title);
+            for (Run<?, ?> b : builds) {
+                menu.add(new MenuItem()
+                        .withDisplayName(b.getDisplayName())
+                        .withIconClass("symbol-status-" + b.getIconColor().getIconName())
+                        .withContextRelativeUrl(b.getUrl() + subpage));
+            }
+            return menu;
+        }
+    }
+
     /**
      * Gets the most recent {@linkplain #isBuilding() completed} build excluding 'this' Run itself.
      */
@@ -993,7 +1052,28 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
 
     @Override
     public final @NonNull String getSearchUrl() {
-        return getNumber() + "/";
+        return "/" + getUrl();
+    }
+
+    @NonNull
+    @Override
+    @Restricted(Beta.class)
+    public SearchIndex getScopedSearchIndex() {
+        if (!new NewBuildPageUserExperimentalFlag().getFlagValue()) {
+            return new FixedSet(new OverviewTab(this));
+        }
+
+        return new FixedSet(getRunTabs());
+    }
+
+    @Override
+    public String getSearchIcon() {
+        return "symbol-status-" + getIconColor().getIconName();
+    }
+
+    @Override
+    public SearchGroup getSearchGroup() {
+        return SearchGroup.get(SearchGroup.RunSearchGroup.class);
     }
 
     /**

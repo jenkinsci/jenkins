@@ -23,8 +23,75 @@ const hideOnPopperBlur = {
   },
 };
 
+const MINIMUM_HEIGHT = 150;
+
+const preferRoomierSide = {
+  name: "preferRoomierSide",
+  enabled: true,
+  phase: "main",
+  requiresIfExists: ["offset", "flip"],
+  data: { _skip: false },
+  fn({ state, name }) {
+    if (state.modifiersData[name]._skip) {
+      return;
+    }
+
+    const [side, alignment] = state.placement.split("-");
+    const content = state.elements.popper.querySelector(".tippy-content");
+    if ((side !== "top" && side !== "bottom") || !content) {
+      return;
+    }
+
+    const reference = state.elements.reference.getBoundingClientRect();
+    const above = reference.top;
+    const below = window.innerHeight - reference.bottom;
+    const preferred =
+      content.scrollHeight <= below || below >= above ? "bottom" : "top";
+
+    state.modifiersData[name]._skip = true;
+    if (preferred === side) {
+      return;
+    }
+
+    if (state.modifiersData.flip) {
+      state.modifiersData.flip._skip = true;
+    }
+
+    state.placement = alignment ? `${preferred}-${alignment}` : preferred;
+    state.reset = true;
+  },
+};
+
+const maxHeightToViewport = {
+  name: "maxHeightToViewport",
+  enabled: true,
+  phase: "beforeWrite",
+  requires: ["computeStyles"],
+  fn({ state }) {
+    const box = state.elements.popper.querySelector(".tippy-box");
+    if (!box) {
+      return;
+    }
+
+    const side = state.placement.split("-")[0];
+    if (side === "left" || side === "right") {
+      box.style.maxHeight = `calc(${window.innerHeight}px - var(--section-padding) * 2)`;
+      return;
+    }
+
+    const reference = state.elements.reference.getBoundingClientRect();
+    const space =
+      side === "top" ? reference.top : window.innerHeight - reference.bottom;
+
+    box.style.maxHeight = `max(${MINIMUM_HEIGHT}px, calc(${space}px - var(--section-padding)))`;
+  },
+};
+
 function dropdown() {
   return {
+    popperOptions: {
+      modifiers: [preferRoomierSide, maxHeightToViewport],
+    },
     content: "<p class='jenkins-spinner'></p>",
     interactive: true,
     trigger: "click",
@@ -36,7 +103,7 @@ function dropdown() {
     plugins: [hideOnPopperBlur],
     offset: [0, 0],
     animation: "dropdown",
-    duration: 250,
+    duration: 200,
     onShow: (instance) => {
       // Make sure only one instance is visible at all times in case of breadcrumb
       if (
@@ -136,6 +203,8 @@ function badge(opt) {
  * @return {Element}
  */
 function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
+  context = dropdownItem.baseUrl || context;
+
   /**
    * @type {DropdownItem}
    */
@@ -161,8 +230,17 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
     .filter(Boolean)
     .join(" ");
 
-  // If submenu
+  // If split button
   if (itemOptions.event && itemOptions.event.event) {
+    // In a dropdown, only show the primary action
+    if (type === "jenkins-dropdown__item") {
+      return menuItem(
+        Object.assign({}, dropdownItem, { event: dropdownItem.event.event }),
+        type,
+        context,
+      );
+    }
+
     const wrapper = createElementFromHtml(
       `<div class="jenkins-split-button"></div>`,
     );
@@ -181,7 +259,11 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
       button,
       (instance) => {
         instance.setContent(
-          Utils.generateDropdownItems(dropdownItem.subMenu.items),
+          Utils.generateDropdownItems(
+            dropdownItem.subMenu.items,
+            false,
+            context,
+          ),
         );
         instance.loaded = true;
       },
@@ -216,11 +298,12 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
           class: clazz,
           href: url,
           id: itemOptions.id,
-          "data-html-tooltip": itemOptions.tooltip,
+          tooltip: itemOptions.tooltip,
           type: tag === "button" ? "button" : null,
+          role: type === "jenkins-dropdown__item" ? "menuitem" : null,
         })}>
           ${icon(itemOptions, type)}
-          ${label}
+          ${label ? `<span class="jenkins-dropdown__item__label">${label}</span>` : ""}
           ${description}
           ${badge(itemOptions)}
           ${
@@ -235,6 +318,7 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
 
   // Handle special cases
   tryOnClickEvent(item, dropdownItem);
+  tryOnKeyPressEvent(item, dropdownItem);
   tryLoadScripts(item, dropdownItem, context);
   tryPost(item, dropdownItem, context);
   tryConfirmationPost(item, dropdownItem, context);
@@ -251,6 +335,21 @@ function tryOnClickEvent(element, opt) {
   }
 
   element.addEventListener("click", opt.onClick);
+}
+
+/**
+ * If the menu item has a custom onKeyPress handler, assign it to the element.
+ * Set as a DOM property (not a listener) so it is invoked as
+ * selectedItem.onkeypress(evt) by the dropdown keyboard-navigation callback
+ * registered in utils.js, which makeKeyboardNavigable (util/keyboard.js)
+ * dispatches to.
+ */
+function tryOnKeyPressEvent(element, opt) {
+  if (!opt.onKeyPress) {
+    return;
+  }
+
+  element.onkeypress = opt.onKeyPress;
 }
 
 /**
@@ -323,9 +422,29 @@ function tryPost(element, opt, context) {
     fetch(context + xmlEscape(opt.event.url), {
       method: "post",
       headers: crumb.wrap({}),
+    }).then((rsp) => {
+      sessionStorage.setItem(
+        "jenkins-dropdown-notification",
+        JSON.stringify({
+          message: rsp.ok
+            ? opt.displayName + ": Done."
+            : opt.displayName + ": Failed.",
+          type: rsp.ok ? "SUCCESS" : "ERROR",
+        }),
+      );
+
+      window.location.href = ".";
     });
-    window.location.href = ".";
   });
+}
+
+function backItem(label) {
+  return createElementFromHtml(`
+    <button type="button" class="jenkins-dropdown__item" data-dropdown-keep-open>
+      <div class="jenkins-dropdown__item__icon jenkins-dropdown__item__back"></div>
+      <span class="jenkins-dropdown__item__label">${xmlEscape(label)}</span>
+    </button>
+  `);
 }
 
 function heading(label) {
@@ -355,6 +474,7 @@ function disabled(label) {
 export default {
   dropdown,
   menuItem,
+  backItem,
   heading,
   separator,
   placeholder,
