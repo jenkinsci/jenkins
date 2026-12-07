@@ -46,11 +46,8 @@ public class FileBoolean {
         return state = file.exists();
     }
 
-    /**
-     * @return the absolute path
-     * @since TODO
-     */
-    public String getAbsolutePath() {
+    /* Package protected for test */
+    String getAbsolutePath() {
         return file.getAbsolutePath();
     }
 
