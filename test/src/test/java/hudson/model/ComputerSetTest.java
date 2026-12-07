@@ -262,7 +262,7 @@ class ComputerSetTest {
         JSONArray filtered = scopedSearch("my");
         assertEquals(List.of("my agent"), names(filtered));
         String url = filtered.getJSONObject(0).getString("url");
-        assertEquals("/computer/my%20agent/", url);
+        assertEquals("/manage/computer/my%20agent/", url);
         j.assertGoodStatus(j.createWebClient().goTo(url.substring(1)));
     }
 

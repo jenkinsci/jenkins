@@ -40,6 +40,7 @@ import hudson.model.listeners.SaveableListener;
 import hudson.node_monitors.NodeMonitor;
 import hudson.search.FixedSet;
 import hudson.search.SearchIndex;
+import hudson.search.SearchItem;
 import hudson.slaves.NodeDescriptor;
 import hudson.triggers.SafeTimerTask;
 import hudson.util.DescribableList;
@@ -246,8 +247,8 @@ public final class ComputerSet extends AbstractModelObject implements Describabl
     @Restricted(Beta.class)
     public SearchIndex getScopedSearchIndex() {
         return new FixedSet(getComputers().stream()
-                .filter(Computer.class::isInstance)
-                .map(Computer.class::cast)
+                .filter(SearchItem.class::isInstance)
+                .map(SearchItem.class::cast)
                 .toList());
     }
 

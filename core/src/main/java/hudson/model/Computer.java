@@ -1133,7 +1133,9 @@ public /*transient*/ abstract class Computer extends Actionable implements Acces
 
     @Override
     public String getSearchUrl() {
-        return "/" + getUrl();
+        // Admins get /manage so the breadcrumb shows Manage Jenkins
+        String prefix = Jenkins.get().hasPermission(Jenkins.SYSTEM_READ) ? "/manage/" : "/";
+        return prefix + getUrl();
     }
 
     @Override

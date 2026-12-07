@@ -65,6 +65,7 @@ import jenkins.model.Jenkins;
 import jenkins.model.JenkinsLocationConfiguration;
 import jenkins.model.ModelObjectWithChildren;
 import jenkins.model.ModelObjectWithContextMenu.ContextMenu;
+import jenkins.search.SearchGroup;
 import jenkins.search.SearchScope;
 import jenkins.util.SystemProperties;
 import org.apache.commons.io.filefilter.WildcardFileFilter;
@@ -135,7 +136,7 @@ public class LogRecorderManager extends AbstractModelObject implements ModelObje
 
     @Override
     public String getSearchUrl() {
-        return "/log";
+        return "/manage/log";
     }
 
     @NonNull
@@ -157,6 +158,11 @@ public class LogRecorderManager extends AbstractModelObject implements ModelObje
             @Override
             public String getSearchIcon() {
                 return "symbol-logs";
+            }
+
+            @Override
+            public SearchGroup getSearchGroup() {
+                return SearchGroup.get(SearchGroup.LogSearchGroup.class);
             }
 
             @Override

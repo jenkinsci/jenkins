@@ -521,12 +521,12 @@ class LogRecorderManagerTest {
 
         JSONArray all = scopedSearch("");
         assertEquals(List.of("All Jenkins Logs", "my recorder"), names(all));
-        assertEquals("/log/all", all.getJSONObject(0).getString("url"));
+        assertEquals("/manage/log/all", all.getJSONObject(0).getString("url"));
 
         JSONArray filtered = scopedSearch("recorder");
         assertEquals(List.of("my recorder"), names(filtered));
         String url = filtered.getJSONObject(0).getString("url");
-        assertEquals("/log/my%20recorder", url);
+        assertEquals("/manage/log/my%20recorder", url);
         j.assertGoodStatus(j.createWebClient().goTo(url.substring(1)));
     }
 
