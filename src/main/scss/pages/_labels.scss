@@ -1,0 +1,26 @@
+.app-labels {
+
+  &__content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--section-padding);
+  }
+
+  &__agents {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  &__agent {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  &__description {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.25rem;
+  }
+}

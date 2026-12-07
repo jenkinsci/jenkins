@@ -26,7 +26,7 @@ THE SOFTWARE.
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler"  xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:f="/lib/form" xmlns:i="jelly:fmt">
   <l:label-subpage>
       <j:if test="${it.atom}">
-        <div style="display: flex;align-items: flex-start; justify-content: space-between; gap: 5px;" class="jenkins-!-margin-top-1">
+        <div class="jenkins-!-margin-top-1 app-labels__description">
           <t:editableDescription permission="${app.ADMINISTER}" hideButton="true"/>
           <t:editDescriptionButton permission="${app.ADMINISTER}" compact="true"/>
         </div>
@@ -36,18 +36,20 @@ THE SOFTWARE.
         <st:include page="summary.jelly" from="${a}" optional="true" it="${a}" />
       </j:forEach>
 
-      <div class="jenkins-!-margin-top-1" style="display: flex; gap: var(--section-padding); flex-direction: column;">
+      <div class="jenkins-!-margin-top-1 app-labels__content">
         <l:card title="${%Agents}" >
-          <j:forEach var="c" items="${it.computers}">
-            <j:set var="url" value="${rootURL}/${c.url}"/>
-            <nobr>
-              <div style="display: flex; align-items: center; gap: 5px;">
-                <a href="${url}" class="jenkins-link--with-icon"><l:icon src="${c.iconClassName}" /></a>
-                <a href="${url}" class="model-link inside">${c.displayName}</a>
-              </div>
-            </nobr>
-            <wbr/>
-          </j:forEach>
+          <div class="app-labels__agents">
+            <j:forEach var="c" items="${it.computers}">
+              <j:set var="url" value="${rootURL}/${c.url}"/>
+                <nobr>
+                  <div class="app-labels__agent">
+                    <a href="${url}" class="jenkins-link--with-icon"><l:icon src="${c.iconClassName}" /></a>
+                    <a href="${url}" class="model-link inside">${c.displayName}</a>
+                  </div>
+                </nobr>
+                <wbr/>
+            </j:forEach>
+          </div>
         </l:card>
 
         <j:set var="jobs" value="${it.tiedJobs}" />
