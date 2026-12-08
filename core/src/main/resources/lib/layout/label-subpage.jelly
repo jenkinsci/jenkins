@@ -28,16 +28,6 @@
         <div class="app-build-bar__tabs">
         </div>
         <div class="app-build-bar__controls">
-          <j:if test="${it.atom}">
-            <a href="configure" class="jenkins-button" permission="${app.ADMINISTER}">
-              <l:icon src="symbol-settings" />
-              ${%Configure}
-            </a>
-          </j:if>
-          <a href="load-statistics" class="jenkins-button">
-            <l:icon src="symbol-analytics" />
-            ${%Load Statistics}
-          </a>
           <l:actions it="${it}"/>
         </div>
       </div>
