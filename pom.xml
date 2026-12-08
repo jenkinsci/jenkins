@@ -73,7 +73,7 @@ THE SOFTWARE.
   </issueManagement>
 
   <properties>
-    <revision>2.593</revision>
+    <revision>2.592.1</revision>
     <changelist>-SNAPSHOT</changelist>
     <project.build.outputTimestamp>2026-11-24T06:10:11Z</project.build.outputTimestamp>
 
