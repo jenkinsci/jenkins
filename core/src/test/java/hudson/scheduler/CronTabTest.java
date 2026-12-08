@@ -374,6 +374,23 @@ class CronTabTest {
         assertThat("ceil of " + nowFormatted, fmt.apply(tab.ceil(nowClone)), is(expectedCeil));
     }
 
+    @Test
+    void floorSkipsTimesThatDoNotExistBecauseOfDaylightSavingTime() {
+        // On 2025-03-30, Europe/Berlin clocks go from 02:00 straight to 03:00, so 02:30 does not exist that day
+        Calendar now = new GregorianCalendar(TimeZone.getTimeZone("Europe/Berlin"));
+        now.clear();
+        now.set(2025, Calendar.MARCH, 30, 5, 0);
+        assertFloorCeil(new CronTab("30 2 * * *"), now, "2025-03-29T02:30:00", "2025-03-31T02:30:00");
+        now.set(2025, Calendar.APRIL, 1, 0, 0);
+        assertFloorCeil(new CronTab("30 2 30 3 *"), now, "2024-03-30T02:30:00", "2026-03-30T02:30:00");
+
+        // On 2025-10-05, Australia/Lord_Howe clocks go from 02:00 straight to 02:30
+        now = new GregorianCalendar(TimeZone.getTimeZone("Australia/Lord_Howe"));
+        now.clear();
+        now.set(2025, Calendar.OCTOBER, 5, 4, 0);
+        assertFloorCeil(new CronTab("15 2 * * *"), now, "2025-10-04T02:15:00", "2025-10-06T02:15:00");
+    }
+
     @Issue("SECURITY-790")
     @Test
     @Timeout(value = 1000L, unit = TimeUnit.MILLISECONDS)

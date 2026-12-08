@@ -30,6 +30,7 @@ import static java.util.Calendar.MINUTE;
 import static java.util.Calendar.MONTH;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
+import java.time.zone.ZoneOffsetTransition;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.Locale;
@@ -480,7 +481,22 @@ public final class CronTab {
                     continue OUTER;
                 } else {
                     f.setTo(cal, next);
+                    if (f.valueOf(cal) != next) {
+                        // the value does not exist on this day (e.g. an hour skipped by a daylight saving time change),
+                        // so continue from the last minute before the skipped period
+                        ZoneOffsetTransition skipped = cal.getTimeZone().toZoneId().getRules()
+                                .previousTransition(cal.toInstant().plusMillis(1));
+                        if (skipped != null) {
+                            cal.setTimeInMillis(skipped.toEpochSecond() * 1000);
+                            CalendarField.MINUTE.addTo(cal, -1);
+                            continue OUTER;
+                        }
+                    }
                     f.addTo(cal, 1);
+                    // clear the lower fields again if a daylight saving time change moved them
+                    for (CalendarField l = f.lowerField; l != null; l = l.lowerField)
+                        if (l.valueOf(cal) != l.min)
+                            l.clear(cal);
                     CalendarField.MINUTE.addTo(cal, -1);
                     if (f.redoAdjustmentIfModified)
                         continue OUTER; // when we modify DAY_OF_MONTH and DAY_OF_WEEK, do it all over from the top
