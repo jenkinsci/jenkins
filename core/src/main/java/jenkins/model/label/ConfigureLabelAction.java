@@ -28,10 +28,7 @@ public class ConfigureLabelAction implements Action {
 
     @Override
     public String getDisplayName() {
-        if (Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
-            return Messages.ConfigureLabelAction_Title();
-        }
-        return Messages.ConfigureLabelAction_ViewConfiguration();
+        return Messages.ConfigureLabelAction_Title();
     }
 
     @Override
