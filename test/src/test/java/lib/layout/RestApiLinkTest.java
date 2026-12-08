@@ -12,14 +12,17 @@ import hudson.model.Api;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.User;
+import java.net.URL;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import jenkins.model.Tab;
 import jenkins.model.TransientActionFactory;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
-import org.htmlunit.html.HtmlAnchor;
+import org.htmlunit.Page;
+import org.htmlunit.html.DomElement;
 import org.htmlunit.html.HtmlPage;
+import org.htmlunit.html.HtmlTemplate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
@@ -29,14 +32,14 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.kohsuke.stapler.export.ExportedBean;
 
 /**
- * Pages link to the remote API of the object they show, as the removed footer used to, in both the classic and the
- * experimental UI.
+ * The header's menu links to the remote API of the object the page shows, as the removed footer used to,
+ * in both the classic and the experimental UI.
  */
 @Issue("https://github.com/jenkinsci/jenkins/issues/27893")
 @WithJenkins
 class RestApiLinkTest {
 
-    private static final String LINK = "[data-testid='rest-api-link']";
+    private static final String ENTRY = "template[data-dropdown-id='rest-api']";
     private static final String CLASSIC = "classic";
     private static final String EXPERIMENTAL = "experimental";
 
@@ -106,23 +109,35 @@ class RestApiLinkTest {
 
     private void assertLinksTo(String user, String page, String api) throws Exception {
         try (JenkinsRule.WebClient wc = webClient(user)) {
-            HtmlAnchor link = wc.goTo(page).querySelector(LINK);
-            assertThat(link, notNullValue());
-            assertThat(link.getHrefAttribute(), is(j.contextPath + "/" + api));
-            HtmlPage apiPage = link.click();
+            DomElement entry = menuEntry(wc.goTo(page));
+            assertThat(entry, notNullValue());
+            String href = entry.getAttribute("data-dropdown-href");
+            assertThat(href, is(j.contextPath + "/" + api));
+            Page apiPage = wc.getPage(new URL(j.getURL(), href));
             assertThat(apiPage.getWebResponse().getStatusCode(), is(200));
         }
     }
 
     private void assertNoLink(String page) throws Exception {
         try (JenkinsRule.WebClient wc = webClient(EXPERIMENTAL)) {
-            assertThat(wc.goTo(page).querySelector(LINK), nullValue());
+            assertThat(menuEntry(wc.goTo(page)), nullValue());
         }
+    }
+
+    /**
+     * The menu entries are rendered into templates that the header script turns into a dropdown.
+     */
+    private static DomElement menuEntry(HtmlPage page) {
+        DomElement menuButton = page.getElementById("header-more-actions");
+        if (menuButton == null) {
+            return null;
+        }
+        return ((HtmlTemplate) menuButton.getNextElementSibling()).getContent().querySelector(ENTRY);
     }
 
     private JenkinsRule.WebClient webClient(String user) throws Exception {
         JenkinsRule.WebClient wc = j.createWebClient().login(user);
-        // The link is rendered on the server, and HtmlUnit cannot run the scripts of the experimental job page
+        // The menu is rendered on the server, and HtmlUnit cannot run the scripts of the experimental job page
         wc.getOptions().setJavaScriptEnabled(false);
         return wc;
     }

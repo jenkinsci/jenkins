@@ -53,17 +53,5 @@ THE SOFTWARE.
       <!-- render additional breadcrumb items -->
       <d:invokeBody />
     </ol>
-
-    <!-- outside the list, so that breadcrumbs-overflow.js does not take it for its overflow button -->
-    <j:set var="restApiUrl" value="${h.getApiUrl(request2)}" />
-    <j:if test="${restApiUrl != null}">
-      <a href="${restApiUrl}"
-         class="jenkins-button jenkins-button--tertiary jenkins-breadcrumbs__api"
-         tooltip="${%REST API}"
-         aria-label="${%REST API}"
-         data-testid="rest-api-link">
-        <l:icon src="symbol-code-working" />
-      </a>
-    </j:if>
   </div>
 </j:jelly>
