@@ -27,6 +27,7 @@ package jenkins.management;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.model.ManagementLink;
+import hudson.model.RootAction;
 import hudson.security.Permission;
 import jenkins.model.Jenkins;
 import org.jenkinsci.Symbol;
@@ -34,8 +35,8 @@ import org.jenkinsci.Symbol;
 /**
  * @author <a href="mailto:nicolas.deloof@gmail.com">Nicolas De Loof</a>
  */
-@Extension(ordinal = Integer.MAX_VALUE - 1000) @Symbol("nodes")
-public class NodesLink extends ManagementLink {
+@Extension(ordinal = 997) @Symbol("nodes")
+public class NodesLink extends ManagementLink implements RootAction {
 
     @Override
     public String getIconFileName() {
