@@ -9,11 +9,12 @@ import java.io.FileFilter;
 import java.io.IOException;
 import java.io.Serializable;
 import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.util.Arrays;
 import org.apache.tools.ant.DirectoryScanner;
 import org.apache.tools.ant.Project;
 import org.apache.tools.ant.types.FileSet;
-import org.kohsuke.accmod.Restricted;
-import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.apache.tools.ant.types.selectors.SelectorUtils;
 
 /**
  * Visits a directory and its contents and pass them to the {@link FileVisitor}.
@@ -46,6 +47,21 @@ public abstract class DirScanner implements Serializable {
             }
         }
         visitor.visit(f, relative);
+    }
+
+    /**
+     * Options understood by {@link Glob}, next to the standard {@link OpenOption}s it accepts.
+     * @since TODO
+     */
+    public enum GlobOption implements OpenOption {
+        /**
+         * Together with {@link java.nio.file.LinkOption#NOFOLLOW_LINKS}, reports each symlink that matches the
+         * patterns, including links to directories, through {@link FileVisitor#visitSymlink} instead of leaving it
+         * out. Without this option, links that are not followed are not reported at all.
+         * Has no effect when links are followed, or when the visitor does not
+         * {@linkplain FileVisitor#understandsSymlink understand symlinks}.
+         */
+        REPORT_SYMLINKS
     }
 
     /**
@@ -114,9 +130,10 @@ public abstract class DirScanner implements Serializable {
         }
 
         /**
+         * @param openOptions {@link java.nio.file.LinkOption#NOFOLLOW_LINKS} to not follow symlinks (they are then left
+         *                    out, unless {@link GlobOption#REPORT_SYMLINKS} is also given)
          * @since 2.275 and 2.263.2
          */
-        @Restricted(NoExternalUse.class)
         public Glob(String includes, String excludes, boolean useDefaultExcludes, OpenOption... openOptions) {
             this.includes = includes;
             this.excludes = excludes;
@@ -126,13 +143,13 @@ public abstract class DirScanner implements Serializable {
 
         @Override
         public void scan(File dir, FileVisitor visitor) throws IOException {
-            if (fixEmpty(includes) == null && excludes == null) {
-                // optimization
+            if (fixEmpty(includes) == null && excludes == null && !reportsSymlinks()) {
+                // optimization, unless symlinks are not followed and reported: Full follows them
                 new Full().scan(dir, visitor);
                 return;
             }
 
-            FileSet fs = Util.createFileSet(dir, includes, excludes);
+            FileSet fs = Util.createFileSet(dir, includes == null ? "" : includes, excludes);
             fs.setFollowSymlinks(!FilePath.isNoFollowLink(openOptions));
             fs.setDefaultexcludes(useDefaultExcludes);
 
@@ -142,7 +159,54 @@ public abstract class DirScanner implements Serializable {
                     File file = new File(dir, f);
                     scanSingle(file, f, visitor);
                 }
+                if (reportsSymlinks(visitor)) {
+                    scanNotFollowedSymlinks(dir, fs, ds, visitor);
+                }
             }
+        }
+
+        /** Whether symlinks are not followed and their reporting was requested. */
+        private boolean reportsSymlinks() {
+            return FilePath.isNoFollowLink(openOptions) && Arrays.asList(openOptions).contains(GlobOption.REPORT_SYMLINKS);
+        }
+
+        private boolean reportsSymlinks(FileVisitor visitor) {
+            return reportsSymlinks() && visitor.understandsSymlink();
+        }
+
+        /**
+         * Reports the symlinks that Ant did not follow. Ant already applies the excludes (default ones included) to
+         * them, but also lists links to directories that merely could hold an included file, so the includes are
+         * checked against the link itself.
+         */
+        private void scanNotFollowedSymlinks(File dir, FileSet fs, DirectoryScanner ds, FileVisitor visitor)
+                throws IOException {
+            Path base = dir.getAbsoluteFile().toPath();
+            String[] includePatterns = includePatterns(fs);
+            String[] links = ds.getNotFollowedSymlinks();
+            Arrays.sort(links); // stable output, the scanner keeps them in a set
+            for (String link : links) {
+                Path linkPath = Path.of(link);
+                if (linkPath.equals(base)) {
+                    continue; // the scan root itself is a symlink: there is nothing to report relative to it
+                }
+                String relative = base.relativize(linkPath).toString();
+                if (Arrays.stream(includePatterns).anyMatch(pattern -> SelectorUtils.matchPath(pattern, relative))) {
+                    scanSingle(linkPath.toFile(), relative, visitor);
+                }
+            }
+        }
+
+        /** The include patterns of the file set, normalized like Ant's {@code DirectoryScanner} does. */
+        private static String[] includePatterns(FileSet fs) {
+            String[] patterns = fs.mergePatterns(fs.getProject()).getIncludePatterns(fs.getProject());
+            if (patterns == null || patterns.length == 0) {
+                return new String[] {SelectorUtils.DEEP_TREE_MATCH};
+            }
+            return Arrays.stream(patterns)
+                    .map(pattern -> pattern.replace('/', File.separatorChar).replace('\\', File.separatorChar))
+                    .map(pattern -> pattern.endsWith(File.separator) ? pattern + SelectorUtils.DEEP_TREE_MATCH : pattern)
+                    .toArray(String[]::new);
         }
 
         private static final long serialVersionUID = 1L;
