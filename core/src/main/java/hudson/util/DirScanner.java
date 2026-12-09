@@ -8,9 +8,13 @@ import java.io.File;
 import java.io.FileFilter;
 import java.io.IOException;
 import java.io.Serializable;
+import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Stream;
 import org.apache.tools.ant.DirectoryScanner;
 import org.apache.tools.ant.Project;
 import org.apache.tools.ant.types.FileSet;
@@ -173,33 +177,73 @@ public abstract class DirScanner implements Serializable {
         }
 
         /**
-         * Reports the symlinks that Ant did not follow. Ant already applies the excludes (default ones included) to
-         * them, but also lists links to directories that merely could hold an included file, so the includes are
-         * checked against the link itself.
+         * Reports the symlinks that Ant did not follow, and only real ones: a path reached through a symlink, such as
+         * {@code link/file}, is not reported because it could lead outside of the scanned directory.
+         * <p>Ant applies the excludes (default ones included) to the links it lists, but it also lists links to
+         * directories that merely could hold an included file. It also skips an include without wildcard when it does
+         * not resolve (dangling link, link to itself, cycle), so those includes are looked up here. Hence includes and
+         * excludes are checked again against each link.
          */
         private void scanNotFollowedSymlinks(File dir, FileSet fs, DirectoryScanner ds, FileVisitor visitor)
                 throws IOException {
             Path base = dir.getAbsoluteFile().toPath();
-            String[] includePatterns = includePatterns(fs);
-            String[] links = ds.getNotFollowedSymlinks();
-            Arrays.sort(links); // stable output, the scanner keeps them in a set
-            for (String link : links) {
-                Path linkPath = Path.of(link);
-                if (linkPath.equals(base)) {
-                    continue; // the scan root itself is a symlink: there is nothing to report relative to it
+            Project project = fs.getProject();
+            String[] includePatterns = normalize(
+                    fs.mergePatterns(project).getIncludePatterns(project), new String[] {SelectorUtils.DEEP_TREE_MATCH});
+            String[] excludePatterns = normalize(fs.mergePatterns(project).getExcludePatterns(project), new String[0]);
+            if (useDefaultExcludes) {
+                excludePatterns = Stream.concat(
+                                Arrays.stream(excludePatterns),
+                                Arrays.stream(normalize(DirectoryScanner.getDefaultExcludes(), new String[0])))
+                        .toArray(String[]::new);
+            }
+            // sorted: stable output, and the scanner keeps its links in a set
+            Set<String> candidates = new TreeSet<>(Arrays.asList(ds.getNotFollowedSymlinks()));
+            for (String pattern : includePatterns) {
+                if (!hasWildcards(pattern)) {
+                    candidates.add(base.resolve(pattern).toString());
                 }
-                String relative = base.relativize(linkPath).toString();
-                if (Arrays.stream(includePatterns).anyMatch(pattern -> SelectorUtils.matchPath(pattern, relative))) {
-                    scanSingle(linkPath.toFile(), relative, visitor);
+            }
+            for (String candidate : candidates) {
+                Path link = Path.of(candidate);
+                if (!isSymlinkBelow(base, link)) {
+                    continue;
+                }
+                String relative = base.relativize(link).toString();
+                if (matchesAny(includePatterns, relative) && !matchesAny(excludePatterns, relative)) {
+                    scanSingle(link.toFile(), relative, visitor);
                 }
             }
         }
 
-        /** The include patterns of the file set, normalized like Ant's {@code DirectoryScanner} does. */
-        private static String[] includePatterns(FileSet fs) {
-            String[] patterns = fs.mergePatterns(fs.getProject()).getIncludePatterns(fs.getProject());
+        /**
+         * Whether the path is a symlink inside the base directory, reached without going through another symlink.
+         * The base directory itself is excluded: if it is a symlink there is nothing to report relative to it.
+         */
+        private static boolean isSymlinkBelow(Path base, Path link) {
+            if (!link.normalize().equals(link) || !link.startsWith(base) || link.equals(base)) {
+                return false;
+            }
+            for (Path parent = link.getParent(); parent != null && !parent.equals(base); parent = parent.getParent()) {
+                if (Files.isSymbolicLink(parent)) {
+                    return false;
+                }
+            }
+            return Files.isSymbolicLink(link);
+        }
+
+        private static boolean matchesAny(String[] patterns, String relative) {
+            return Arrays.stream(patterns).anyMatch(pattern -> SelectorUtils.matchPath(pattern, relative));
+        }
+
+        private static boolean hasWildcards(String pattern) {
+            return pattern.indexOf('*') >= 0 || pattern.indexOf('?') >= 0;
+        }
+
+        /** The patterns normalized like Ant's {@code DirectoryScanner} does, or the fallback when there are none. */
+        private static String[] normalize(String[] patterns, String[] fallback) {
             if (patterns == null || patterns.length == 0) {
-                return new String[] {SelectorUtils.DEEP_TREE_MATCH};
+                return fallback;
             }
             return Arrays.stream(patterns)
                     .map(pattern -> pattern.replace('/', File.separatorChar).replace('\\', File.separatorChar))

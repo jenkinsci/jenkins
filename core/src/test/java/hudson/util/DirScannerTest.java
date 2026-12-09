@@ -298,6 +298,60 @@ class DirScannerTest {
 
     private static final int LOOP_TIMEOUT_SECONDS = 30;
 
+    /**
+     * Includes without a wildcard are looked up by Ant one by one instead of being scanned for: they must neither
+     * miss a link that does not resolve, nor reach through a link to something that is not itself a link.
+     */
+    static Stream<Arguments> literalIncludeCases() {
+        return Stream.of(
+                Arguments.of("dangling link", "dangling-link", null, true, map("dangling-link", "missing")),
+                Arguments.of("link to itself", "self", null, true, map("self", "self")),
+                Arguments.of("links in a cycle", "ping,pong", null, true, map("ping", "pong", "pong", "ping")),
+                Arguments.of(
+                        "links and files mixed", "foo , dangling-link", null, true, map("foo", FILE, "dangling-link", "missing")),
+                Arguments.of("excluded dangling link", "dangling-link", "dangling-link", true, map()),
+                Arguments.of("dangling link under default excludes", ".git/dangling", null, true, map()),
+                Arguments.of("dangling link under default excludes, not applied", ".git/dangling", null, false, map(".git/dangling", "missing")),
+                Arguments.of("link to a directory outside the scan root", "escape", null, true, map("escape", "../outside")),
+                Arguments.of("file below a link to a directory outside the scan root", "escape/secret.txt", null, true, map()),
+                Arguments.of("link below a link to a directory outside the scan root", "escape/inner-link", null, true, map()),
+                Arguments.of("file below a link to a directory inside the scan root", "linked/bar", null, true, map()),
+                Arguments.of("wildcard below a link to a directory", "linked/*", null, true, map()),
+                Arguments.of("path leaving the scan root", "../outside/secret.txt", null, true, map()),
+                Arguments.of("nothing at that path", "no-such-file", null, true, map()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("literalIncludeCases")
+    @DisabledOnOs(OS.WINDOWS)
+    @Timeout(value = LOOP_TIMEOUT_SECONDS, unit = TimeUnit.SECONDS)
+    void globShouldReportLinksNamedByLiteralIncludesWithoutReachingThroughLinks(
+            String name, String includes, String excludes, boolean useDefaultExcludes, Map<String, String> expected)
+            throws Exception {
+        Path parent = newDirectory();
+        Path root = Files.createDirectories(parent.resolve("root"));
+        Files.createDirectories(parent.resolve("outside"));
+        Files.createFile(parent.resolve("outside/secret.txt"));
+        Files.createSymbolicLink(parent.resolve("outside/inner-link"), Path.of("secret.txt"));
+        Files.createDirectories(root.resolve("real"));
+        Files.createDirectories(root.resolve(".git"));
+        Files.createFile(root.resolve("foo"));
+        Files.createFile(root.resolve("real/bar"));
+        Files.createSymbolicLink(root.resolve("linked"), Path.of("real"));
+        Files.createSymbolicLink(root.resolve("escape"), Path.of("../outside"));
+        Files.createSymbolicLink(root.resolve("dangling-link"), Path.of("missing"));
+        Files.createSymbolicLink(root.resolve("self"), Path.of("self"));
+        Files.createSymbolicLink(root.resolve("ping"), Path.of("pong"));
+        Files.createSymbolicLink(root.resolve("pong"), Path.of("ping"));
+        Files.createSymbolicLink(root.resolve(".git/dangling"), Path.of("missing"));
+        Map<String, String> actual = new TreeMap<>();
+
+        new DirScanner.Glob(includes, excludes, useDefaultExcludes, NO_FOLLOW_REPORT)
+                .scan(root.toFile(), new RecordingFileVisitor(actual, true));
+
+        assertEquals(new TreeMap<>(expected), actual, name);
+    }
+
     /** Without {@link DirScanner.GlobOption#REPORT_SYMLINKS} the scanner must behave exactly as it always did. */
     static Stream<Arguments> optOutCases() {
         Map<String, String> filesOnly = map("foo", FILE, "DIR2/bar", FILE, SPACED_FILE, FILE);
