@@ -57,6 +57,7 @@ import hudson.Extension;
 import hudson.ExtensionComponent;
 import hudson.ExtensionFinder;
 import hudson.ExtensionList;
+import hudson.ExtensionListListener;
 import hudson.FilePath;
 import hudson.Functions;
 import hudson.Launcher;
@@ -262,6 +263,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -1586,10 +1589,56 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
      * Gets the {@link Descriptor} instance in the current Jenkins by its type.
      */
     public <T extends Descriptor> T getDescriptorByType(Class<T> type) {
-        for (Descriptor d : getExtensionList(Descriptor.class))
-            if (d.getClass() == type)
-                return type.cast(d);
-        return null;
+        if (getInitLevel().compareTo(InitMilestone.EXTENSIONS_AUGMENTED) < 0) {
+            // The descriptor list is still being filled in
+            for (Descriptor d : getExtensionList(Descriptor.class))
+                if (d.getClass() == type)
+                    return type.cast(d);
+            return null;
+        }
+        return type.cast(getDescriptorsByType().get(type));
+    }
+
+    /**
+     * Descriptors by their class, built from {@code getExtensionList(Descriptor.class)} for {@link #getDescriptorByType}.
+     * Queue dispatchers and Pipeline steps look up descriptors by type for every item and node they consider,
+     * and there are thousands of descriptors.
+     *
+     * @param generation the value of {@link #descriptorsGeneration} the index was built for
+     * @param byType the first descriptor of each class in the list
+     */
+    private record DescriptorIndex(int generation, Map<Class<?>, Descriptor> byType) {}
+
+    private transient volatile DescriptorIndex descriptorIndex;
+
+    /**
+     * Counts changes to the descriptor list, which make {@link #descriptorIndex} out of date.
+     */
+    private final transient AtomicInteger descriptorsGeneration = new AtomicInteger();
+
+    private final transient AtomicBoolean listeningToDescriptors = new AtomicBoolean();
+
+    private Map<Class<?>, Descriptor> getDescriptorsByType() {
+        ExtensionList<Descriptor> descriptors = getExtensionList(Descriptor.class);
+        if (listeningToDescriptors.compareAndSet(false, true)) {
+            descriptors.addListener(new ExtensionListListener() {
+                @Override
+                public void onChange() {
+                    descriptorsGeneration.incrementAndGet();
+                }
+            });
+        }
+        int generation = descriptorsGeneration.get();
+        DescriptorIndex index = descriptorIndex;
+        if (index == null || index.generation() != generation) {
+            Map<Class<?>, Descriptor> byType = new HashMap<>();
+            for (Descriptor d : descriptors) {
+                byType.putIfAbsent(d.getClass(), d);
+            }
+            index = new DescriptorIndex(generation, byType);
+            descriptorIndex = index;
+        }
+        return index.byType();
     }
 
     /**
