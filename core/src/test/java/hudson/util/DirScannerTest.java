@@ -49,6 +49,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * @author Christoph Thelen
@@ -317,6 +318,7 @@ class DirScannerTest {
                 Arguments.of("link below a link to a directory outside the scan root", "escape/inner-link", null, true, map()),
                 Arguments.of("file below a link to a directory inside the scan root", "linked/bar", null, true, map()),
                 Arguments.of("wildcard below a link to a directory", "linked/*", null, true, map()),
+                Arguments.of("include written with a dot segment", "./dangling-link", null, true, map()),
                 Arguments.of("path leaving the scan root", "../outside/secret.txt", null, true, map()),
                 Arguments.of("nothing at that path", "no-such-file", null, true, map()));
     }
@@ -526,16 +528,51 @@ class DirScannerTest {
         return root.toFile();
     }
 
-    @Test
+    /** Ant does not scan a symlinked base directory, so nothing is reported, whatever the include is. */
+    @ParameterizedTest(name = "include {0}")
+    @ValueSource(strings = {"**", "DIR/**", "baz-link", "dangling-link", "DIR/foo-link", "DIR/DIR2-link", "foo"})
     @DisabledOnOs(OS.WINDOWS)
-    void globShouldNotReportTheScanRootItselfWhenItIsASymlink() throws Exception {
+    void globShouldReportNothingWhenTheScanRootIsASymlink(String includes) throws Exception {
         File root = populateSymlinks();
-        File link = Files.createSymbolicLink(newDirectory().resolve("root-link"), root.toPath()).toFile();
+        File link = Files.createSymbolicLink(newDirectory().resolve("root-link"), root.toPath())
+                .toFile();
         Map<String, String> actual = new TreeMap<>();
 
-        new DirScanner.Glob("**", null, true, NO_FOLLOW_REPORT).scan(link, new RecordingFileVisitor(actual, true));
+        new DirScanner.Glob(includes, null, true, NO_FOLLOW_REPORT).scan(link, new RecordingFileVisitor(actual, true));
 
         assertEquals(map(), actual);
+    }
+
+    /** The scan root is a valid directory, written with dot segments: its links must be reported all the same. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("dottedRootCases")
+    @DisabledOnOs(OS.WINDOWS)
+    void globShouldReportSymlinksWhenTheScanRootHasDotSegments(
+            String name, String includes, String rootSuffix, Map<String, String> expected) throws Exception {
+        Path root = newDirectory();
+        Files.createDirectories(root.resolve("sub"));
+        Files.createDirectories(root.resolve("real"));
+        Files.createFile(root.resolve("foo"));
+        Files.createFile(root.resolve("real/bar"));
+        Files.createSymbolicLink(root.resolve("linked"), Path.of("real"));
+        Files.createSymbolicLink(root.resolve("dangling-link"), Path.of("missing"));
+        Map<String, String> actual = new TreeMap<>();
+
+        new DirScanner.Glob(includes, null, true, NO_FOLLOW_REPORT)
+                .scan(new File(root.toFile(), rootSuffix), new RecordingFileVisitor(actual, true));
+
+        assertEquals(new TreeMap<>(expected), actual, name);
+    }
+
+    static Stream<Arguments> dottedRootCases() {
+        Map<String, String> everything =
+                map("foo", FILE, "real/bar", FILE, "linked", "real", "dangling-link", "missing");
+        return Stream.of(
+                Arguments.of("current directory, every link", "**", ".", everything),
+                Arguments.of("current directory, literal link", "dangling-link", ".", map("dangling-link", "missing")),
+                Arguments.of("parent directory, every link", "**", "sub/..", everything),
+                Arguments.of("parent directory, literal link", "linked", "sub/..", map("linked", "real")),
+                Arguments.of("several dot segments", "**", "./sub/../.", everything));
     }
 
     private File populateSymlinks() throws IOException {

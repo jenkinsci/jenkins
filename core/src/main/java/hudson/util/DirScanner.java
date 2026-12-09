@@ -186,7 +186,11 @@ public abstract class DirScanner implements Serializable {
          */
         private void scanNotFollowedSymlinks(File dir, FileSet fs, DirectoryScanner ds, FileVisitor visitor)
                 throws IOException {
-            Path base = dir.getAbsoluteFile().toPath();
+            // normalized, like the candidates below: the scan root may be written with dot segments
+            Path base = dir.getAbsoluteFile().toPath().normalize();
+            if (Files.isSymbolicLink(base)) {
+                return; // Ant does not scan a symlinked base directory: nothing is reported relative to it
+            }
             Project project = fs.getProject();
             String[] includePatterns = normalize(
                     fs.mergePatterns(project).getIncludePatterns(project), new String[] {SelectorUtils.DEEP_TREE_MATCH});
@@ -205,7 +209,7 @@ public abstract class DirScanner implements Serializable {
                 }
             }
             for (String candidate : candidates) {
-                Path link = Path.of(candidate);
+                Path link = Path.of(candidate).normalize();
                 if (!isSymlinkBelow(base, link)) {
                     continue;
                 }
@@ -217,11 +221,11 @@ public abstract class DirScanner implements Serializable {
         }
 
         /**
-         * Whether the path is a symlink inside the base directory, reached without going through another symlink.
-         * The base directory itself is excluded: if it is a symlink there is nothing to report relative to it.
+         * Whether the (normalized) path is a symlink strictly inside the base directory, reached without going
+         * through another symlink.
          */
         private static boolean isSymlinkBelow(Path base, Path link) {
-            if (!link.normalize().equals(link) || !link.startsWith(base) || link.equals(base)) {
+            if (!link.startsWith(base) || link.equals(base)) {
                 return false;
             }
             for (Path parent = link.getParent(); parent != null && !parent.equals(base); parent = parent.getParent()) {
