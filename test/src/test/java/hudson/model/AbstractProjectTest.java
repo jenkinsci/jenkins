@@ -63,6 +63,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.Vector;
 import java.util.concurrent.Future;
@@ -84,6 +85,7 @@ import org.jenkinsci.plugins.matrixauth.AuthorizationType;
 import org.jenkinsci.plugins.matrixauth.PermissionEntry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.Actions;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
@@ -164,14 +166,13 @@ class AbstractProjectTest {
         // make sure that the deletion is protected in the same way
         wipeWorkspaceProtected();
 
-        // TODO restore once the new job page has a "Wipe Out Workspace" action
         // there shouldn't be any "wipe out workspace" link for anonymous user
-        // JenkinsRule.WebClient webClient = j.createWebClient();
-        // HtmlPage page = webClient.getPage(j.jenkins.getItem("test0"));
-        //
-        // HtmlPage workspace = page.getAnchorByText("Workspace").click();
-        // String wipeOutLabel = ResourceBundle.getBundle("hudson/model/AbstractProject/sidepanel").getString("Wipe Out Workspace");
-        // assertThrows(ElementNotFoundException.class, () -> workspace.getAnchorByText(wipeOutLabel), "shouldn't find a link");
+        JenkinsRule.WebClient webClient = j.createWebClient();
+        HtmlPage page = webClient.getPage(j.jenkins.getItem("test0"));
+
+        HtmlPage workspace = Actions.clickAction(page, "Workspace");
+        String wipeOutLabel = ResourceBundle.getBundle("hudson/model/AbstractProject/sidepanel").getString("Wipe Out Workspace");
+        assertFalse(Actions.hasAction(workspace, wipeOutLabel), "shouldn't find a link");
     }
 
     /**
