@@ -76,6 +76,7 @@ THE SOFTWARE.
     <revision>2.595</revision>
     <changelist>-SNAPSHOT</changelist>
     <project.build.outputTimestamp>2026-12-08T06:03:42Z</project.build.outputTimestamp>
+    <jenkins-test-harness.version>2591.vf0a_eb_0d5742f</jenkins-test-harness.version>
 
     <!-- configuration for patch tracker plugin  -->
     <project.patchManagement.system>github</project.patchManagement.system>
