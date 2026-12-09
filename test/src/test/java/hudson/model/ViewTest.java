@@ -269,6 +269,8 @@ class ViewTest {
         String content =
                 wc.goTo("user/me/my-views/view/proxy-view/").getWebResponse().getContentAsString();
         assertThat(content, containsString("no longer exists"));
+        // The link must target this view's own Edit View page, not whatever "configure" resolves to.
+        assertThat(content, containsString("user/me/my-views/view/proxy-view/configure"));
         // The view must stay editable so that another global view can be chosen,
         // and the deleted view must remain visible as the current selection.
         String selectedProxiedView = wc.goTo("user/me/my-views/view/proxy-view/configure")

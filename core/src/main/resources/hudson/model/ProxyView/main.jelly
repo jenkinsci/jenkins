@@ -29,7 +29,9 @@ THE SOFTWARE.
             <div class="jenkins-alert jenkins-alert-warning">
                 ${%proxiedViewMissing(it.proxiedViewName)}
                 <j:if test="${it.hasPermission(it.CONFIGURE)}">
-                    ${%proxiedViewMissing.hint}
+                    <!-- /configure on the folder or Jenkins itself is a different page, so always use the explicit view URL. -->
+                    <j:set var="editViewUrl" value="${rootURL}/${it.viewUrl}configure"/>
+                    ${%proxiedViewMissing.hint(editViewUrl)}
                 </j:if>
             </div>
         </j:when>
