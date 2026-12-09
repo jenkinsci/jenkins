@@ -389,6 +389,10 @@ class CronTabTest {
         now.clear();
         now.set(2025, Calendar.OCTOBER, 5, 4, 0);
         assertFloorCeil(new CronTab("15 2 * * *"), now, "2025-10-04T02:15:00", "2025-10-06T02:15:00");
+
+        // On 2025-04-06, Australia/Lord_Howe clocks go back from 02:00 to 01:30, so 01:30 to 01:59 happen twice
+        now.set(2025, Calendar.APRIL, 6, 4, 0);
+        assertFloorCeil(new CronTab("15 1 * * *"), now, "2025-04-06T01:15:00", "2025-04-07T01:15:00");
     }
 
     @Issue("SECURITY-790")

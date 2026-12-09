@@ -493,10 +493,13 @@ public final class CronTab {
                         }
                     }
                     f.addTo(cal, 1);
-                    // clear the lower fields again if a daylight saving time change moved them
-                    for (CalendarField l = f.lowerField; l != null; l = l.lowerField)
-                        if (l.valueOf(cal) != l.min)
-                            l.clear(cal);
+                    // clear the lower fields again if a daylight saving time change moved them,
+                    // but only if the field moved on: when clocks go back, adding 1 can land on
+                    // a repeated time that still has the value 'next'
+                    if (f.valueOf(cal) != next)
+                        for (CalendarField l = f.lowerField; l != null; l = l.lowerField)
+                            if (l.valueOf(cal) != l.min)
+                                l.clear(cal);
                     CalendarField.MINUTE.addTo(cal, -1);
                     if (f.redoAdjustmentIfModified)
                         continue OUTER; // when we modify DAY_OF_MONTH and DAY_OF_WEEK, do it all over from the top
