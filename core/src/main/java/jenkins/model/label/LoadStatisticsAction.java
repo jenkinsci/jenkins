@@ -27,14 +27,12 @@ package jenkins.model.label;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.model.Action;
-import hudson.model.Computer;
 import hudson.model.Label;
+import java.util.Collection;
+import java.util.Set;
 import jenkins.model.TransientActionFactory;
 import jenkins.model.agent.Messages;
 import jenkins.model.menu.Group;
-
-import java.util.Collection;
-import java.util.Set;
 
 @Extension
 public class LoadStatisticsAction extends TransientActionFactory<Label> {

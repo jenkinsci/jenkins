@@ -4,14 +4,13 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.model.Action;
 import hudson.model.labels.LabelAtom;
+import java.util.Collection;
+import java.util.Set;
 import jenkins.model.Jenkins;
 import jenkins.model.TransientActionFactory;
 import jenkins.model.menu.Group;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.Beta;
-
-import java.util.Collection;
-import java.util.Set;
 
 @Restricted(Beta.class)
 public class ConfigureLabelAction implements Action {
