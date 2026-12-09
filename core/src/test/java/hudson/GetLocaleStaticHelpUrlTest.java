@@ -26,7 +26,12 @@ package hudson;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import hudson.model.Descriptor;
@@ -209,6 +214,23 @@ class GetLocaleStaticHelpUrlTest {
         URL id = Descriptor.getStaticHelpUrl(req, klass, "-id");
         assertThatLocaleResourceIs(id, "help-id.html");
     }
+
+    @Test
+    void helpFilesOfAClassAreLookedUpOncePerLocales() {
+        Klass klass = mockKlass("help-id_de.html");
+        when(klass.toJavaClass()).thenReturn(HelpFilesLookedUpOnce.class);
+
+        URL german = Descriptor.getStaticHelpUrl(mockStaplerRequest2(Locale.GERMAN), klass, "-id");
+        assertThatLocaleResourceIs(german, "help-id_de.html");
+        assertThat(Descriptor.getStaticHelpUrl(mockStaplerRequest2(Locale.FRENCH), klass, "-id"), nullValue());
+
+        clearInvocations(klass);
+        assertThat(Descriptor.getStaticHelpUrl(mockStaplerRequest2(Locale.GERMAN), klass, "-id"), equalTo(german));
+        assertThat(Descriptor.getStaticHelpUrl(mockStaplerRequest2(Locale.FRENCH), klass, "-id"), nullValue());
+        verify(klass, never()).getResource(anyString());
+    }
+
+    private static final class HelpFilesLookedUpOnce {}
 
     private StaplerRequest2 mockStaplerRequest2(Locale... localeArr) {
         StaplerRequest2 req = mock(StaplerRequest2.class);
