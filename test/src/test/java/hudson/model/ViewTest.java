@@ -223,6 +223,63 @@ class ViewTest {
         assertEquals(((ProxyView) proxyView).getProxiedView(), listView);
     }
 
+    @Issue("GH-27999")
+    @Test
+    void proxyViewShowsMessageWhenProxiedViewIsDeleted() throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject("project1");
+        ListView globalView = listView("globalView");
+        globalView.add(project);
+        User user = User.get("me", true); // create user
+
+        WebClient wc = j.createWebClient();
+        HtmlPage userPage = wc.goTo("user/me");
+        HtmlPage privateViewsPage = userPage.getAnchorByText("My Views").click();
+        assertNotNull(privateViewsPage);
+
+        HtmlPage newViewPage = wc.goTo("user/me/my-views/newView");
+        HtmlForm form = newViewPage.getFormByName("createItem");
+        form.getInputByName("name").setValue("proxy-view");
+        form.getInputByValue("hudson.model.ProxyView").setChecked(true);
+        HtmlPage proxyViewConfigurePage = j.submit(form);
+        form = proxyViewConfigurePage.getFormByName("viewConfig");
+        form.getSelectByName("proxiedViewName").setSelectedAttribute("globalView", true);
+        j.submit(form);
+
+        ProxyView proxyView = (ProxyView) user.getProperty(MyViewsProperty.class).getView("proxy-view");
+        assertNotNull(proxyView);
+        assertEquals("globalView", proxyView.getProxiedViewName());
+        assertEquals(1, proxyView.getItems().size());
+        assertTrue(proxyView.contains(project));
+        assertEquals(project, proxyView.getItem("project1"));
+        String contentWhileProxiedViewExists =
+                wc.goTo("user/me/my-views/view/proxy-view/").getWebResponse().getContentAsString();
+        assertThat(contentWhileProxiedViewExists, not(containsString("no longer exists")));
+
+        j.jenkins.deleteView(globalView);
+
+        assertNull(proxyView.getProxiedView());
+        assertTrue(proxyView.getItems().isEmpty());
+        assertFalse(proxyView.contains(project));
+        assertNull(proxyView.getItem("project1"));
+        Failure failure = assertThrows(
+                Failure.class, () -> proxyView.doCreateItem((StaplerRequest2) null, (StaplerResponse2) null));
+        assertEquals(Messages.ProxyView_NoSuchViewExists("globalView"), failure.getMessage());
+
+        // Used to fail with a NullPointerException and then a StackOverflowError.
+        String content =
+                wc.goTo("user/me/my-views/view/proxy-view/").getWebResponse().getContentAsString();
+        assertThat(content, containsString("no longer exists"));
+        // The view must stay editable so that another global view can be chosen,
+        // and the deleted view must remain visible as the current selection.
+        String selectedProxiedView = wc.goTo("user/me/my-views/view/proxy-view/configure")
+                .getFormByName("viewConfig")
+                .getSelectByName("proxiedViewName")
+                .getSelectedOptions()
+                .get(0)
+                .getValueAttribute();
+        assertEquals("globalView", selectedProxiedView);
+    }
+
     @Issue("JENKINS-9367")
     @Test
     void persistence() throws Exception {
