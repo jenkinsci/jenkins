@@ -143,7 +143,7 @@ public abstract class DirScanner implements Serializable {
 
         @Override
         public void scan(File dir, FileVisitor visitor) throws IOException {
-            if (fixEmpty(includes) == null && excludes == null && !reportsSymlinks()) {
+            if (fixEmpty(includes) == null && excludes == null && !reportsSymlinks(visitor)) {
                 // optimization, unless symlinks are not followed and reported: Full follows them
                 new Full().scan(dir, visitor);
                 return;
@@ -165,13 +165,11 @@ public abstract class DirScanner implements Serializable {
             }
         }
 
-        /** Whether symlinks are not followed and their reporting was requested. */
-        private boolean reportsSymlinks() {
-            return FilePath.isNoFollowLink(openOptions) && Arrays.asList(openOptions).contains(GlobOption.REPORT_SYMLINKS);
-        }
-
+        /** Whether symlinks are not followed, their reporting was requested, and the visitor can receive them. */
         private boolean reportsSymlinks(FileVisitor visitor) {
-            return reportsSymlinks() && visitor.understandsSymlink();
+            return FilePath.isNoFollowLink(openOptions)
+                    && Arrays.asList(openOptions).contains(GlobOption.REPORT_SYMLINKS)
+                    && visitor.understandsSymlink();
         }
 
         /**

@@ -212,6 +212,22 @@ class DirScannerTest {
                         true,
                         map("foo", FILE, "DIR2/bar", FILE, "baz-link", "DIR2/bar", "dangling-link", "missing")),
                 Arguments.of(
+                        "blank includes keep using the full scan for a visitor that does not understand symlinks",
+                        "",
+                        null,
+                        true,
+                        NO_FOLLOW_REPORT,
+                        false,
+                        null),
+                Arguments.of(
+                        "null includes keep using the full scan for a visitor that does not understand symlinks",
+                        null,
+                        null,
+                        true,
+                        NO_FOLLOW_REPORT,
+                        false,
+                        null),
+                Arguments.of(
                         "blank includes without NOFOLLOW_LINKS keep using the full scan",
                         "",
                         null,
