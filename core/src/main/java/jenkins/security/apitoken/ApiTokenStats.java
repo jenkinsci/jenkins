@@ -31,6 +31,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.BulkChange;
 import hudson.Util;
 import hudson.XmlFile;
+import hudson.init.Terminator;
 import hudson.model.Saveable;
 import hudson.model.User;
 import hudson.model.listeners.SaveableListener;
@@ -43,8 +44,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import jenkins.util.SystemProperties;
+import jenkins.util.Timer;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
@@ -53,12 +59,29 @@ public class ApiTokenStats implements Saveable {
     private static final Logger LOGGER = Logger.getLogger(ApiTokenStats.class.getName());
 
     /**
+     * How long a token use may wait before it is written to disk, so that a client calling the API many times
+     * a second causes one write rather than one per request. Zero or less writes every use straight away.
+     */
+    static /* non-final for Groovy */ int SAVE_DELAY_SECONDS =
+            SystemProperties.getInteger(ApiTokenStats.class.getName() + ".saveDelaySeconds", 10);
+
+    /**
+     * Statistics with token uses not written to disk yet, written when Jenkins stops.
+     */
+    private static final Set<ApiTokenStats> PENDING_SAVES = ConcurrentHashMap.newKeySet();
+
+    /**
      * Normally a user will not have more 2-3 tokens at a time,
      * so there is no need to store a map here
      */
     private List<SingleTokenStats> tokenStats;
 
     private transient User user;
+
+    /**
+     * Whether a write of token uses is scheduled.
+     */
+    private transient boolean savePending;
 
     @VisibleForTesting
     transient File parent;
@@ -173,9 +196,52 @@ public class ApiTokenStats implements Saveable {
                 });
 
         stats.notifyUse();
-        save();
+        scheduleSave();
 
         return stats;
+    }
+
+    /**
+     * Writes the statistics after {@link #SAVE_DELAY_SECONDS}, unless a write is already scheduled.
+     */
+    private synchronized void scheduleSave() {
+        if (SAVE_DELAY_SECONDS <= 0) {
+            save();
+            return;
+        }
+        if (!savePending) {
+            savePending = true;
+            PENDING_SAVES.add(this);
+            Timer.get().schedule(this::savePendingUses, SAVE_DELAY_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    /**
+     * Writes token uses that are not on disk yet. Does nothing if the user folder has gone, such as when
+     * the user was deleted after using a token, so that the folder is not created again.
+     */
+    @VisibleForTesting
+    synchronized void savePendingUses() {
+        if (!savePending) {
+            return;
+        }
+        File userFolder = getUserFolder();
+        if (userFolder == null || !userFolder.isDirectory()) {
+            savePending = false;
+            PENDING_SAVES.remove(this);
+            return;
+        }
+        save();
+    }
+
+    /**
+     * Writes the token uses of all users that are not on disk yet.
+     */
+    @Terminator
+    public static void savePendingUsesOfAll() {
+        for (ApiTokenStats stats : PENDING_SAVES) {
+            stats.savePendingUses();
+        }
     }
 
     public synchronized @NonNull SingleTokenStats findTokenStatsById(@NonNull String tokenUuid) {
@@ -199,6 +265,9 @@ public class ApiTokenStats implements Saveable {
      */
     @Override
     public synchronized void save() {
+        savePending = false;
+        PENDING_SAVES.remove(this);
+
         if (areStatsDisabled()) {
             return;
         }

@@ -31,6 +31,7 @@ import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.lessThan;
 import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
@@ -52,6 +53,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,6 +64,60 @@ class ApiTokenStatsTest {
 
     @TempDir
     private File tmp;
+
+    private int saveDelaySeconds;
+
+    @BeforeEach
+    void writeEveryUse() {
+        saveDelaySeconds = ApiTokenStats.SAVE_DELAY_SECONDS;
+        ApiTokenStats.SAVE_DELAY_SECONDS = 0;
+    }
+
+    @AfterEach
+    void restoreSaveDelay() {
+        ApiTokenStats.SAVE_DELAY_SECONDS = saveDelaySeconds;
+    }
+
+    @Test
+    void usesAreWrittenTogether() throws Exception {
+        ApiTokenStats.SAVE_DELAY_SECONDS = 3600;
+        final String ID = UUID.randomUUID().toString();
+        ApiTokenPropertyConfiguration mockConfig = mock(ApiTokenPropertyConfiguration.class);
+        try (MockedStatic<ApiTokenPropertyConfiguration> mocked = mockStatic(ApiTokenPropertyConfiguration.class)) {
+            mocked.when(ApiTokenPropertyConfiguration::get).thenReturn(mockConfig);
+            Mockito.when(mockConfig.isUsageStatisticsEnabled()).thenReturn(true);
+
+            ApiTokenStats tokenStats = createFromFile(tmp);
+            tokenStats.updateUsageForId(ID);
+            tokenStats.updateUsageForId(ID);
+            tokenStats.updateUsageForId(ID);
+            assertFalse(ApiTokenStats.getConfigFile(tmp).exists(), "uses are not written straight away");
+
+            ApiTokenStats.savePendingUsesOfAll();
+            assertEquals(3, createFromFile(tmp).findTokenStatsById(ID).getUseCounter());
+
+            tokenStats.updateUsageForId(ID);
+            assertEquals(3, createFromFile(tmp).findTokenStatsById(ID).getUseCounter());
+            tokenStats.savePendingUses();
+            assertEquals(4, createFromFile(tmp).findTokenStatsById(ID).getUseCounter());
+        }
+    }
+
+    @Test
+    void pendingUsesDoNotCreateARemovedUserFolder() throws Exception {
+        ApiTokenStats.SAVE_DELAY_SECONDS = 3600;
+        ApiTokenPropertyConfiguration mockConfig = mock(ApiTokenPropertyConfiguration.class);
+        try (MockedStatic<ApiTokenPropertyConfiguration> mocked = mockStatic(ApiTokenPropertyConfiguration.class)) {
+            mocked.when(ApiTokenPropertyConfiguration::get).thenReturn(mockConfig);
+            Mockito.when(mockConfig.isUsageStatisticsEnabled()).thenReturn(true);
+
+            File userFolder = new File(tmp, "removed");
+            ApiTokenStats tokenStats = createFromFile(userFolder);
+            tokenStats.updateUsageForId(UUID.randomUUID().toString());
+            tokenStats.savePendingUses();
+            assertFalse(userFolder.exists());
+        }
+    }
 
     @BeforeEach
     void prepareConfig() {
