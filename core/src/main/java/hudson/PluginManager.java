@@ -471,9 +471,10 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                             TaskGraphBuilder g = new TaskGraphBuilder();
 
                             final Map<String, File> inspectedShortNames = new HashMap<>();
+                            final Map<File, TaskGraphBuilder.Handle> inspections = new HashMap<>();
 
                             for (final File arc : archives) {
-                                g.followedBy().notFatal().attains(PLUGINS_LISTED).add("Inspecting plugin " + arc, new Executable() {
+                                inspections.put(arc, g.followedBy().notFatal().attains(PLUGINS_LISTED).add("Inspecting plugin " + arc, new Executable() {
                                     @Override
                                     public void run(Reactor session1) throws Exception {
                                         try {
@@ -502,7 +503,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                                         inspectedShortNames.put(shortName, arc);
                                         return false;
                                     }
-                                });
+                                }));
                             }
 
                             g.followedBy().attains(PLUGINS_LISTED).add("Checking cyclic dependencies", new Executable() {
@@ -555,6 +556,14 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                                     }
                                 }
                             });
+
+                            // Plugins are inspected one at a time, but their archives can be expanded in parallel beforehand
+                            if (strategy instanceof ClassicPluginStrategy classic) {
+                                for (File arc : classic.getArchivesToExpandAhead(archives)) {
+                                    inspections.get(arc).requires(g.notFatal().attains(PLUGINS_LISTED)
+                                            .add("Expanding plugin " + arc, session1 -> classic.expandAhead(arc)));
+                                }
+                            }
 
                             session.addAll(g.discoverTasks(session));
 

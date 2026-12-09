@@ -48,10 +48,13 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.jar.Attributes;
@@ -160,8 +163,7 @@ public class ClassicPluginStrategy implements PluginStrategy {
             if (archive.isDirectory()) { // already expanded
                 expandDir = archive;
             } else {
-                File f = pluginManager.getWorkDir();
-                expandDir =  new File(f == null ? archive.getParentFile() : f, getBaseName(archive.getName()));
+                expandDir = getExpandDir(archive);
                 explode(archive, expandDir);
             }
 
@@ -459,6 +461,43 @@ public class ClassicPluginStrategy implements PluginStrategy {
                     throw new IOException("No such file: " + file);
                 paths.add(file);
             }
+        }
+    }
+
+    private File getExpandDir(File archive) {
+        File workDir = pluginManager.getWorkDir();
+        return new File(workDir == null ? archive.getParentFile() : workDir, getBaseName(archive.getName()));
+    }
+
+    /**
+     * Selects the archives that {@link #expandAhead} can expand at the same time as each other:
+     * archives that are not linked or already expanded, and that do not share an expansion directory.
+     */
+    List<File> getArchivesToExpandAhead(Collection<File> archives) {
+        Map<File, List<File>> byExpandDir = new LinkedHashMap<>();
+        for (File archive : archives) {
+            if (!isLinked(archive) && !archive.isDirectory()) {
+                byExpandDir.computeIfAbsent(getExpandDir(archive), k -> new ArrayList<>()).add(archive);
+            }
+        }
+        List<File> result = new ArrayList<>();
+        for (List<File> sharing : byExpandDir.values()) {
+            if (sharing.size() == 1) {
+                result.add(sharing.get(0));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Expands an archive before {@link #createPluginWrapper} needs it, so that archives can be expanded in parallel.
+     * A failure is left for {@link #createPluginWrapper} to report, as it tries again.
+     */
+    void expandAhead(File archive) {
+        try {
+            explode(archive, getExpandDir(archive));
+        } catch (IOException | RuntimeException e) {
+            LOGGER.log(Level.FINE, e, () -> "Failed to expand " + archive + " ahead of loading it");
         }
     }
 

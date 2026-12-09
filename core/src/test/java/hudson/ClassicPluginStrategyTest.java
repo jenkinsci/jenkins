@@ -25,14 +25,22 @@
 package hudson;
 
 import static jenkins.plugins.DetachedPluginsUtil.DetachedPlugin;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import hudson.util.VersionNumber;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 import jenkins.plugins.DetachedPluginsUtil;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * @author <a href="mailto:tom.fennelly@gmail.com">tom.fennelly@gmail.com</a>
@@ -58,6 +66,23 @@ class ClassicPluginStrategyTest {
         // Neither Maven or subversion should be in the list.
         assertNull(findPlugin("maven-plugin", list));
         assertNull(findPlugin("subversion", list));
+    }
+
+    @Test
+    void archivesToExpandAheadHaveAnExpansionDirectoryOfTheirOwn(@TempDir File plugins, @TempDir File workDir) throws IOException {
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File betaJpi = Files.createFile(plugins.toPath().resolve("beta.jpi")).toFile();
+        File betaHpi = Files.createFile(plugins.toPath().resolve("beta.hpi")).toFile();
+        File gamma = Files.createFile(plugins.toPath().resolve("gamma.jpl")).toFile();
+        File delta = Files.createDirectory(plugins.toPath().resolve("delta")).toFile();
+        File epsilon = Files.createFile(plugins.toPath().resolve("epsilon.hpi")).toFile();
+
+        PluginManager pluginManager = mock(PluginManager.class);
+        when(pluginManager.getWorkDir()).thenReturn(workDir);
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, betaJpi, betaHpi, gamma, delta, epsilon)),
+                containsInAnyOrder(alpha, epsilon));
     }
 
     private DetachedPlugin findPlugin(String shortName, List<DetachedPlugin> list) {
