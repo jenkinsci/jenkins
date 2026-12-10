@@ -130,7 +130,7 @@
   }
 
   .jenkins-button {
-    margin: -10px 0;
+    margin: -0.625rem 0;
   }
 
   &__button,
@@ -162,12 +162,7 @@
     }
 
     .jenkins-button {
-      padding: 0.4rem 0.6rem;
-
-      svg {
-        width: 1.3rem !important;
-        height: 1.3rem !important;
-      }
+      padding: 0.4375rem 0.5rem;
     }
   }
 
@@ -194,12 +189,7 @@
     }
 
     .jenkins-button {
-      padding: 0.3rem 0.5rem;
-
-      svg {
-        width: 1rem !important;
-        height: 1rem !important;
-      }
+      padding: 0.375rem 0.5rem;
     }
   }
 
