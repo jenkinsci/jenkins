@@ -133,7 +133,6 @@
 
   .jenkins-button {
     margin: -0.625rem 0;
-    min-height: 1.75rem;
   }
 
   &__button,
@@ -167,6 +166,7 @@
 
     .jenkins-button {
       padding: 0.4375rem 0.5rem;
+      min-height: 1.75rem;
     }
   }
 
@@ -195,6 +195,7 @@
 
     .jenkins-button {
       padding: 0.375rem 0.5rem;
+      min-height: 1.75rem;
     }
   }
 
