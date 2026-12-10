@@ -307,6 +307,15 @@ class DirScannerTest {
         return Stream.of(
                 Arguments.of("dangling link", "dangling-link", null, true, map("dangling-link", "missing")),
                 Arguments.of("link to itself", "self", null, true, map("self", "self")),
+                Arguments.of("dangling link, trailing wildcard", "dangling-link/**", null, true, map("dangling-link", "missing")),
+                Arguments.of("link to itself, trailing wildcard", "self/**", null, true, map("self", "self")),
+                Arguments.of("link to a directory, trailing wildcard", "linked/**", null, true, map("linked", "real")),
+                Arguments.of("below a dangling link, trailing wildcard", "dangling-link/sub/**", null, true, map()),
+                Arguments.of("wildcard in the prefix, found by Ant", "dangling-*/**", null, true, map("dangling-link", "missing")),
+                Arguments.of("spelled with another case", "DANGLING-LINK", null, true, map()),
+                Arguments.of("spelled with another case, trailing wildcard", "SELF/**", null, true, map()),
+                Arguments.of("both spellings, reported once", "DANGLING-LINK,dangling-link", null, true, map("dangling-link", "missing")),
+                Arguments.of("directory spelled with another case", ".GIT/dangling", null, false, map()),
                 Arguments.of("links in a cycle", "ping,pong", null, true, map("ping", "pong", "pong", "ping")),
                 Arguments.of(
                         "links and files mixed", "foo , dangling-link", null, true, map("foo", FILE, "dangling-link", "missing")),

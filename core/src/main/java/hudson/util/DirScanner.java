@@ -204,9 +204,14 @@ public abstract class DirScanner implements Serializable {
             // sorted: stable output, and the scanner keeps its links in a set
             Set<String> candidates = new TreeSet<>(Arrays.asList(ds.getNotFollowedSymlinks()));
             for (String pattern : includePatterns) {
-                if (!hasWildcards(pattern) && !hasParentSegment(pattern)) {
-                    // only "." segments are dropped: ".." could skip a symlink and change what the path denotes
-                    candidates.add(base.resolve(Path.of(pattern).normalize()).toString());
+                String literal = literalPrefix(pattern);
+                if (literal == null) {
+                    continue;
+                }
+                // only "." segments are dropped: ".." could skip a symlink and change what the path denotes
+                Path relative = Path.of(literal).normalize();
+                if (existsWithExactCase(base, relative)) {
+                    candidates.add(base.resolve(relative).toString());
                 }
             }
             for (String candidate : candidates) {
@@ -252,6 +257,35 @@ public abstract class DirScanner implements Serializable {
 
         private static boolean hasWildcards(String pattern) {
             return pattern.indexOf('*') >= 0 || pattern.indexOf('?') >= 0;
+        }
+
+        /**
+         * The path an include looks up literally: the pattern itself when it has no wildcard, or the part before a
+         * trailing {@code /**}, which also matches that path alone. {@code null} when there is none, or when it has
+         * a {@code ..} segment.
+         */
+        private static String literalPrefix(String pattern) {
+            String deepSuffix = File.separator + SelectorUtils.DEEP_TREE_MATCH;
+            String literal = pattern.endsWith(deepSuffix)
+                    ? pattern.substring(0, pattern.length() - deepSuffix.length())
+                    : pattern;
+            return literal.isEmpty() || hasWildcards(literal) || hasParentSegment(literal) ? null : literal;
+        }
+
+        /**
+         * Whether each name of the relative path is spelled exactly like a directory entry, like Ant's own lookup, since
+         * a case-insensitive filesystem would accept another spelling. Does not go through symlinks.
+         */
+        private static boolean existsWithExactCase(Path base, Path relative) {
+            Path current = base;
+            for (Path name : relative) {
+                String[] entries = Util.isSymlink(current) ? null : current.toFile().list();
+                if (entries == null || !Arrays.asList(entries).contains(name.toString())) {
+                    return false;
+                }
+                current = current.resolve(name);
+            }
+            return true;
         }
 
         /** The patterns normalized like Ant's {@code DirectoryScanner} does, or the fallback when there are none. */
