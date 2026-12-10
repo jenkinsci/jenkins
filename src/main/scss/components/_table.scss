@@ -3,7 +3,7 @@
 .jenkins-table {
   --table-padding: 0.55rem;
   --table-header-padding: calc(
-    (var(--control-height) - 1lh - var(--jenkins-border-width)) / 2
+    (var(--control-height) - 1lh - (var(--jenkins-border-width) * 3)) / 2
   );
 
   position: relative;
