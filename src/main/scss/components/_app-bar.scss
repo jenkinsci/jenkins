@@ -1,11 +1,13 @@
-$sticky-app-bar-offset: 1.3125rem;
-
 .jenkins-app-bar {
+  --sticky-app-bar-offset: calc(
+    var(--section-padding) + var(--jenkins-border-width)
+  );
+
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 0.875rem;
-  min-height: 2.5rem;
+  margin-bottom: var(--section-padding);
+  min-height: var(--control-height);
   gap: var(--section-padding);
   flex-wrap: wrap;
 
@@ -70,14 +72,14 @@ $sticky-app-bar-offset: 1.3125rem;
 
   &--sticky {
     position: sticky;
-    top: calc(var(--header-height) + $sticky-app-bar-offset);
+    top: calc(var(--header-height) + var(--sticky-app-bar-offset));
     z-index: 2;
 
     &::before,
     &::after {
       content: "";
       position: absolute;
-      inset: calc($sticky-app-bar-offset * -1)
+      inset: calc(var(--sticky-app-bar-offset) * -1)
         calc(var(--section-padding) * -1) -0.875rem;
       z-index: -1;
       pointer-events: none;
