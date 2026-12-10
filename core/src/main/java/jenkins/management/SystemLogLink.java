@@ -57,6 +57,11 @@ public class SystemLogLink extends ManagementLink {
         return "log";
     }
 
+    @Override
+    public boolean isSearchScope() {
+        return true;
+    }
+
     @NonNull
     @Override
     public Permission getRequiredPermission() {

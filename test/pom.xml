@@ -109,7 +109,7 @@ THE SOFTWARE.
       <dependency>
         <groupId>org.jenkins-ci.plugins</groupId>
         <artifactId>bouncycastle-api</artifactId>
-        <version>2.30.1.86.2-310.v4655f6742752</version>
+        <version>2.30.1.87-312.v7904f076cdfd</version>
       </dependency>
       <dependency>
         <!-- RequireUpperBoundDeps via mailer and junit -->
@@ -137,7 +137,7 @@ THE SOFTWARE.
       <dependency>
         <groupId>org.jenkins-ci.plugins.workflow</groupId>
         <artifactId>workflow-step-api</artifactId>
-        <version>724.v538c2362b_dfb_</version>
+        <version>730.vdc9cb_b_1ea_43a_</version>
       </dependency>
       <dependency>
         <!-- Required by plugin-util-api -->
@@ -238,13 +238,13 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>credentials</artifactId>
-      <version>1521.v1e4763284417</version>
+      <version>1522.v3c31b_8ea_06fe</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>junit</artifactId>
-      <version>1466.v0643b_53583d2</version>
+      <version>1468.v4c2819b_c82de</version>
       <scope>test</scope>
     </dependency>
     <dependency>

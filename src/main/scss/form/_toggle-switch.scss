@@ -1,19 +1,11 @@
 .jenkins-toggle-switch {
+  --toggle-switch-height: 1.875rem;
+  --toggle-switch-padding: 0.25rem;
+
   position: relative;
   display: inline-block;
 
   &--invert-label {
-    input {
-      &:checked {
-        & + label {
-          &::after {
-            left: unset !important;
-            right: 5px !important;
-          }
-        }
-      }
-    }
-
     label {
       flex-direction: row-reverse;
 
@@ -23,21 +15,16 @@
       }
 
       &::after {
-        left: unset !important;
-        right: 25px;
-      }
-
-      &:active,
-      &:focus {
-        &::after {
-          right: 20px !important;
-        }
+        left: calc(
+          100% - var(--toggle-switch-height) * 5 / 3 +
+            var(--toggle-switch-padding)
+        ) !important;
       }
 
       .jenkins-toggle-switch__label__checked-title,
       .jenkins-toggle-switch__label__unchecked-title {
         left: unset !important;
-        right: calc(50px + 1rem) !important;
+        right: calc(var(--toggle-switch-height) * 5 / 3 + 1rem) !important;
       }
     }
   }
@@ -57,12 +44,18 @@
 
   &:checked + label::before {
     background-color: var(--focus-input-border);
+    box-shadow:
+      inset 0 0 0 1px
+        color-mix(in sRGB, var(--text-color-secondary) 9%, transparent),
+      inset 0 10px 10px color-mix(in sRGB, white 1.5%, transparent),
+      0 2px 2px color-mix(in sRGB, var(--focus-input-border) 4%, transparent),
+      var(--form-input-glow);
   }
 
   &:checked {
     & + label {
       &::after {
-        left: 25px;
+        translate: calc(var(--toggle-switch-height) * 2 / 3) 0;
         mask-image: url("../images/svgs/mask-toggle-switch__checked.svg");
       }
 
@@ -70,14 +63,19 @@
       &:focus {
         &::before {
           box-shadow:
-            inset 0 0 0 1.5px
+            inset 0 0 0 1px
               color-mix(in sRGB, var(--text-color-secondary) 9%, transparent),
+            inset 0 10px 10px color-mix(in sRGB, white 1.5%, transparent),
+            0 2px 2px
+              color-mix(in sRGB, var(--focus-input-border) 4%, transparent),
             var(--form-input-glow--focus);
         }
 
         &::after {
-          left: 20px;
-          width: 25px;
+          translate: calc(
+              var(--toggle-switch-height) * 2 / 3 - var(--toggle-switch-padding)
+            )
+            0;
         }
       }
 
@@ -105,7 +103,7 @@
   justify-content: flex-start;
   margin: 0;
   cursor: pointer;
-  line-height: 30px;
+  line-height: var(--toggle-switch-height);
   font-weight: var(--form-label-font-weight);
   user-select: none;
 
@@ -113,34 +111,39 @@
     display: inline-block;
     content: "";
     position: relative;
-    min-width: 50px;
-    min-height: 30px;
+    flex: none;
+    height: var(--toggle-switch-height);
+    aspect-ratio: 5 / 3;
     background: var(--input-border);
-    border-radius: 19px;
+    border-radius: calc(var(--toggle-switch-height) / 2);
     transition: var(--standard-transition);
     margin-right: 1rem;
     box-shadow:
-      inset 0 0 0 1.5px
+      inset 0 0 0 1px
         color-mix(in sRGB, var(--text-color-secondary) 9%, transparent),
       var(--form-input-glow);
   }
 
   &::after {
+    --thumb-size: calc(
+      var(--toggle-switch-height) - var(--toggle-switch-padding) * 2
+    );
+
     content: "";
     display: flex;
     align-items: center;
     justify-content: center;
     position: absolute;
-    top: 5px;
-    left: 5px;
-    width: 20px;
-    height: 20px;
-    background: var(--background);
-    mask-size: 60px 60px;
+    top: var(--toggle-switch-padding);
+    left: var(--toggle-switch-padding);
+    width: var(--thumb-size);
+    height: var(--thumb-size);
+    background: var(--card-background);
+    mask-size: calc(var(--thumb-size) * 3);
     mask-position: center;
     border-radius: 100px;
     transition: var(--standard-transition);
-    box-shadow: 0 0 0 1.5px
+    box-shadow: 0 0 0 1px
       color-mix(in sRGB, var(--text-color-secondary) 9%, transparent);
   }
 
@@ -152,15 +155,14 @@
   &:focus {
     &::before {
       box-shadow:
-        inset 0 0 0 1.5px
+        inset 0 0 0 1px
           color-mix(in sRGB, var(--text-color-secondary) 9%, transparent),
         0 0 0 var(--focus-ring-width)
           color-mix(in sRGB, var(--text-color-secondary) 25%, transparent);
     }
 
     &::after {
-      left: 5px;
-      width: 25px;
+      width: calc(var(--thumb-size) + var(--toggle-switch-padding));
     }
   }
 
@@ -171,7 +173,7 @@
   .jenkins-toggle-switch__label__checked-title,
   .jenkins-toggle-switch__label__unchecked-title {
     position: absolute;
-    left: calc(50px + 1rem);
+    left: calc(var(--toggle-switch-height) * 5 / 3 + 1rem);
     transition: opacity 0.4s;
     user-select: none;
   }

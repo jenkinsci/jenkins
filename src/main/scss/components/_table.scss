@@ -2,6 +2,9 @@
 
 .jenkins-table {
   --table-padding: 0.55rem;
+  --table-header-padding: calc(
+    (var(--control-height) - 1lh - (var(--jenkins-border-width) * 3)) / 2
+  );
 
   position: relative;
   width: 100%;
@@ -24,8 +27,7 @@
       & > th {
         color: var(--table-header-foreground);
         text-align: left;
-        padding-top: calc(var(--table-padding) * 0.9);
-        padding-bottom: calc((var(--table-padding) * 0.9) + 2px);
+        padding-block: var(--table-header-padding);
         padding-left: 1.6rem;
         font-size: var(--font-size-sm);
         font-weight: var(--font-bold-weight);
@@ -130,15 +132,7 @@
   }
 
   .jenkins-button {
-    margin: -10px 0;
-    padding: 0.5rem 0.75rem;
-    min-height: 1.75rem;
-
-    // Increase the size of symbols compared to regular buttons
-    svg {
-      width: 1.5rem !important;
-      height: 1.5rem !important;
-    }
+    margin: -0.625rem 0;
   }
 
   &__button,
@@ -153,6 +147,7 @@
 
   &--medium {
     --table-padding: 0.4rem !important;
+    --table-header-padding: calc((var(--table-padding) * 0.9) + 1px);
 
     tbody > tr > td {
       height: 40px;
@@ -170,12 +165,8 @@
     }
 
     .jenkins-button {
-      padding: 0.4rem 0.6rem;
-
-      svg {
-        width: 1.3rem !important;
-        height: 1.3rem !important;
-      }
+      padding: 0.4375rem 0.5rem;
+      min-height: 1.75rem;
     }
   }
 
@@ -185,6 +176,7 @@
 
   &--small {
     --table-padding: 0.2rem;
+    --table-header-padding: calc((var(--table-padding) * 0.9) + 1px);
 
     tbody > tr > td {
       height: 34px;
@@ -202,12 +194,8 @@
     }
 
     .jenkins-button {
-      padding: 0.3rem 0.5rem;
-
-      svg {
-        width: 1rem !important;
-        height: 1rem !important;
-      }
+      padding: 0.375rem 0.5rem;
+      min-height: 1.75rem;
     }
   }
 
