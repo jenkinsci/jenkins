@@ -72,8 +72,6 @@ class SlaveTest {
 
     private JenkinsRule j;
 
-    private final LogRecorder logging = new LogRecorder().record(Slave.class, Level.WARNING).capture(10);
-
     @BeforeEach
     void setUp(JenkinsRule rule) {
         j = rule;
