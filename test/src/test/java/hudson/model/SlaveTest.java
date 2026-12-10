@@ -95,9 +95,11 @@ class SlaveTest {
      */
     @Test
     void deprecatedConstructorDoesNotWarnAboutReadResolve() throws Exception {
-        DumbSlave s = new DumbSlave("deprecated-ctor", "", j.createTmpDir().getPath(), "1", Node.Mode.NORMAL, "a b", j.createComputerLauncher(null), RetentionStrategy.NOOP, List.of());
-        assertEquals("a b", s.getLabelString());
-        assertThat(logging.getMessages(), not(hasItem(containsString("overrides readResolve()"))));
+       try (LogRecorder logging = new LogRecorder().record(Slave.class, Level.WARNING).capture(10)) {
+           DumbSlave s = new DumbSlave("deprecated-ctor", "", j.createTmpDir().getPath(), "1", Node.Mode.NORMAL, "a b", j.createComputerLauncher(null), RetentionStrategy.NOOP, List.of());
+           assertEquals("a b", s.getLabelString());
+           assertThat(logging.getMessages(), not(hasItem(containsString("overrides readResolve()"))));
+       }
     }
 
     /**
