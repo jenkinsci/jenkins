@@ -519,6 +519,11 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+
   .app-build-item__badges + & {
     line-clamp: 1;
     -webkit-line-clamp: 1;
