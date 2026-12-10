@@ -133,7 +133,7 @@
 .app-parameters-dialog {
   display: flex;
   flex-direction: column;
-  gap: dialogs.$jenkins-dialog-padding;
+  gap: var(--section-padding);
 
   & > * {
     margin-bottom: 0;

@@ -1,15 +1,11 @@
 @use "../abstracts/mixins";
 
-$jenkins-dialog-padding: 1.125rem;
-
 .jenkins-dialog {
   @include mixins.overlay-surface;
 
+  --bottom-app-bar-padding: var(--section-padding);
+
   position: fixed;
-
-  --section-padding: #{$jenkins-dialog-padding};
-  --bottom-app-bar-padding: #{$jenkins-dialog-padding};
-
   border-radius: 1rem;
   animation: jenkins-dialog-animate-in 0.25s cubic-bezier(0, 0.68, 0.5, 1.5);
   overflow: hidden;
@@ -38,7 +34,7 @@ $jenkins-dialog-padding: 1.125rem;
     align-items: center;
     font-size: 1rem;
     font-weight: var(--font-bold-weight);
-    padding: $jenkins-dialog-padding;
+    padding: var(--section-padding);
     color: var(--text-color);
     overflow-wrap: anywhere;
     text-box: cap alphabetic;
@@ -60,7 +56,7 @@ $jenkins-dialog-padding: 1.125rem;
   &__contents {
     overflow-y: auto;
     overflow-wrap: break-word;
-    padding: 0 $jenkins-dialog-padding $jenkins-dialog-padding;
+    padding: 0 var(--section-padding) var(--section-padding);
     max-height: 75vh;
 
     .jenkins-dialog__buttons {
