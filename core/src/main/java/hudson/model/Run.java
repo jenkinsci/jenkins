@@ -57,6 +57,8 @@ import hudson.model.Descriptor.FormException;
 import hudson.model.listeners.RunListener;
 import hudson.model.listeners.SaveableListener;
 import hudson.model.queue.SubTask;
+import hudson.search.FixedSet;
+import hudson.search.SearchIndex;
 import hudson.search.SearchIndexBuilder;
 import hudson.security.ACL;
 import hudson.security.AccessControlled;
@@ -130,8 +132,12 @@ import jenkins.model.details.DetailFactory;
 import jenkins.model.details.DurationDetail;
 import jenkins.model.details.KeptForeverDetail;
 import jenkins.model.details.TimestampDetail;
+import jenkins.model.experimentalflags.NewBuildPageUserExperimentalFlag;
 import jenkins.model.lazy.BuildReference;
 import jenkins.model.lazy.LazyBuildMixIn;
+import jenkins.run.OverviewTab;
+import jenkins.search.SearchGroup;
+import jenkins.search.SearchScope;
 import jenkins.security.MasterToSlaveCallable;
 import jenkins.security.XStreamNotDeserializable;
 import jenkins.security.stapler.StaplerNotDispatchable;
@@ -142,6 +148,7 @@ import net.sf.json.JSONObject;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.jelly.XMLOutput;
 import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.DoNotUse;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.HttpResponse;
@@ -172,7 +179,7 @@ import org.springframework.security.core.Authentication;
  */
 @ExportedBean
 public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, RunT>>
-        extends Actionable implements ExtensionPoint, Comparable<RunT>, AccessControlled, PersistenceRoot, DescriptorByNameOwner, OnMaster, StaplerProxy, HistoricalBuild, WithConsoleUrl {
+        extends Actionable implements ExtensionPoint, Comparable<RunT>, AccessControlled, PersistenceRoot, DescriptorByNameOwner, OnMaster, StaplerProxy, HistoricalBuild, WithConsoleUrl, SearchScope {
 
     /**
      * The original {@link Queue.Item#getId()} has not yet been mapped onto the {@link Run} instance.
@@ -1045,7 +1052,28 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
 
     @Override
     public final @NonNull String getSearchUrl() {
-        return getNumber() + "/";
+        return "/" + getUrl();
+    }
+
+    @NonNull
+    @Override
+    @Restricted(Beta.class)
+    public SearchIndex getScopedSearchIndex() {
+        if (!new NewBuildPageUserExperimentalFlag().getFlagValue()) {
+            return new FixedSet(new OverviewTab(this));
+        }
+
+        return new FixedSet(getRunTabs());
+    }
+
+    @Override
+    public String getSearchIcon() {
+        return "symbol-status-" + getIconColor().getIconName();
+    }
+
+    @Override
+    public SearchGroup getSearchGroup() {
+        return SearchGroup.get(SearchGroup.RunSearchGroup.class);
     }
 
     /**

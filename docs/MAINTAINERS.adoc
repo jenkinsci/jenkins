@@ -32,7 +32,7 @@ Remoting updates in the core are subject to the process though.
 === Roles
 
 * Contributor
-* Issue Triage Team Member 
+* Issue Triage Team Member
 * Core Pull Request Reviewer
 * Core Maintainer
 ** Pull Request Assignee
@@ -41,6 +41,7 @@ Remoting updates in the core are subject to the process though.
 **Contributors** submit pull requests to the Jenkins core and review changes submitted by others.
 There are no special preconditions to do so.
 Anyone is welcome to contribute.
+Please follow the instructions in the link:https://github.com/jenkinsci/jenkins#contributing-ov-file[contributing guide] and in the link:https://github.com/jenkinsci/jenkins/issues/26359[must read first issue].
 
 **Issues Triage Team Members** review the incoming issues submitted in GitHub:
 bug reports, requests for enhancement, etc.
@@ -69,7 +70,7 @@ Team members get `Write` permissions in the Jenkins core repository, and they al
 
 * **Contributors**. Anyone can participate.
   There is no precondition except having a GitHub account, just submit pull requests or comment on existing ones!
-* **Core Pull Request Reviewers** can be nominated by contributors in the link:https://groups.google.com/d/forum/jenkinsci-dev[developer mailing list]. 
+* **Core Pull Request Reviewers** can be nominated by contributors in the link:https://groups.google.com/d/forum/jenkinsci-dev[developer mailing list].
 Self-nomination is fine.
 The Decision is made by a consensus in the mailing list or via voting at the link:https://www.jenkins.io/project/governance-meeting/[governance meeting].
 * **Core Maintainers** - same process as for Core PR reviewers.
@@ -105,7 +106,7 @@ When the motivation of the pull request is unclear, incomplete, or not entirely 
 
 ==== Ensuring Compatibility
 
-The Jenkins project has a long history of backward compatibility.
+The Jenkins project has a long history of link:https://www.jenkins.io/project/governance/#compatibility-matters[backward compatibility].
 We accept breaking changes when it is needed (security fixes, feature deprecation and removal, etc.),
 but ultimately the project's goal is to retain as much compatibility as possible.
 It includes both feature compatibility and binary/API compatibility which is important for the plugin ecosystem.
@@ -143,9 +144,9 @@ and we do not enforce a single code style across the codebase at the moment.
 ==== Building consensus
 
 Not all changes are discussed before they are submitted as pull requests.
-Developer mailing lists, issues and JEPs are used for discussions,
+Developer mailing lists, issues and link:https://github.com/jenkinsci/jep/[Jenkins enhancement proposals] are used for discussions,
 but sometimes the changes go straight to the pull requests.
-And we are fine with that, especially for small patches.
+We are fine with that, especially for small patches.
 Pull requests often become a venue to discuss feasibility, underlying technical decisions and design.
 We are fine with that as well.
 The pull request can be marked with `needs-more-review` to get more eyes on the change.
@@ -301,7 +302,7 @@ An example rejection message is as follows:
 
 Code reviews do NOT pursue the following goals:
 
-* Accepting/merging any pull request. 
+* Accepting/merging any pull request.
   Not everything is going to be merged, and reviewers are expected to focus on the Jenkins ecosystem integrity first.
   We guide contributors and help them to get their changes integrated, but it needs cooperation on both sides.
   It is **fine** to close invalid and inactive pull requests if there is no activity by a submitter or other contributors.
@@ -378,7 +379,7 @@ Initial issue triage has the following objectives:
   For support requests, users are expected to use the link:https://community.jenkins.io/c/using-jenkins/support/8[community forum],
   link:https://www.jenkins.io/mailing-lists[mailing lists],
   link:https://www.jenkins.io/chat/[chats] and other resources (e.g. Stackoverflow).
-  It is fine to link users to link:https://github.com/jenkinsci/.github/blob/master/SUPPORT.md[this page]. 
+  It is fine to link users to link:https://github.com/jenkinsci/.github/blob/master/SUPPORT.md[this page].
 * **Resolve duplicates**.
   It is often that the same issue is already reported in the Jenkins issue tracker.
   Newly reported duplicates can be just closed as duplicate and linked to the original issue.
@@ -442,8 +443,8 @@ triage team members are not responsible for handling the ticket after initial tr
 
 Other materials which might help:
 
-* link:https://www.jenkins.io/participate/code/[Contribute to Jenkins / Code] or 
-  link:https://github.com/jenkinsci/jenkins/blob/master/CONTRIBUTING.md[Contributing to the Jenkins Core] - 
+* link:https://www.jenkins.io/participate/code/[Contribute to Jenkins / Code] or
+  link:https://github.com/jenkinsci/jenkins/blob/master/CONTRIBUTING.md[Contributing to the Jenkins Core] -
   extended version of "feel free to contribute".
 * link:https://github.com/jenkinsci/.github/blob/master/SUPPORT.md[Jenkins Support Disclaimer Page] -
 for those requesters who expect quick response and SLA.
@@ -461,7 +462,7 @@ when it gets ugly.
 Merge process can be initiated once a pull request matches the requirements:
 
 * Pull request is compliant with requirements to submitters (see the link:/.github/PULL_REQUEST_TEMPLATE.md[pull request template])
-* There are at least 2 approvals for the pull request and no outstanding requests for change
+* There is at least 1 approval for the pull request and no outstanding requests for change
 * Conversations in the pull request are over OR it is explicit that a reviewer does not block the change (often indicated by line comments attached to an approving PR review, or by using the term "nit", from "nit-picking")
 * Changelog entries in the PR title and/or _Proposed changelog entries_ are correct and reflect the current, final state of the PR
 * Proper changelog labels are set so that the changelog can be generated automatically.
@@ -503,9 +504,8 @@ LTS backporting, if needed, will be handled separately by the release team.
   as long as both author and approver have write access to the repository.
   Note that the 24-hour waiting period still applies.
 * 24 hours waiting period after adding the `ready-for-merge` label is not required for:
-//TODO(oleg_nenashev): Define "trivial" better to avoid loopholes
 ** changes that do not result in changes to the primary functionality, such as typo fixes in documentation or localization files
-** changes that do not affect the production code: Jenkinsfile tweaks, tools inside the repo, etc. 
+** changes that do not affect the production code: Jenkinsfile tweaks, tools inside the repo, etc.
 ** broken master build
 
 === Squashing pull requests OR not?
@@ -522,10 +522,10 @@ When do we merge pull requests as is?
 * There is only one commit with a reasonable commit message
 * There are multiple atomic commits. Each commit has a reasonable message and can be compiled on its own
 ** Example:
-*** **Commit 1**: `[JENKINS-1234] - Reproduce the issue in tests`
-*** **Commit 2**: `[JENKINS-1234] - Fix the issue by updating Foo` 
+*** **Commit 1**: `Reproduce the issue in tests`
+*** **Commit 2**: `Fix the issue by updating Foo`
 * There are multiple commit authors who expressed the desire to keep commit history as is.
-  By default, we do not consider multiple authors as a blocker for squash, because GitHub now 
+  By default, we do not consider multiple authors as a blocker for squash, because GitHub now
   link:https://help.github.com/en/github/committing-changes-to-your-project/creating-a-commit-with-multiple-authors[supports co-authors]
 
 When do we squash commits?
