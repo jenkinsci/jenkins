@@ -189,18 +189,7 @@
   }
 }
 
-// Experimental UI
-// Temporary classes will be adjusted and renamed in the future
-// Not for external use
-
-.app-temporary-skeleton {
-  background: var(--button-background);
-  border: var(--jenkins-border--subtle);
-  border-radius: var(--form-input-border-radius);
-  animation: pulse-skeleton 2s both ease-in-out infinite;
-}
-
-.app-temporary-list {
+.jenkins-item-list {
   display: flex;
   flex-direction: column;
   border-radius: var(--form-input-border-radius);
@@ -208,6 +197,13 @@
   border: var(--jenkins-border);
   margin-bottom: var(--section-padding);
   box-shadow: var(--elevation-2-box-shadow);
+
+  &__skeleton {
+    background: var(--button-background);
+    border: var(--jenkins-border--subtle);
+    border-radius: var(--form-input-border-radius);
+    animation: pulse-skeleton 2s both ease-in-out infinite;
+  }
 
   &__item {
     --tertiary-color: var(--text-color-secondary);
@@ -226,21 +222,21 @@
     }
 
     &:has(
-      a.app-temporary-list__item__label:active,
-      a.app-temporary-list__item__label:focus-visible
+      a.jenkins-item-list__item__label:active,
+      a.jenkins-item-list__item__label:focus-visible
     ) {
       border-bottom-color: transparent;
       border-radius: calc(var(--form-input-border-radius) / 2);
     }
 
-    &:has(a.app-temporary-list__item__label) {
+    &:has(a.jenkins-item-list__item__label) {
       &:hover {
         --tertiary-color: var(--text-color);
 
         background: var(--button-background);
       }
 
-      &:has(.app-temporary-list__item__label:active) {
+      &:has(.jenkins-item-list__item__label:active) {
         background: var(--button-background--hover);
         box-shadow:
           0 0 0 var(--jenkins-border-width)
@@ -262,7 +258,7 @@
             );
       }
 
-      &:has(.app-temporary-list__item__label:focus-visible) {
+      &:has(.jenkins-item-list__item__label:focus-visible) {
         background: var(--button-background--hover);
         box-shadow: var(--focus-ring--keyboard) !important;
       }
@@ -485,7 +481,7 @@
     display: none;
   }
 
-  & > .app-temporary-list__item__actions {
+  & > .jenkins-item-list__item__actions {
     flex: none;
     margin-left: auto;
   }

@@ -471,13 +471,13 @@ class FolderDashboardTest {
     }
 
     private static List<String> rowLabels(HtmlPage page) {
-        return page.querySelectorAll(".app-temporary-list__item__label").stream()
+        return page.querySelectorAll(".jenkins-item-list__item__label").stream()
                 .map(n -> n.getTextContent().trim().replaceAll("\\s+", " "))
                 .toList();
     }
 
     private static List<String> sectionLabels(HtmlPage page, String section) {
-        return page.querySelectorAll("[data-section=" + section + "] .app-temporary-list__item__label").stream()
+        return page.querySelectorAll("[data-section=" + section + "] .jenkins-item-list__item__label").stream()
                 .map(n -> n.getTextContent().trim().replaceAll("\\s+", " "))
                 .toList();
     }
