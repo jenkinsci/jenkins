@@ -575,6 +575,25 @@ class DirScannerTest {
                 Arguments.of("several dot segments", "**", "./sub/../.", everything));
     }
 
+    /** {@code root/alias/..} denotes {@code outside} because alias is a symlink: it must not be read as {@code root}. */
+    @ParameterizedTest(name = "include {0}")
+    @ValueSource(strings = {"**", "item"})
+    @DisabledOnOs(OS.WINDOWS)
+    void globShouldKeepTheMeaningOfASymlinkBeforeDotDotInTheScanRoot(String includes) throws Exception {
+        Path parent = newDirectory();
+        Files.createDirectories(parent.resolve("root"));
+        Files.createDirectories(parent.resolve("outside/child"));
+        Files.createSymbolicLink(parent.resolve("root/alias"), Path.of("../outside/child"));
+        Files.createSymbolicLink(parent.resolve("root/item"), Path.of("unrelated"));
+        Files.createSymbolicLink(parent.resolve("outside/item"), Path.of("wanted"));
+        Map<String, String> actual = new TreeMap<>();
+
+        new DirScanner.Glob(includes, null, true, NO_FOLLOW_REPORT)
+                .scan(new File(parent.toFile(), "root/alias/.."), new RecordingFileVisitor(actual, true));
+
+        assertEquals(map("item", "wanted"), actual);
+    }
+
     private File populateSymlinks() throws IOException {
         Path root = newDirectory();
         Files.createDirectories(root.resolve("DIR"));

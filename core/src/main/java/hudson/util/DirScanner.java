@@ -186,9 +186,9 @@ public abstract class DirScanner implements Serializable {
          */
         private void scanNotFollowedSymlinks(File dir, FileSet fs, DirectoryScanner ds, FileVisitor visitor)
                 throws IOException {
-            // normalized, like the candidates below: the scan root may be written with dot segments
-            Path base = dir.getAbsoluteFile().toPath().normalize();
-            if (Files.isSymbolicLink(base)) {
+            // Not normalized: with a scan root such as link/.., the dot segments must keep their filesystem meaning
+            Path base = dir.getAbsoluteFile().toPath();
+            if (Util.isSymlink(base)) {
                 return; // Ant does not scan a symlinked base directory: nothing is reported relative to it
             }
             Project project = fs.getProject();
@@ -204,12 +204,13 @@ public abstract class DirScanner implements Serializable {
             // sorted: stable output, and the scanner keeps its links in a set
             Set<String> candidates = new TreeSet<>(Arrays.asList(ds.getNotFollowedSymlinks()));
             for (String pattern : includePatterns) {
-                if (!hasWildcards(pattern)) {
-                    candidates.add(base.resolve(pattern).toString());
+                if (!hasWildcards(pattern) && !hasParentSegment(pattern)) {
+                    // only "." segments are dropped: ".." could skip a symlink and change what the path denotes
+                    candidates.add(base.resolve(Path.of(pattern).normalize()).toString());
                 }
             }
             for (String candidate : candidates) {
-                Path link = Path.of(candidate).normalize();
+                Path link = Path.of(candidate);
                 if (!isSymlinkBelow(base, link)) {
                     continue;
                 }
@@ -221,15 +222,15 @@ public abstract class DirScanner implements Serializable {
         }
 
         /**
-         * Whether the (normalized) path is a symlink strictly inside the base directory, reached without going
-         * through another symlink.
+         * Whether the path is a symlink strictly inside the base directory, reached without going through another
+         * symlink (or NTFS junction).
          */
         private static boolean isSymlinkBelow(Path base, Path link) {
             if (!link.startsWith(base) || link.equals(base)) {
                 return false;
             }
             for (Path parent = link.getParent(); parent != null && !parent.equals(base); parent = parent.getParent()) {
-                if (Files.isSymbolicLink(parent)) {
+                if (Util.isSymlink(parent)) {
                     return false;
                 }
             }
@@ -238,6 +239,15 @@ public abstract class DirScanner implements Serializable {
 
         private static boolean matchesAny(String[] patterns, String relative) {
             return Arrays.stream(patterns).anyMatch(pattern -> SelectorUtils.matchPath(pattern, relative));
+        }
+
+        private static boolean hasParentSegment(String pattern) {
+            for (Path element : Path.of(pattern)) {
+                if ("..".equals(element.toString())) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static boolean hasWildcards(String pattern) {
