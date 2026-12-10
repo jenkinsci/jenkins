@@ -12,6 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
@@ -203,6 +206,7 @@ public abstract class DirScanner implements Serializable {
             }
             // sorted: stable output, and the scanner keeps its links in a set
             Set<String> candidates = new TreeSet<>(Arrays.asList(ds.getNotFollowedSymlinks()));
+            Map<Path, Set<String>> listings = new HashMap<>();
             for (String pattern : includePatterns) {
                 String literal = literalPrefix(pattern);
                 if (literal == null) {
@@ -210,7 +214,7 @@ public abstract class DirScanner implements Serializable {
                 }
                 // only "." segments are dropped: ".." could skip a symlink and change what the path denotes
                 Path relative = Path.of(literal).normalize();
-                if (existsWithExactCase(base, relative)) {
+                if (existsWithExactCase(base, relative, listings)) {
                     candidates.add(base.resolve(relative).toString());
                 }
             }
@@ -261,14 +265,15 @@ public abstract class DirScanner implements Serializable {
 
         /**
          * The path an include looks up literally: the pattern itself when it has no wildcard, or the part before a
-         * trailing {@code /**}, which also matches that path alone. {@code null} when there is none, or when it has
+         * trailing {@code /**} components, which also match that path alone. {@code null} when there is none, or when it has
          * a {@code ..} segment.
          */
         private static String literalPrefix(String pattern) {
             String deepSuffix = File.separator + SelectorUtils.DEEP_TREE_MATCH;
-            String literal = pattern.endsWith(deepSuffix)
-                    ? pattern.substring(0, pattern.length() - deepSuffix.length())
-                    : pattern;
+            String literal = pattern;
+            while (literal.endsWith(deepSuffix)) {
+                literal = literal.substring(0, literal.length() - deepSuffix.length());
+            }
             return literal.isEmpty() || hasWildcards(literal) || hasParentSegment(literal) ? null : literal;
         }
 
@@ -276,16 +281,21 @@ public abstract class DirScanner implements Serializable {
          * Whether each name of the relative path is spelled exactly like a directory entry, like Ant's own lookup, since
          * a case-insensitive filesystem would accept another spelling. Does not go through symlinks.
          */
-        private static boolean existsWithExactCase(Path base, Path relative) {
+        private static boolean existsWithExactCase(Path base, Path relative, Map<Path, Set<String>> listings) {
             Path current = base;
             for (Path name : relative) {
-                String[] entries = Util.isSymlink(current) ? null : current.toFile().list();
-                if (entries == null || !Arrays.asList(entries).contains(name.toString())) {
+                if (!listings.computeIfAbsent(current, Glob::entries).contains(name.toString())) {
                     return false;
                 }
                 current = current.resolve(name);
             }
             return true;
+        }
+
+        /** The names in the directory, none when it is a symlink or cannot be read. Listed once per scan. */
+        private static Set<String> entries(Path directory) {
+            String[] names = Util.isSymlink(directory) ? null : directory.toFile().list();
+            return names == null ? Set.of() : new HashSet<>(Arrays.asList(names));
         }
 
         /** The patterns normalized like Ant's {@code DirectoryScanner} does, or the fallback when there are none. */
