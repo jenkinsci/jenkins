@@ -84,6 +84,14 @@ public class SearchTest {
     }
 
     @Test
+    void testCommandBarAriaLabel() throws Exception {
+        HtmlPage page = j.createWebClient().goTo("");
+
+        HtmlInput search = page.querySelector("#command-bar");
+        assertEquals("Search", search.getAttribute("aria-label"));
+    }
+
+    @Test
     void testFailure() throws Exception {
         HtmlPage page = j.createWebClient().goTo("");
 
