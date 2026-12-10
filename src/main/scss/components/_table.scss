@@ -14,7 +14,6 @@
   border-bottom-width: var(--jenkins-border-width);
   border-spacing: 0 var(--jenkins-border-width);
   background-clip: padding-box;
-  margin-top: calc(var(--jenkins-border-width) * -2);
   margin-bottom: var(--section-padding);
   box-shadow: var(--elevation-2-box-shadow);
 
@@ -134,6 +133,7 @@
 
   .jenkins-button {
     margin: -0.625rem 0;
+    min-height: 1.75rem;
   }
 
   &__button,
