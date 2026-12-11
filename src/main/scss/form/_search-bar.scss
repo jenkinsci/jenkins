@@ -6,7 +6,7 @@
 }
 
 .jenkins-search {
-  --search-bar-height: 2.375rem;
+  --search-bar-height: var(--control-height);
 
   position: relative;
   display: grid;
@@ -228,11 +228,7 @@
       border-radius: var(--form-input-border-radius);
       z-index: -1;
       backdrop-filter: blur(20px);
-      box-shadow: 0 0 var(--section-padding) var(--background);
-
-      @supports not (backdrop-filter: blur(20px)) {
-        background: var(--background);
-      }
+      box-shadow: 0 0 var(--section-padding) var(--body-background-top);
     }
   }
 
