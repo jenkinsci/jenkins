@@ -724,7 +724,6 @@ class PluginManagerTest {
 
     @Test
     @Issue("JENKINS-64840")
-    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "TODO: Implement this test on Windows")
     void filteringMultipleTokens() throws Throwable {
         session.then(r -> {
             PersistedList<UpdateSite> sites = r.jenkins.getUpdateCenter().getSites();
