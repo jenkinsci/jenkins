@@ -225,13 +225,30 @@ $command-palette-padding: 0.375rem;
       justify-content: flex-start;
       padding: 0.625rem;
       border-radius: calc(1rem - $command-palette-padding);
-      color: var(--text-color) !important;
+
+      &:not([class*="-color"]) {
+        color: var(--text-color) !important;
+      }
+
+      &[class*="-color"] {
+        --item-background--hover: oklch(from currentColor l c h / 0.15);
+        --item-background--active: oklch(from currentColor l c h / 0.25);
+        --item-box-shadow--focus: oklch(from currentColor l c h / 0.125);
+      }
 
       &--hover {
         &::before {
           background-color: var(--item-background--hover);
           border: var(--jenkins-border) !important;
         }
+
+        &[class*="-color"]::before {
+          border: var(--jenkins-border--inherit-subtle) !important;
+        }
+      }
+
+      &[class*="-color"] &__icon {
+        color: inherit;
       }
 
       &__icon {
