@@ -58,7 +58,7 @@ class AtomicFileWriterTest {
         // Check Posix calls are supported (to avoid running this test on Windows for instance)
         boolean posixSupported = true;
         try {
-            Files.getPosixFilePermissions(tmp.toPath());
+            Files.getPosixFilePermissions(Path.of("."));
         } catch (UnsupportedOperationException e) {
             posixSupported = false;
         }
