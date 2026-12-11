@@ -72,6 +72,11 @@ public class AppearanceGlobalConfiguration extends ManagementLink {
     }
 
     @Override
+    public boolean hasRequiredPermission() {
+        return Jenkins.get().hasAnyPermission(Jenkins.MANAGE, Jenkins.SYSTEM_READ);
+    }
+
+    @Override
     public String getIconFileName() {
         return "symbol-brush-outline";
     }
