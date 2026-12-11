@@ -201,6 +201,8 @@ public abstract class Slave extends Node implements Serializable {
         this.numExecutors = numExecutors;
         this.mode = mode;
         this.remoteFS = Util.fixNull(remoteFS).trim();
+        // As in Slave(String, String, ComputerLauncher): _setLabelString reads the current labels first.
+        this.labelAtomSet = Collections.unmodifiableSet(Label.parse(label));
         _setLabelString(labelString);
         this.launcher = launcher;
         this.retentionStrategy = retentionStrategy;
