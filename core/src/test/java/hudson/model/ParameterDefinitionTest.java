@@ -2,9 +2,15 @@ package hudson.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import hudson.util.Secret;
+import net.sf.json.JSONObject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.kohsuke.stapler.StaplerRequest2;
 
 class ParameterDefinitionTest {
 
@@ -43,6 +49,23 @@ class ParameterDefinitionTest {
         ExtendStringParameterDefinition epd = new ExtendStringParameterDefinition("spd", "default", "desc");
         assertNotEquals(pd, spd1);
         assertNotEquals(epd, spd1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void trimTextParameterValues(boolean trim) {
+        TextParameterDefinition definition = new TextParameterDefinition("text", "  default  ", null);
+        definition.setTrim(trim);
+
+        String input = "  first\n  second  ";
+        TextParameterValue expected = new TextParameterValue("text", trim ? "first\n  second" : input);
+        assertEquals(new TextParameterValue("text", trim ? "default" : "  default  "), definition.getDefaultParameterValue());
+        assertEquals(expected, definition.createValue(input));
+
+        StaplerRequest2 request = mock(StaplerRequest2.class);
+        JSONObject form = new JSONObject();
+        when(request.bindJSON(TextParameterValue.class, form)).thenReturn(new TextParameterValue("text", input));
+        assertEquals(expected, definition.createValue(request, form));
     }
 
     @Test
