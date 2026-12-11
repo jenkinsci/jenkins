@@ -3,8 +3,8 @@ import debounce from "lodash/debounce";
 const PAGE_SELECTOR = ".app-dashboard-items__page";
 // Rows of a list or group, leaving out those inside the folders expanded in it
 const OWN_ROWS = `:scope > ${PAGE_SELECTOR} > [data-id]`;
-const ROW_SELECTOR = ".app-temporary-list__item";
-const LABEL_SELECTOR = ".app-temporary-list__item__label";
+const ROW_SELECTOR = ".jenkins-item-list__item";
+const LABEL_SELECTOR = ".jenkins-item-list__item__label";
 const NAME_SELECTOR = ".app-dashboard-items__name";
 const TOGGLE_SELECTOR = ".app-dashboard-items__toggle";
 const CHILDREN_CLASS = "app-dashboard-items__children";
