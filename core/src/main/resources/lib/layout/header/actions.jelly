@@ -1,5 +1,5 @@
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:h="/lib/layout/header" xmlns:l="/lib/layout" xmlns:st="jelly:stapler" xmlns:x="jelly:xml">
+<j:jelly xmlns:j="jelly:core" xmlns:h="/lib/layout/header" xmlns:l="/lib/layout" xmlns:st="jelly:stapler" xmlns:x="jelly:xml" xmlns:dd="/lib/layout/dropdowns">
   <div class="jenkins-header__actions">
     <st:include page="suffix" optional="true" />
 
@@ -45,6 +45,10 @@
           </j:if>
         </j:if>
       </j:forEach>
+      <j:set var="restApiUrl" value="${h.getApiUrl(request2)}" />
+      <j:if test="${restApiUrl != null}">
+        <dd:item icon="symbol-code-working" text="${%REST API}" href="${restApiUrl}" id="rest-api" />
+      </j:if>
     </j:set>
     <j:if test="${hamburgerEntries.length() gt 0}">
       <j:set var="hamburgerBadge">
