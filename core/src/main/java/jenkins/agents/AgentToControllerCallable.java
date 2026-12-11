@@ -53,7 +53,7 @@ import org.kohsuke.accmod.restrictions.DoNotUse;
  * Implement on a {@link Record}.
  * It is recommended that all fields and the return value be of immutable monomorphic types,
  * including {@link Record} or {@link TrustedObject} or {@link EncryptedObject}.
- * @since TODO
+ * @since 2.594
  */
 public interface AgentToControllerCallable<V, T extends Throwable> extends Callable<V, T> {
 
