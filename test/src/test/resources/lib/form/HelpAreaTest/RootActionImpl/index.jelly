@@ -1,0 +1,62 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:f="/lib/form">
+  <l:layout title="Help area resolution test">
+    <l:main-panel>
+      <f:form action="submit" method="post" name="config">
+        <div id="outer-behaviours">
+          <f:entry title="Behaviours" help="/help-area-test/help?id=outer">
+            <f:hetero-list name="traits" hasHeader="true" items="${it.items}" descriptors="${it.descriptors}"/>
+          </f:entry>
+        </div>
+
+        <div id="titleless-outer">
+          <f:entry help="/help-area-test/help?id=titleless">
+            <f:entry title="Inner Entry" help="/help-area-test/help?id=inner">
+              <f:textbox name="innerField" />
+            </f:entry>
+          </f:entry>
+        </div>
+
+        <div id="radio-outer">
+          <f:entry title="Radio Outer" help="/help-area-test/help?id=radio-outer">
+            <f:radioBlock name="mode" value="a" title="Mode A" checked="true" help="/help-area-test/help?id=radio-inner" />
+          </f:entry>
+        </div>
+
+        <div id="wrapped-chunks" class="jenkins-form-item hetero-list-container">
+          <div class="repeated-chunk">
+            <div class="repeated-chunk__header">
+              First Wrapped Chunk
+              <span>
+                <a href="#" class="jenkins-help-button" helpURL="${rootURL}/help-area-test/help?id=wrapped-1">
+                  <span>?</span>
+                </a>
+              </span>
+            </div>
+            <div class="help-area tr"><div class="help"/></div>
+          </div>
+          <div class="repeated-chunk">
+            <div class="repeated-chunk__header">
+              Second Wrapped Chunk
+              <span>
+                <a href="#" class="jenkins-help-button" helpURL="${rootURL}/help-area-test/help?id=wrapped-2">
+                  <span>?</span>
+                </a>
+              </span>
+            </div>
+            <div class="help-area tr"><div class="help"/></div>
+          </div>
+        </div>
+
+        <div id="validation-outer">
+          <f:entry title="Validation Outer">
+            <f:entry title="Validation Inner">
+              <f:textbox name="nestedValidationInput" />
+            </f:entry>
+            <input type="text" id="outer-validation-input" name="outerValidationInput" />
+          </f:entry>
+        </div>
+      </f:form>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>
