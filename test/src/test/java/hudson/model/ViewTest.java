@@ -223,7 +223,7 @@ class ViewTest {
         assertEquals(((ProxyView) proxyView).getProxiedView(), listView);
     }
 
-    @Issue("GH-27999")
+    @Issue("#27999")
     @Test
     void proxyViewShowsMessageWhenProxiedViewIsDeleted() throws Exception {
         FreeStyleProject project = j.createFreeStyleProject("project1");
