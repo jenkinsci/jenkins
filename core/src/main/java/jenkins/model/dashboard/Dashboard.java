@@ -253,8 +253,10 @@ public final class Dashboard extends Actionable {
     }
 
     private static @CheckForNull Tab getDefaultTabWithoutPreference(@NonNull List<Tab> tabs) {
-        Tab unnamed = getUnnamedTab(tabs);
-        return unnamed != null ? unnamed : tabs.isEmpty() ? null : tabs.get(0);
+        return tabs.stream()
+                .filter(t -> t.getClass() == RecentTab.class || t.getUrlName() == null)
+                .findFirst()
+                .orElse(tabs.isEmpty() ? null : tabs.get(0));
     }
 
     /**
