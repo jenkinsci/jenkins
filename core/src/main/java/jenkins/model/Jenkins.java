@@ -537,7 +537,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     private final transient Map<Class, ExtensionList> extensionLists = new ConcurrentHashMap<>();
 
     /**
-     * All {@link DescriptorExtensionList} keyed by their {@link DescriptorExtensionList#describableType}.
+     * All {@link DescriptorExtensionList} keyed by their .
      */
     @SuppressWarnings("rawtypes")
     private final transient Map<Class, DescriptorExtensionList> descriptorLists = new ConcurrentHashMap<>();
@@ -2243,7 +2243,6 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
      * @param n the node to be updated.
      * @return {@code true}, if the node was updated. {@code false}, if the node was not in the list of nodes.
      * @throws IOException if the node could not be persisted.
-     * @see Nodes#updateNode
      * @since 1.634
      */
     public boolean updateNode(Node n) throws IOException {
