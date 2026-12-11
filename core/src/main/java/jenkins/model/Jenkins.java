@@ -581,7 +581,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
 
     /**
      * Legacy store of the set of installed cluster nodes.
-     * @deprecated in favour of {@link Nodes}
+     * @deprecated in favor of {@link Nodes}
      */
     @Deprecated
     @XStreamDeserializable
@@ -1505,7 +1505,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     }
 
     /**
-     * Only there to bind to /cloud/ URL. Otherwise /cloud/new gets resolved to getCloud("new") by stapler which is not what we want.
+     * Only there to bind to /cloud/ URL. Otherwise, /cloud/new gets resolved to getCloud("new") by stapler which is not what we want.
      */
     @Restricted(DoNotUse.class)
     public CloudSet getCloud() {
@@ -1982,7 +1982,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
      *
      * <p>
      * To handle SNAPSHOTS correctly, pass in "1.N.*" to test if it's upgrading from the version
-     * equal or younger than N. So say if you implement a feature in 1.301 and you want to check
+     * equal or younger than N. So say if you implement a feature in 1.301, and you want to check
      * if the installation upgraded from pre-1.301, pass in "1.300.*"
      *
      * @since 1.301
@@ -2918,7 +2918,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
             delta = ExtensionComponentSet.union(delta, ecs);
         }
 
-        // we may not have found a new Extension finder but we may be using an extension finder that is extensible
+        // we may not have found a new Extension finder, but we may be using an extension finder that is extensible
         // e.g. hudson.ExtensionFinder.GuiceFinder is extensible by GuiceExtensionAnnotation which is done by the variant plugin
         // so lets give it one more chance.
         for (ExtensionFinder ef : finders) {
@@ -3056,7 +3056,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     /**
      * {@inheritDoc}.
      *
-     * Note that the look up is case-insensitive.
+     * Note that the look-up is case-insensitive.
      */
     @Override public TopLevelItem getItem(String name) throws AccessDeniedException {
         if (name == null)    return null;
@@ -3162,7 +3162,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
      *
      * @return
      *      null if either such {@link Item} doesn't exist under the given full name,
-     *      or it exists but it's no an instance of the given type.
+     *      or it exists, but it's no an instance of the given type.
      * @throws AccessDeniedException as per {@link ItemGroup#getItem}
      */
     public @CheckForNull <T extends Item> T getItemByFullName(@NonNull String fullName, Class<T> type) throws AccessDeniedException {
@@ -3220,7 +3220,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
      * Overwrites the existing item by new one.
      *
      * <p>
-     * This is a short cut for deleting an existing job and adding a new one.
+     * This is a shortcut for deleting an existing job and adding a new one.
      */
     public synchronized void putItem(TopLevelItem item) throws IOException, InterruptedException {
         String name = item.getName();
@@ -3295,7 +3295,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
         return fingerprintMap;
     }
 
-    // if no finger print matches, display "not found page".
+    // if no fingerprint matches, display "not found page".
     @StaplerDispatchable
     public Object getFingerprint(String md5sum) throws IOException {
         Fingerprint r = fingerprintMap.get(md5sum);
@@ -3305,7 +3305,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
 
     /**
      * Gets a {@link Fingerprint} object if it exists.
-     * Otherwise null.
+     * Otherwise, null.
      */
     public Fingerprint _getFingerprint(String md5sum) throws IOException {
         return fingerprintMap.get(md5sum);
@@ -3577,7 +3577,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
                        + ".  This is indicative of a bug in the caller and may lead to full or partial loss of "
                        + "configuration.",
                        new IllegalStateException("call trace"));
-            // at this point we may want to terminate but the save may be called from a different thread and we
+            // at this point we may want to terminate but the save may be called from a different thread, and we
             // can not call System.halt() because we could be running in a container :(
             // for now just deny the save (the data will be replaced when we do load anyway
             throw new IllegalStateException("An attempt to save the global configuration was made before it was loaded");
@@ -5106,7 +5106,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     public void rebuildDependencyGraph() {
         DependencyGraph graph = new DependencyGraph();
         graph.build();
-        // volatile acts a as a memory barrier here and therefore guarantees
+        // volatile acts an as a memory barrier here and therefore guarantees
         // that graph is fully build, before it's visible to other threads
         dependencyGraph = graph;
     }
@@ -5304,7 +5304,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
         for (TopLevelItem item : itemCollection) {
             if (item.getName().equals(currentJobName)) {
                 // we won't compare the candidate displayName against the current
-                // item. This is to prevent an validation warning if the user
+                // item. This is to prevent a validation warning if the user
                 // sets the displayName to what the existing display name is
                 continue;
             }
@@ -5577,7 +5577,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     private static final int TWICE_CPU_NUM = Math.max(4, Runtime.getRuntime().availableProcessors() * 2);
 
     /**
-     * Thread pool used to load configuration in parallel, to improve the start up time.
+     * Thread pool used to load configuration in parallel, to improve the start-up time.
      * <p>
      * The idea here is to overlap the CPU and I/O, so we want more threads than CPU numbers.
      */
@@ -5724,7 +5724,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     public static String SESSION_HASH;
 
     /**
-     * Prefix to static resources like images and javascripts in the war file.
+     * Prefix to static resources like images and JavaScript in the war file.
      * Either "" or strings like "/static/VERSION", which avoids Jenkins to pick up
      * stale cache when the user upgrades to a different version.
      * <p>
@@ -5866,7 +5866,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     public static final Permission RUN_SCRIPTS = new Permission(PERMISSIONS, "RunScripts", Messages._Hudson_RunScriptsPermission_Description(), ADMINISTER, PermissionScope.JENKINS);
 
     /**
-     * Urls that are always visible without READ permission.
+     * urls that are always visible without READ permission.
      *
      * <p>See also:{@link #getUnprotectedRootActions}.
      */
