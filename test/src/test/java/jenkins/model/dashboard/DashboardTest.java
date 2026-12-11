@@ -666,6 +666,28 @@ class DashboardTest {
     }
 
     @Test
+    void pluginsCanMarkBuildsWithAnIconNextToTheLabel() throws Exception {
+        enableFlag("alice");
+        // Oldest first, so ranking is what moves the marked builds up
+        FreeStyleProject starred = j.createFreeStyleProject("starred");
+        j.buildAndAssertSuccess(starred);
+        FreeStyleProject starredAndStarted = j.createFreeStyleProject("starred-and-started");
+        j.assertBuildStatusSuccess(starredAndStarted.scheduleBuild2(0, new CauseAction(new Cause.UserIdCause("alice"))));
+        j.buildAndAssertSuccess(j.createFreeStyleProject("other"));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("");
+            assertThat(sectionLabels(page, "finished"),
+                    contains(startsWith("starred-and-started"), startsWith("starred"), startsWith("other")));
+            // The icon does not take the place of the label of another implementation, nor show as a label itself
+            assertThat(involvementLabels(page, "finished"), contains("Started by you"));
+            assertThat(markerLabels(page, "finished"), contains("You starred it", "You starred it"));
+            DomElement icon = page.querySelector("[data-section=finished] .app-dashboard-marker svg");
+            assertThat(icon.getAttribute("class"), containsString("jenkins-!-color-red"));
+        }
+    }
+
+    @Test
     void recentTabHidesBuildsOfJobsTheUserCannotRead() throws Exception {
         enableFlag("bob");
         FreeStyleProject visible = j.createFreeStyleProject("visible");
@@ -1111,6 +1133,12 @@ class DashboardTest {
                 .toList();
     }
 
+    private static List<String> markerLabels(HtmlPage page, String section) {
+        return page.querySelectorAll("[data-section=" + section + "] .app-dashboard-marker").stream()
+                .map(n -> ((DomElement) n).getAttribute("tooltip"))
+                .toList();
+    }
+
     private static String nextStart(HtmlPage page) {
         List<DomElement> pages = page.querySelectorAll(".app-dashboard-items__page").stream().map(DomElement.class::cast).toList();
         return pages.get(pages.size() - 1).getAttribute("data-next-start");
@@ -1176,6 +1204,19 @@ class DashboardTest {
         @Override
         public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
             return user.getId().equals("alice") && run.getParent().getName().startsWith("reviewed") ? "You reviewed it" : null;
+        }
+    }
+
+    @TestExtension("pluginsCanMarkBuildsWithAnIconNextToTheLabel")
+    public static final class StarInvolvement extends RunInvolvement {
+        @Override
+        public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
+            return run.getParent().getName().startsWith("starred") ? "You starred it" : null;
+        }
+
+        @Override
+        public String getIconClassName() {
+            return "symbol-heart jenkins-!-color-red";
         }
     }
 

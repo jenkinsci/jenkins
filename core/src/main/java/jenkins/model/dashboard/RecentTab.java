@@ -231,13 +231,12 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
     /**
      * A build or queued build, with how it involves the current user.
      *
-     * @param involvement a label such as "Started by you", or {@code null} if it does not involve the user
      * @see RunInvolvement
      */
     @Restricted(NoExternalUse.class)
-    public record Entry<T>(@NonNull T value, @CheckForNull String involvement) {
+    public record Entry<T>(@NonNull T value, @NonNull RunInvolvement.Match involvement) {
         public boolean isInvolved() {
-            return involvement != null;
+            return involvement.isInvolved();
         }
     }
 
@@ -377,7 +376,7 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
     /**
      * Puts the entries involving the user first, keeping the original order otherwise, then caps the list.
      */
-    private static <T> List<Entry<T>> rank(List<T> values, Function<T, String> involvement) {
+    private static <T> List<Entry<T>> rank(List<T> values, Function<T, RunInvolvement.Match> involvement) {
         List<Entry<T>> entries = new ArrayList<>(values.size());
         for (T value : values) {
             entries.add(new Entry<>(value, involvement.apply(value)));
@@ -387,12 +386,12 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
         return entries.size() > LIMIT ? new ArrayList<>(entries.subList(0, LIMIT)) : entries;
     }
 
-    static @CheckForNull String involvement(@NonNull Run<?, ?> run, @CheckForNull User user) {
-        return user == null ? null : RunInvolvement.labelFor(run, user);
+    static @NonNull RunInvolvement.Match involvement(@NonNull Run<?, ?> run, @CheckForNull User user) {
+        return user == null ? RunInvolvement.Match.NONE : RunInvolvement.match(run, user);
     }
 
-    private static @CheckForNull String involvement(@NonNull Queue.Item item, @CheckForNull User user) {
-        return user == null ? null : RunInvolvement.labelFor(item, user);
+    private static @NonNull RunInvolvement.Match involvement(@NonNull Queue.Item item, @CheckForNull User user) {
+        return user == null ? RunInvolvement.Match.NONE : RunInvolvement.match(item, user);
     }
 
     /**

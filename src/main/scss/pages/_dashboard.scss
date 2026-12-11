@@ -294,6 +294,20 @@ div.listview-jobs {
   vertical-align: middle;
 }
 
+// Above the row's link, which covers the row, so that hovering it shows its tooltip
+.app-dashboard-marker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-inline-end: 0.5rem;
+  color: var(--text-color-secondary);
+
+  svg {
+    width: 1rem;
+    height: 1rem;
+  }
+}
+
 .app-dashboard-why {
   &::before {
     content: "\00b7";

@@ -34,6 +34,7 @@ import hudson.model.Queue;
 import hudson.model.Run;
 import hudson.model.User;
 import hudson.scm.ChangeLogSet;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -55,6 +56,11 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
  * <p>When several implementations match a build, the label comes from the first in extension order,
  * so the one with the highest {@link Extension#ordinal()}. The built-in implementations have positive
  * ordinals, so they take precedence over plugins that keep the default.
+ *
+ * <p>An implementation with an icon, from {@link #getIconClassName()}, marks the builds it matches with that icon
+ * instead, at the end of the row with the label as its tooltip. Every implementation with an icon that matches
+ * adds its icon, next to the label of the first implementation without one, such as a star for the builds of
+ * the user's favorite jobs next to "Started by you".
  *
  * <p>An implementation can also label queued builds with {@link #getQueuedLabel(Queue.Item, User)}.
  *
@@ -98,42 +104,94 @@ public abstract class RunInvolvement implements ExtensionPoint {
         return null;
     }
 
+    /**
+     * An icon to mark the builds this implementation matches with, rather than showing its label as text.
+     * The label is the icon's tooltip.
+     *
+     * @return an icon, such as {@code symbol-star plugin-ionicons-api}, or {@code null} to show the label as text,
+     *     as by default. Other classes after the icon, such as {@code jenkins-!-color-yellow}, apply to the icon.
+     */
+    public @CheckForNull String getIconClassName() {
+        return null;
+    }
+
     public static @NonNull ExtensionList<RunInvolvement> all() {
         return ExtensionList.lookup(RunInvolvement.class);
     }
 
     /**
-     * Finds how a build involves a user, asking each implementation in turn.
+     * How a build involves a user.
      *
-     * @return the label of the first implementation that matches, or {@code null} if none does
+     * @param label the label of the first implementation without an icon that matches, or {@code null} if none does
+     * @param markers the icons of the implementations with one that match, in extension order
      */
     @Restricted(NoExternalUse.class)
-    public static @CheckForNull String labelFor(@NonNull Run<?, ?> run, @NonNull User user) {
-        return firstLabel(involvement -> involvement.getLabel(run, user), () -> run.toString());
+    public record Match(@CheckForNull String label, @NonNull List<Marker> markers) {
+        static final Match NONE = new Match(null, List.of());
+
+        public boolean isInvolved() {
+            return label != null || !markers.isEmpty();
+        }
+    }
+
+    /**
+     * An icon marking a build, with the label of the implementation that matched as its tooltip.
+     *
+     * @param icon the icon and the plugin providing it, such as {@code symbol-star plugin-ionicons-api}
+     * @param classes the other classes from {@link #getIconClassName()}, applied to the icon
+     */
+    @Restricted(NoExternalUse.class)
+    public record Marker(@NonNull String icon, @NonNull String classes, @NonNull String label) {
+        static Marker of(String iconClassName, String label) {
+            List<String> icon = new ArrayList<>();
+            List<String> classes = new ArrayList<>();
+            for (String token : iconClassName.trim().split("\\s+")) {
+                (icon.isEmpty() || token.startsWith("plugin-") ? icon : classes).add(token);
+            }
+            return new Marker(String.join(" ", icon), String.join(" ", classes), label);
+        }
+    }
+
+    /**
+     * Finds how a build involves a user, asking each implementation in turn.
+     */
+    @Restricted(NoExternalUse.class)
+    public static @NonNull Match match(@NonNull Run<?, ?> run, @NonNull User user) {
+        return match(involvement -> involvement.getLabel(run, user), () -> run.toString());
     }
 
     /**
      * Finds how a queued build involves a user, asking each implementation in turn.
-     *
-     * @return the label of the first implementation that matches, or {@code null} if none does
      */
     @Restricted(NoExternalUse.class)
-    public static @CheckForNull String labelFor(@NonNull Queue.Item item, @NonNull User user) {
-        return firstLabel(involvement -> involvement.getQueuedLabel(item, user), () -> item.toString());
+    public static @NonNull Match match(@NonNull Queue.Item item, @NonNull User user) {
+        return match(involvement -> involvement.getQueuedLabel(item, user), () -> item.toString());
     }
 
-    private static @CheckForNull String firstLabel(Function<RunInvolvement, String> label, Supplier<String> subject) {
+    private static @NonNull Match match(Function<RunInvolvement, String> label, Supplier<String> subject) {
+        String text = null;
+        List<Marker> markers = new ArrayList<>();
         for (RunInvolvement involvement : all()) {
             try {
+                String icon = involvement.getIconClassName();
+                // Once a label is found, only implementations with an icon can add to the match
+                if (icon == null && text != null) {
+                    continue;
+                }
                 String result = label.apply(involvement);
-                if (result != null) {
-                    return result;
+                if (result == null) {
+                    continue;
+                }
+                if (icon != null) {
+                    markers.add(Marker.of(icon, result));
+                } else {
+                    text = result;
                 }
             } catch (RuntimeException | LinkageError e) {
                 failed(involvement, e, () -> "Failed to check the involvement of " + subject.get() + " with " + involvement);
             }
         }
-        return null;
+        return text == null && markers.isEmpty() ? Match.NONE : new Match(text, List.copyOf(markers));
     }
 
     private static void failed(RunInvolvement involvement, Throwable e, Supplier<String> message) {
