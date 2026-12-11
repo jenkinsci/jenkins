@@ -83,6 +83,7 @@ public class SearchTest {
         page.executeJavaScript("document.querySelector('#command-bar').dispatchEvent(new Event(\"input\"))");
     }
 
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28017")
     @Test
     void testCommandBarAriaLabel() throws Exception {
         HtmlPage page = j.createWebClient().goTo("");
