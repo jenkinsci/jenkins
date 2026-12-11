@@ -108,6 +108,8 @@ THE SOFTWARE.
     <nodeDownloadRoot>https://repo.jenkins-ci.org/nodejs-dist/</nodeDownloadRoot>
     <!-- Corepack is no longer distributed with Node.js as of 25.0.0, so it is downloaded from the npm registry. -->
     <corepack.version>0.37.0</corepack.version>
+    <!-- Apache Maven 3.10.3 needs most recent enforcer version -->
+    <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
   </properties>
 
   <!--
