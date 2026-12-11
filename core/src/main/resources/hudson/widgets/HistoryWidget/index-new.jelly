@@ -48,9 +48,9 @@ THE SOFTWARE.
       ${%Try adjusting your search or filters.}
     </l:notice>
 
-    <div id="jenkins-builds" class="app-temporary-list">
+    <div id="jenkins-builds" class="jenkins-item-list">
       <!-- Skeleton placeholder -->
-      <div id="loading-builds" class="app-temporary-list__placeholder">
+      <div id="loading-builds" class="jenkins-item-list__placeholder">
         <j:forEach begin="1" end="10" var="i">
           <st:include page="/hudson/widgets/HistoryWidget/entry-skeleton.jelly" />
         </j:forEach>
@@ -60,7 +60,7 @@ THE SOFTWARE.
       <div id="jenkins-build-history" />
 
       <!-- Pagination controls-->
-      <div class="app-temporary-list__controls jenkins-hidden" id="controls">
+      <div class="jenkins-item-list__controls jenkins-hidden" id="controls">
         <button class="jenkins-button jenkins-button--tertiary jenkins-card__unveil" id="up">
           <l:icon src="symbol-arrow-left" />
           <span class="jenkins-visually-hidden">${%Newer builds}</span>
