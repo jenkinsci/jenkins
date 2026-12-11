@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.text.DateFormat;
 import java.text.ParseException;
@@ -73,6 +74,15 @@ class RSSTest {
     @BeforeEach
     void setUp(JenkinsRule rule) {
         j = rule;
+    }
+
+    @Test
+    void unknownFlavorIsABadRequest() throws Exception {
+        JenkinsRule.WebClient webClient = j.createWebClient();
+        webClient.assertFails("rssAll?flavor=rss", HttpServletResponse.SC_BAD_REQUEST);
+        webClient.assertFails("rssAll?flavor=nonexistent", HttpServletResponse.SC_BAD_REQUEST);
+        // the supported flavors keep working
+        assertEquals("rss", getRssAllPage(ROOT_PATH_PREFIX).getXmlDocument().getDocumentElement().getNodeName());
     }
 
     @Test

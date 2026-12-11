@@ -55,7 +55,10 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
+import jenkins.model.Jenkins;
 import jenkins.security.MasterToSlaveCallable;
+import net.sf.json.JSONArray;
+import net.sf.json.JSONObject;
 import org.htmlunit.FailingHttpStatusCodeException;
 import org.htmlunit.WebClientUtil;
 import org.htmlunit.html.HtmlForm;
@@ -64,6 +67,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.Url;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -550,5 +554,37 @@ class LogRecorderManagerTest {
             b.append('\n').append(rec.getLoggerName()).append(':').append(rec.getLevel()).append(':').append(rec.getMessage());
         }
         return b.toString();
+    }
+
+    @Test
+    void logsSearchScopeSuggestsRecorders() throws Exception {
+        j.jenkins.getLog().getRecorders().add(new LogRecorder("my recorder"));
+
+        JSONArray all = scopedSearch("");
+        assertEquals(List.of("All Jenkins Logs", "my recorder"), names(all));
+        assertEquals("/manage/log/all", all.getJSONObject(0).getString("url"));
+
+        JSONArray filtered = scopedSearch("recorder");
+        assertEquals(List.of("my recorder"), names(filtered));
+        String url = filtered.getJSONObject(0).getString("url");
+        assertEquals("/manage/log/my%20recorder", url);
+        j.assertGoodStatus(j.createWebClient().goTo(url.substring(1)));
+    }
+
+    @Test
+    void logsSearchScopeRequiresSystemRead() throws Exception {
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy().grant(Jenkins.READ).everywhere().to("alice"));
+
+        JenkinsRule.WebClient wc = j.createWebClient().login("alice").withThrowExceptionOnFailingStatusCode(false);
+        assertEquals(HttpURLConnection.HTTP_FORBIDDEN, wc.goTo("log/search/suggest?scoped=true&query=", null).getWebResponse().getStatusCode());
+    }
+
+    private JSONArray scopedSearch(String query) throws Exception {
+        return j.getJSON("log/search/suggest?scoped=true&query=" + query).getJSONObject().getJSONArray("suggestions");
+    }
+
+    private static List<String> names(JSONArray suggestions) {
+        return suggestions.stream().map(o -> ((JSONObject) o).getString("name")).toList();
     }
 }

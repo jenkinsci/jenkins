@@ -42,8 +42,10 @@ function generateDropdown(element, callback, immediate, options = {}) {
               );
               // Don't close the dropdown if the user is interacting with a SELECT menu inside of it
               const isSelect = event.target.tagName === "SELECT";
+              const keepOpen =
+                event.target.closest("[data-dropdown-keep-open]") != null;
 
-              if (!isClickOnReference && !isSelect) {
+              if (!isClickOnReference && !isSelect && !keepOpen) {
                 instance.clickToHide = true;
                 instance.hide();
               }
@@ -81,6 +83,51 @@ function generateDropdown(element, callback, immediate, options = {}) {
       options,
     ),
   );
+}
+
+const DRILL_DOWN_QUERY = "(hover: none), (max-width: 900px)";
+
+function drillDown(menuItems, item, compact) {
+  const parent = menuItems.closest("[data-tippy-root]")?._tippy;
+  if (!parent) {
+    return;
+  }
+
+  const back = Templates.backItem(item.displayName);
+  const subMenu = generateDropdownItems(item.subMenu.items, compact);
+  subMenu.prepend(back, Templates.separator());
+
+  const instance = tippy(
+    document.createElement("div"),
+    Object.assign({}, Templates.dropdown(), {
+      content: subMenu,
+      trigger: "manual",
+      placement: parent.props.placement,
+      offset: parent.props.offset,
+      getReferenceClientRect: () => parent.reference.getBoundingClientRect(),
+      onShow: () => parent.reference.setAttribute("aria-expanded", "true"),
+      onHide: () => parent.reference.setAttribute("aria-expanded", "false"),
+      onHidden: (subMenuInstance) => subMenuInstance.destroy(),
+    }),
+  );
+
+  subMenu.addEventListener("click", (event) => {
+    if (event.target.closest("[data-dropdown-keep-open]")) {
+      return;
+    }
+
+    if (event.target.closest(".jenkins-dropdown__item")) {
+      instance.hide();
+    }
+  });
+
+  back.addEventListener("click", () => {
+    instance.hide();
+    parent.show();
+  });
+
+  parent.hide();
+  instance.show();
 }
 
 /**
@@ -123,11 +170,21 @@ function generateDropdownItems(items, compact = false, context = "") {
 
       // Split buttons only show their primary action in a dropdown, so get no submenu
       if (item.event && item.event.actions != null && !item.event.event) {
+        menuItem.dataset.dropdownKeepOpen = "";
+
+        if (window.matchMedia(DRILL_DOWN_QUERY).matches) {
+          menuItem.addEventListener("click", () =>
+            drillDown(menuItems, item, compact),
+          );
+          return menuItem;
+        }
+
         tippy(
           menuItem,
           Object.assign({}, Templates.dropdown(), {
             content: generateDropdownItems(item.subMenu.items, false, context),
             trigger: "mouseenter",
+            hideOnClick: false,
             placement: "right-start",
             offset: [-8, 0],
           }),

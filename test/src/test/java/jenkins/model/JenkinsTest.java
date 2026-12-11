@@ -148,6 +148,15 @@ public class JenkinsTest {
     }
 
     @Test
+    @Issue("JENKINS-67184")
+    void doIconSizeWithoutQueryStringIsBadRequest() throws Exception {
+        try (WebClient wc = j.createWebClient()) {
+            final FailingHttpStatusCodeException ex = assertThrows(FailingHttpStatusCodeException.class, () -> wc.goTo("iconSize"));
+            assertEquals(HttpServletResponse.SC_BAD_REQUEST, ex.getStatusCode());
+        }
+    }
+
+    @Test
     @Issue("SECURITY-3073")
     void verifyUploadedFingerprintFilePermission() throws Exception {
         assumeFalse(Functions.isWindows());
