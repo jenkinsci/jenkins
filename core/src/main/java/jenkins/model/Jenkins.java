@@ -149,7 +149,7 @@ import hudson.search.CollectionSearchIndex;
 import hudson.search.SearchIndex;
 import hudson.search.SearchIndexBuilder;
 import hudson.search.SearchItem;
-import hudson.search.UserSearchProperty;
+import hudson.search.SearchMatcher;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
 import hudson.security.AccessControlled;
@@ -242,7 +242,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
@@ -2405,7 +2404,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     public SearchIndexBuilder makeSearchIndex() {
         SearchIndexBuilder builder = super.makeSearchIndex();
 
-        this.actions.stream().filter(e -> !(e.getIconFileName() == null || e.getUrlName() == null)).forEach(action -> builder.add(new SearchItem() {
+        this.actions.stream().filter(e -> !(e.getIconFileName() == null || e.getUrlName() == null)).forEach(action -> builder.add(action instanceof SearchItem searchItem ? searchItem : new SearchItem() {
             @Override
             public String getSearchName() {
                 return action.getDisplayName();
@@ -2450,24 +2449,12 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
 
                     @Override
                     public void suggest(String token, List<SearchItem> result) {
-                        boolean caseInsensitive = UserSearchProperty.isCaseInsensitive();
-                        String searchToken = caseInsensitive ? token.toLowerCase(Locale.ROOT) : token;
+                        SearchMatcher matcher = SearchMatcher.of(token);
                         for (TopLevelItem item : allAsIterable()) {
-                            if (item != null && (contains(item.getName(), searchToken, caseInsensitive)
-                                    || contains(item.getDisplayName(), searchToken, caseInsensitive))) {
+                            if (item != null && (matcher.matches(item.getName()) || matcher.matches(item.getDisplayName()))) {
                                 result.add(item);
                             }
                         }
-                    }
-
-                    private boolean contains(String value, String token, boolean caseInsensitive) {
-                        if (value == null) {
-                            return false;
-                        }
-                        if (caseInsensitive) {
-                            value = value.toLowerCase(Locale.ROOT);
-                        }
-                        return value.contains(token);
                     }
                 })
                 .add(getPrimaryView().makeSearchIndex())
@@ -4069,10 +4056,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
         for (Action a : getManagementLinks())
             if (Objects.equals(a.getUrlName(), token))
                 return a;
-        if (Dashboard.isEnabled()) {
-            return Dashboard.get().getTab(token);
-        }
-        return null;
+        return Dashboard.findTab(this, token);
     }
 
 
@@ -4989,8 +4973,10 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     @SuppressFBWarnings(value = "INSECURE_COOKIE", justification = "TODO needs triage")
     public void doIconSize(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException, ServletException {
         String qs = req.getQueryString();
-        if (qs == null)
-            throw new ServletException();
+        if (qs == null) {
+            rsp.sendError(HttpServletResponse.SC_BAD_REQUEST, "Missing icon size");
+            return;
+        }
         Cookie cookie = new Cookie("iconSize", Functions.validateIconSize(qs));
         cookie.setMaxAge(/* ~4 mo. */9999999); // JENKINS-762
         cookie.setSecure(req.isSecure());

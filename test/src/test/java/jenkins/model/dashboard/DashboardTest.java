@@ -28,6 +28,8 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
@@ -49,16 +51,23 @@ import hudson.model.ListView;
 import hudson.model.Queue;
 import hudson.model.User;
 import hudson.util.OneShotEvent;
+import java.net.URL;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.StreamSupport;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
 import jenkins.model.TransientActionFactory;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
+import org.htmlunit.WebRequest;
+import org.htmlunit.WebResponse;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.HtmlAnchor;
 import org.htmlunit.html.HtmlPage;
@@ -177,6 +186,141 @@ class DashboardTest {
     }
 
     @Test
+    void allTabExpandsFoldersAPageAtATime() throws Exception {
+        enableFlag("alice");
+        MockFolder team = j.createFolder("team");
+        for (int i = 0; i < 25; i++) {
+            team.createProject(FreeStyleProject.class, String.format("job-%02d", i));
+        }
+        team.createProject(MockFolder.class, "nested");
+        j.createFreeStyleProject("top-job");
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage all = wc.goTo("all/");
+            // Folders expand when clicked, with a separate link to their page; jobs link to their page
+            DomElement toggle = all.querySelector("[data-id='team'] .app-dashboard-items__toggle");
+            assertThat(toggle, notNullValue());
+            assertThat(toggle.getAttribute("aria-expanded"), is("false"));
+            assertThat(all.querySelector("[data-id='team'] a[href$='job/team/']"), notNullValue());
+            assertThat(all.querySelector("[data-id='top-job'] .app-dashboard-items__toggle"), nullValue());
+            assertThat(all.querySelector("[data-id='team'] a[aria-label='Open team']"), notNullValue());
+
+            HtmlPage first = (HtmlPage) wc.goTo("all/items?folder=team&start=0", null);
+            List<String> labels = rowLabels(first);
+            assertThat(labels, hasSize(ItemListTab.CHILDREN_PAGE_SIZE));
+            // Items directly in the expanded folder are shown with their own names
+            assertThat(labels.get(0), is("job-00"));
+            assertThat(nextStart(first), is("20"));
+            DomElement more = first.querySelector(".app-dashboard-items__more");
+            assertThat(more.getTextContent().trim(), is("Show more (6 left)"));
+            assertThat(more.getAttribute("data-next-start"), is("20"));
+
+            HtmlPage second = (HtmlPage) wc.goTo("all/items?folder=team&start=20&after=team/job-19", null);
+            assertThat(rowLabels(second), contains("job-20", "job-21", "job-22", "job-23", "job-24", "nested"));
+            assertThat(nextStart(second), is(""));
+            assertThat(second.querySelector(".app-dashboard-items__more"), nullValue());
+            // Folders inside expanded folders expand too
+            assertThat(second.querySelector("[data-id='team/nested'] .app-dashboard-items__toggle"), notNullValue());
+            HtmlPage empty = (HtmlPage) wc.goTo("all/items?folder=team/nested", null);
+            // Named after the type of the item group
+            String type = j.jenkins.getDescriptorOrDie(MockFolder.class).getDisplayName();
+            assertThat(empty.querySelector(".app-dashboard-items__empty").getTextContent().trim(),
+                    is("This " + type + " is empty"));
+
+            // Folders in search results expand like any other, including folders inside other folders
+            HtmlPage results = (HtmlPage) wc.goTo("all/items?start=0&search=team", null);
+            assertThat(rowLabels(results), hasItem("team"));
+            assertThat(results.querySelector("[data-id='team'] .app-dashboard-items__toggle"), notNullValue());
+            HtmlPage nested = (HtmlPage) wc.goTo("all/items?start=0&search=nested", null);
+            assertThat(nested.querySelector("[data-id='team/nested'] .app-dashboard-items__toggle"), notNullValue());
+        }
+    }
+
+    @Test
+    void allTabExpandsOnlyFoldersTheUserCanRead() throws Exception {
+        enableFlag("bob");
+        MockFolder open = j.createFolder("open");
+        FreeStyleProject visible = open.createProject(FreeStyleProject.class, "visible");
+        open.createProject(FreeStyleProject.class, "hidden");
+        MockFolder closed = j.createFolder("closed");
+        closed.createProject(FreeStyleProject.class, "secret");
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.READ).everywhere().to("bob")
+                .grant(Item.READ).onItems(open, visible).to("bob"));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
+            assertThat(rowLabels((HtmlPage) wc.goTo("all/items?folder=open", null)), contains("visible"));
+
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            assertThat(wc.goTo("all/items?folder=closed", null).getWebResponse().getStatusCode(), is(404));
+            assertThat(wc.goTo("all/items?folder=open/visible", null).getWebResponse().getStatusCode(), is(404));
+            assertThat(wc.goTo("all/items?folder=missing", null).getWebResponse().getStatusCode(), is(404));
+        }
+    }
+
+    @Test
+    void allTabFolderPagesGrowWithWhatIsShownUpToTheListPageSize() throws Exception {
+        enableFlag("alice");
+        MockFolder team = j.createFolder("team");
+        for (int i = 0; i < 20; i++) {
+            team.createProject(FreeStyleProject.class, String.format("job-%02d", i));
+        }
+        int childrenPageSize = ItemListTab.CHILDREN_PAGE_SIZE;
+        int pageSize = ItemListTab.PAGE_SIZE;
+        ItemListTab.CHILDREN_PAGE_SIZE = 2;
+        ItemListTab.PAGE_SIZE = 5;
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(rowLabels((HtmlPage) wc.goTo("all/items?folder=team&start=0", null)), hasSize(2));
+            assertThat(rowLabels((HtmlPage) wc.goTo("all/items?folder=team&start=3&after=team/job-02", null)),
+                    contains("job-03", "job-04", "job-05"));
+            assertThat(rowLabels((HtmlPage) wc.goTo("all/items?folder=team&start=10&after=team/job-09", null)),
+                    hasSize(5));
+        } finally {
+            ItemListTab.CHILDREN_PAGE_SIZE = childrenPageSize;
+            ItemListTab.PAGE_SIZE = pageSize;
+        }
+    }
+
+    @Test
+    void allTabSaysAFolderIsEmptyOnlyOnItsFirstPage() throws Exception {
+        enableFlag("alice");
+        MockFolder team = j.createFolder("team");
+        team.createProject(FreeStyleProject.class, "only");
+        j.createFolder("empty");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(wc.goTo("all/items?folder=empty&start=0", null).getWebResponse().getContentAsString(),
+                    containsString(" is empty"));
+            // The items left after the previous page were removed meanwhile
+            HtmlPage later = (HtmlPage) wc.goTo("all/items?folder=team&start=1&after=team/only", null);
+            assertThat(rowLabels(later), empty());
+            assertThat(later.getWebResponse().getContentAsString(), not(containsString("app-dashboard-items__empty")));
+        }
+    }
+
+    @Test
+    void allTabCountsOnlyItemsTheUserCanReadAsLeftInAFolder() throws Exception {
+        enableFlag("bob");
+        MockFolder team = j.createFolder("team");
+        List<Item> readable = new ArrayList<>(List.of(team));
+        for (int i = 0; i < 4; i++) {
+            readable.add(team.createProject(FreeStyleProject.class, "job-" + i));
+            team.createProject(FreeStyleProject.class, "secret-" + i);
+        }
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.READ).everywhere().to("bob")
+                .grant(Item.READ).onItems(readable.toArray(Item[]::new)).to("bob"));
+        int pageSize = ItemListTab.CHILDREN_PAGE_SIZE;
+        ItemListTab.CHILDREN_PAGE_SIZE = 2;
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
+            HtmlPage first = (HtmlPage) wc.goTo("all/items?folder=team&start=0", null);
+            assertThat(rowLabels(first), contains("job-0", "job-1"));
+            assertThat(first.querySelector(".app-dashboard-items__more").getTextContent().trim(), is("Show more (2 left)"));
+        } finally {
+            ItemListTab.CHILDREN_PAGE_SIZE = pageSize;
+        }
+    }
+
+    @Test
     void allTabContinuesAfterTheLastItemShownWhenEarlierItemsAreDeleted() throws Exception {
         enableFlag("alice");
         for (int i = 0; i < 120; i++) {
@@ -231,6 +375,53 @@ class DashboardTest {
     }
 
     @Test
+    void allTabSearchListsItemsMatchingByTheirOwnNameFirst() throws Exception {
+        enableFlag("alice");
+        j.createFolder("alpha").createProject(FreeStyleProject.class, "x");
+        // Inside a folder that is walked after alpha, so it would come after alpha » x in walking order
+        j.createFolder("a-team").createProject(FreeStyleProject.class, "beta-alpha");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(rowLabels((HtmlPage) wc.goTo("all/items?start=0&search=alpha", null)),
+                    contains("alpha", "a-team » beta-alpha", "alpha » x"));
+        }
+    }
+
+    @Test
+    void allTabSearchFindsItemsByTheNameOfAFolderAnyLevelUp() throws Exception {
+        enableFlag("alice");
+        j.createFolder("alpha").createProject(MockFolder.class, "sub").createProject(FreeStyleProject.class, "y");
+        j.createFreeStyleProject("other");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(rowLabels((HtmlPage) wc.goTo("all/items?start=0&search=alph", null)),
+                    contains("alpha", "alpha \u00bb sub", "alpha \u00bb sub \u00bb y"));
+            // A query across the separator between a folder's name and an item's name
+            assertThat(rowLabels((HtmlPage) wc.goTo("all/items?start=0&search=sub+%C2%BB+y", null)),
+                    contains("alpha \u00bb sub \u00bb y"));
+        }
+    }
+
+    @Test
+    void allTabSearchFindsItemsByAPathWithSlashes() throws Exception {
+        enableFlag("alice");
+        MockFolder sub = j.createFolder("alpha").createProject(MockFolder.class, "sub");
+        sub.setDisplayName("Team Sub");
+        sub.createProject(FreeStyleProject.class, "y");
+        sub.createProject(FreeStyleProject.class, "release-1");
+        j.createFreeStyleProject("y-other");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            // As in full names
+            assertThat(rowLabels((HtmlPage) wc.goTo("all/items?start=0&search=alpha/sub/rel", null)),
+                    contains("alpha \u00bb Team Sub \u00bb release-1"));
+            // Everything inside a folder
+            assertThat(rowLabels((HtmlPage) wc.goTo("all/items?start=0&search=sub/", null)),
+                    containsInAnyOrder("alpha \u00bb Team Sub \u00bb y", "alpha \u00bb Team Sub \u00bb release-1"));
+            // With display names
+            assertThat(rowLabels((HtmlPage) wc.goTo("all/items?start=0&search=team+sub/y", null)),
+                    contains("alpha \u00bb Team Sub \u00bb y"));
+        }
+    }
+
+    @Test
     void recentTabShowsRunningQueuedAndFinishedBuilds() throws Exception {
         enableFlag("alice", "new-build-page.flag");
         enableFlag("admin", "new-build-page.flag");
@@ -254,6 +445,8 @@ class DashboardTest {
                 assertThat(sectionLabels(page, "queued"), contains("queued"));
                 assertThat(sectionLabels(page, "finished"), contains(startsWith("finished")));
                 assertThat(page.querySelector("[data-testid=dashboard-tabs] .jenkins-badge").getTextContent().trim(), is("1"));
+                assertThat(page.querySelector("[data-section=running] .app-dashboard-section__count").getTextContent().trim(), is("1"));
+                assertThat(page.querySelector("[data-section=running] .app-dashboard-section__note"), nullValue());
 
                 // Rows show the run's app bar actions, and alice may not cancel
                 assertThat(rowActions(page, "running", "job/running/1/"), not(containsString("Cancel")));
@@ -296,10 +489,16 @@ class DashboardTest {
         }
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             HtmlPage page = wc.goTo("");
-            assertThat(sectionLabels(page, "queued"), hasSize(5));
-            assertThat(page.querySelectorAll("[data-section=queued] .app-dashboard-section__extra"), hasSize(5 - RecentTab.COLLAPSED_QUEUE_SIZE));
+            assertThat(sectionLabels(page, "queued"), hasSize(RecentTab.COLLAPSED_QUEUE_SIZE));
             DomElement toggle = page.querySelector("[data-section=queued] .app-dashboard-section__toggle");
             assertThat(toggle.getTextContent().trim(), is("Show all 5"));
+            assertThat(toggle.getAttribute("aria-controls"), is("dashboard-recent-queued"));
+
+            // The rows past the first few are rendered for a refresh of the expanded section
+            wc.getOptions().setJavaScriptEnabled(false);
+            HtmlPage rows = (HtmlPage) wc.goTo("defaultTab/rows?expanded=queued", null);
+            assertThat(sectionLabels(rows, "queued"), hasSize(5));
+            assertThat(rows.querySelectorAll("[data-section=queued] .app-dashboard-section__extra"), hasSize(5 - RecentTab.COLLAPSED_QUEUE_SIZE));
         } finally {
             j.jenkins.getQueue().clear();
         }
@@ -318,14 +517,42 @@ class DashboardTest {
         }
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             HtmlPage page = wc.goTo("");
-            List<String> labels = sectionLabels(page, "queued");
-            assertThat(labels, hasSize(RecentTab.LIMIT));
-            assertThat(labels.get(0), is("queued-" + (total - 1)));
+            assertThat(sectionLabels(page, "queued").get(0), is("queued-" + (total - 1)));
             assertThat(page.querySelector("[data-section=queued] .app-dashboard-section__count").getTextContent(), is(Integer.toString(total)));
             assertThat(page.querySelector("[data-section=queued] .app-dashboard-section__toggle").getTextContent().trim(),
                     is("Show the first " + RecentTab.LIMIT));
+
+            wc.getOptions().setJavaScriptEnabled(false);
+            List<String> labels = sectionLabels((HtmlPage) wc.goTo("defaultTab/rows?expanded=queued", null), "queued");
+            assertThat(labels, hasSize(RecentTab.LIMIT));
+            assertThat(labels.get(0), is("queued-" + (total - 1)));
         } finally {
             j.jenkins.getQueue().clear();
+        }
+    }
+
+    @Test
+    void recentTabRefreshIsNotSentAgainWhileNothingChanges() throws Exception {
+        enableFlag("alice");
+        j.buildAndAssertSuccess(j.createFreeStyleProject("finished"));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            wc.getOptions().setJavaScriptEnabled(false);
+            wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+            WebResponse first = wc.goTo("defaultTab/rows", null).getWebResponse();
+            String etag = first.getResponseHeaderValue("ETag");
+            assertThat(etag, notNullValue());
+            // The rows depend on the user and their permissions, so no cache may keep them
+            assertThat(first.getResponseHeaderValue("Cache-Control"), containsString("no-store"));
+
+            WebRequest again = new WebRequest(new URL(j.getURL(), "defaultTab/rows"));
+            again.setAdditionalHeader("If-None-Match", etag);
+            assertThat(wc.getPage(again).getWebResponse().getStatusCode(), is(304));
+
+            // A newly finished build changes the content
+            j.buildAndAssertSuccess(j.createFreeStyleProject("newer"));
+            WebResponse changed = wc.getPage(again).getWebResponse();
+            assertThat(changed.getStatusCode(), is(200));
+            assertThat(changed.getContentAsString(), containsString("newer"));
         }
     }
 
@@ -364,6 +591,29 @@ class DashboardTest {
             List<String> finished = sectionLabels(wc.goTo(""), "finished");
             assertThat(finished, hasSize(RecentTab.LIMIT));
             assertThat(finished.get(0), startsWith("mine"));
+        }
+    }
+
+    @Test
+    void recentTabMatchesTheUserWhateverTheCaseOfTheirId() throws Exception {
+        // The dummy security realm ignores the case of user IDs, as LDAP and Active Directory do
+        enableFlag("alice");
+        FreeStyleProject started = j.createFreeStyleProject("started");
+        j.assertBuildStatusSuccess(started.scheduleBuild2(0, new CauseAction(new Cause.UserIdCause("ALICE"))));
+        FreeStyleProject withChanges = j.createFreeStyleProject("with-changes");
+        FakeChangeLogSCM scm = new FakeChangeLogSCM();
+        scm.addChange().withAuthor("Alice").withMsg("Fix the thing");
+        withChanges.setScm(scm);
+        j.buildAndAssertSuccess(withChanges);
+        j.buildAndAssertSuccess(j.createFreeStyleProject("other"));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("");
+            assertThat(sectionLabels(page, "finished"),
+                    contains(startsWith("with-changes"), startsWith("started"), startsWith("other")));
+            String content = page.getWebResponse().getContentAsString();
+            assertThat(content, containsString("Started by you"));
+            assertThat(content, containsString("Includes your changes"));
         }
     }
 
@@ -431,11 +681,11 @@ class DashboardTest {
         for (int i = 0; i < 3; i++) {
             j.buildAndAssertSuccess(busy);
         }
-        assertThat(RecentRuns.get().getCompleted(10), contains(busy.getLastBuild(), quiet.getLastBuild()));
+        assertThat(RecentRuns.get().getCompleted(10, ""), contains(busy.getLastBuild(), quiet.getLastBuild()));
 
         // Deleting the remembered build falls back to the one before it
         busy.getLastBuild().delete();
-        assertThat(RecentRuns.get().getCompleted(10), contains(busy.getLastBuild(), quiet.getLastBuild()));
+        assertThat(RecentRuns.get().getCompleted(10, ""), contains(busy.getLastBuild(), quiet.getLastBuild()));
     }
 
     @Test
@@ -461,9 +711,9 @@ class DashboardTest {
 
                 // Also after a restart, when the index is filled from existing builds
                 RecentRuns.get().reset(true);
-                RecentRuns.get().getCompleted(10);
+                RecentRuns.get().getCompleted(10, "");
                 long deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(30);
-                while (RecentRuns.get().getCompleted(10).size() < 4 && System.currentTimeMillis() < deadline) {
+                while (RecentRuns.get().getCompleted(10, "").size() < 4 && System.currentTimeMillis() < deadline) {
                     Thread.sleep(100);
                 }
                 assertThat(sectionLabels(wc.goTo(""), "finished"), contains(startsWith("mine » own")));
@@ -481,11 +731,11 @@ class DashboardTest {
 
         // As if #1 completed after #2
         RecentRuns.get().add(new RecentRuns.Ref("p", first.getNumber(), System.currentTimeMillis() + 60_000));
-        assertThat(RecentRuns.get().getCompleted(10), contains(second));
+        assertThat(RecentRuns.get().getCompleted(10, ""), contains(second));
 
         // Deleting it falls back to the build before it, as after a restart
         second.delete();
-        assertThat(RecentRuns.get().getCompleted(10), contains(first));
+        assertThat(RecentRuns.get().getCompleted(10, ""), contains(first));
     }
 
     @Test
@@ -499,7 +749,7 @@ class DashboardTest {
         RecentRuns.get().add(new RecentRuns.Ref("before", 1, System.currentTimeMillis()));
         RecentRuns.get().add(new RecentRuns.Ref("after", second.getNumber(), System.currentTimeMillis()));
         p.renameTo("after");
-        assertThat(RecentRuns.get().getCompleted(10), contains(second));
+        assertThat(RecentRuns.get().getCompleted(10, ""), contains(second));
     }
 
     @Test
@@ -509,8 +759,8 @@ class DashboardTest {
 
         // As if the first load remembered a build that was deleted before it was added
         RecentRuns.get().add(new RecentRuns.Ref("p", build.getNumber() + 1, System.currentTimeMillis()));
-        RecentRuns.get().getCompleted(10);
-        assertThat(RecentRuns.get().getCompleted(10), contains(build));
+        RecentRuns.get().getCompleted(10, "");
+        assertThat(RecentRuns.get().getCompleted(10, ""), contains(build));
     }
 
     @Test
@@ -523,10 +773,10 @@ class DashboardTest {
 
         renamed.renameTo("after");
         folder.renameTo("moved");
-        assertThat(RecentRuns.get().getCompleted(10), contains(renamed.getLastBuild(), inFolder.getLastBuild()));
+        assertThat(RecentRuns.get().getCompleted(10, ""), contains(renamed.getLastBuild(), inFolder.getLastBuild()));
 
         folder.delete();
-        assertThat(RecentRuns.get().getCompleted(10), contains(renamed.getLastBuild()));
+        assertThat(RecentRuns.get().getCompleted(10, ""), contains(renamed.getLastBuild()));
     }
 
     @Test
@@ -607,11 +857,11 @@ class DashboardTest {
             projects[i] = j.createFreeStyleProject("p" + i);
             j.buildAndAssertSuccess(projects[i]);
         }
-        List<String> names = RecentRuns.get().getCompleted(10).stream().map(r -> r.getParent().getName()).toList();
+        List<String> names = RecentRuns.get().getCompleted(10, "").stream().map(r -> r.getParent().getName()).toList();
         assertThat(names, contains("p2", "p1", "p0"));
 
         projects[2].getLastBuild().delete();
-        names = RecentRuns.get().getCompleted(10).stream().map(r -> r.getParent().getName()).toList();
+        names = RecentRuns.get().getCompleted(10, "").stream().map(r -> r.getParent().getName()).toList();
         assertThat(names, contains("p1", "p0"));
     }
 
@@ -621,12 +871,132 @@ class DashboardTest {
         j.buildAndAssertSuccess(p);
         // As after a restart: the first read starts filling the index in the background
         RecentRuns.get().reset(true);
-        RecentRuns.get().getCompleted(10);
+        RecentRuns.get().getCompleted(10, "");
         long deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(30);
-        while (RecentRuns.get().getCompleted(10).isEmpty() && System.currentTimeMillis() < deadline) {
+        while (RecentRuns.get().getCompleted(10, "").isEmpty() && System.currentTimeMillis() < deadline) {
             Thread.sleep(100);
         }
-        assertThat(RecentRuns.get().getCompleted(10), contains(p.getLastBuild()));
+        assertThat(RecentRuns.get().getCompleted(10, ""), contains(p.getLastBuild()));
+    }
+
+    @Test
+    void recentTabListsBuildsFoundSoFarWhileTheIndexFills() throws Exception {
+        enableFlag("alice");
+        FreeStyleProject a = j.createFreeStyleProject("a");
+        FreeStyleProject b = j.createFreeStyleProject("b");
+        j.buildAndAssertSuccess(a);
+        j.buildAndAssertSuccess(b);
+        CountDownLatch reachedB = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        RecentRuns.beforeSeeding = job -> {
+            if (job == b) {
+                reachedB.countDown();
+                try {
+                    resume.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            RecentRuns.get().reset(true);
+            RecentRuns.get().getCompleted(10, "");
+            assertThat(reachedB.await(30, TimeUnit.SECONDS), is(true));
+
+            // Paused after a, so a is listed and the tab says it is still looking
+            assertThat(RecentRuns.get().isLoading(), is(true));
+            HtmlPage page = wc.goTo("");
+            assertThat(rowLabels(page), contains("a #1"));
+            assertThat(page.asNormalizedText(), containsString("Still looking for older builds"));
+
+            resume.countDown();
+            awaitSeeded();
+            page = wc.goTo("");
+            assertThat(page.asNormalizedText(), not(containsString("Still looking")));
+            assertThat(RecentRuns.get().getCompleted(10, ""), containsInAnyOrder(a.getLastBuild(), b.getLastBuild()));
+        } finally {
+            resume.countDown();
+            RecentRuns.beforeSeeding = job -> {};
+        }
+    }
+
+    @Test
+    void recentRunsTryAgainAfterFillingTheIndexFails() throws Exception {
+        FreeStyleProject a = j.createFreeStyleProject("a");
+        FreeStyleProject b = j.createFreeStyleProject("b");
+        j.buildAndAssertSuccess(a);
+        j.buildAndAssertSuccess(b);
+        AtomicBoolean fail = new AtomicBoolean(true);
+        RecentRuns.beforeSeeding = job -> {
+            if (job == b && fail.getAndSet(false)) {
+                throw new IllegalStateException("broken");
+            }
+        };
+        try {
+            RecentRuns.get().reset(true);
+            RecentRuns.get().getCompleted(10, "");
+            long deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(30);
+            while ((fail.get() || RecentRuns.get().isLoading()) && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50);
+            }
+            // What was read before the failure stays, and the next read tries again
+            assertThat(RecentRuns.get().isLoading(), is(false));
+            assertThat(RecentRuns.get().getCompleted(10, ""), hasItem(a.getLastBuild()));
+            awaitSeeded();
+            assertThat(RecentRuns.get().getCompleted(10, ""), containsInAnyOrder(a.getLastBuild(), b.getLastBuild()));
+        } finally {
+            RecentRuns.beforeSeeding = job -> {};
+        }
+    }
+
+    @Test
+    void recentRunsStopFillingTheIndexOnShutdown() throws Exception {
+        FreeStyleProject a = j.createFreeStyleProject("a");
+        FreeStyleProject b = j.createFreeStyleProject("b");
+        j.buildAndAssertSuccess(a);
+        j.buildAndAssertSuccess(b);
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger read = new AtomicInteger();
+        RecentRuns.beforeSeeding = job -> {
+            read.incrementAndGet();
+            reading.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        try {
+            RecentRuns.get().reset(true);
+            RecentRuns.get().getCompleted(10, "");
+            assertThat(reading.await(30, TimeUnit.SECONDS), is(true));
+            RecentRuns.stop();
+            release.countDown();
+            long deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(30);
+            while (RecentRuns.get().isLoading() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50);
+            }
+            assertThat(RecentRuns.get().isLoading(), is(false));
+            // Neither the rest of the jobs nor another attempt
+            RecentRuns.get().getCompleted(10, "");
+            assertThat(RecentRuns.get().isLoading(), is(false));
+            assertThat(read.get(), is(1));
+        } finally {
+            RecentRuns.beforeSeeding = job -> {};
+        }
+    }
+
+    /**
+     * Waits until filling the index has finished, reading it so that a failed attempt is tried again.
+     */
+    private static void awaitSeeded() throws InterruptedException {
+        long deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(30);
+        do {
+            RecentRuns.get().getCompleted(10, "");
+            Thread.sleep(50);
+        } while (RecentRuns.get().isLoading() && System.currentTimeMillis() < deadline);
+        assertThat(RecentRuns.get().isLoading(), is(false));
     }
 
     @Test
@@ -699,13 +1069,13 @@ class DashboardTest {
     }
 
     private static List<String> rowLabels(HtmlPage page) {
-        return page.querySelectorAll(".app-temporary-list__item__label").stream()
+        return page.querySelectorAll(".jenkins-item-list__item__label").stream()
                 .map(n -> n.getTextContent().trim().replaceAll("\\s+", " "))
                 .toList();
     }
 
     private static List<String> sectionLabels(HtmlPage page, String section) {
-        return page.querySelectorAll("[data-section=" + section + "] .app-temporary-list__item__label").stream()
+        return page.querySelectorAll("[data-section=" + section + "] .jenkins-item-list__item__label").stream()
                 .map(n -> n.getTextContent().trim().replaceAll("\\s+", " "))
                 .toList();
     }

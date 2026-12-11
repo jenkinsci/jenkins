@@ -1,9 +1,13 @@
 .jenkins-app-bar {
+  --sticky-app-bar-offset: calc(
+    var(--section-padding) + var(--jenkins-border-width)
+  );
+
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 0.875rem;
-  min-height: 2.5rem;
+  margin-bottom: var(--section-padding);
+  min-height: var(--control-height);
   gap: var(--section-padding);
   flex-wrap: wrap;
 
@@ -30,8 +34,8 @@
     }
 
     & > img {
-      width: 2.375rem;
-      height: 2.375rem;
+      width: var(--control-height);
+      height: var(--control-height);
       margin-left: -0.375rem;
     }
   }
@@ -68,14 +72,14 @@
 
   &--sticky {
     position: sticky;
-    top: calc(var(--header-height) + 1.3125rem);
+    top: calc(var(--header-height) + var(--sticky-app-bar-offset));
     z-index: 2;
 
     &::before,
     &::after {
       content: "";
       position: absolute;
-      inset: calc(var(--section-padding) * -1)
+      inset: calc(var(--sticky-app-bar-offset) * -1)
         calc(var(--section-padding) * -1) -0.875rem;
       z-index: -1;
       pointer-events: none;
@@ -127,16 +131,18 @@
 }
 
 .jenkins-bottom-app-bar__shadow {
-  --background: var(--card-background);
+  --background: var(--body-background-bottom);
   --semi-translucent: color-mix(in sRGB, var(--background) 70%, transparent);
 
   position: sticky;
   height: calc(
-    2.375rem + (var(--bottom-app-bar-padding) * 2) + 1px +
+    var(--control-height) + (var(--bottom-app-bar-padding) * 2) + 1px +
       var(--jenkins-border-width)
   );
   bottom: -1px;
-  margin-bottom: calc((2.375rem + var(--bottom-app-bar-padding)) * -1);
+  margin-bottom: calc(
+    (var(--control-height) + var(--bottom-app-bar-padding)) * -1
+  );
   border-top: var(--jenkins-border-width) solid var(--jenkins-border-color);
   z-index: 997;
 
