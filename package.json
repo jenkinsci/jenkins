@@ -54,7 +54,7 @@
     "vite": "^8.2.2",
     "vitest": "5.1.2",
     "webpack": "5.113.0",
-    "webpack-cli": "7.3.1",
+    "webpack-cli": "7.3.3",
     "webpack-remove-empty-scripts": "1.1.1"
   },
   "dependencies": {
