@@ -7,7 +7,7 @@ function page(names, nextStart) {
   const rows = names
     .map(
       (name) =>
-        `<div class="app-temporary-list__item" data-id="${name}"><a class="app-temporary-list__item__label" href="#">${name}</a></div>`,
+        `<div class="jenkins-item-list__item" data-id="${name}"><a class="jenkins-item-list__item__label" href="#">${name}</a></div>`,
     )
     .join("");
   return `<div class="app-dashboard-items__page"${next} data-count="${names.length}">${rows}</div>`;
@@ -15,7 +15,7 @@ function page(names, nextStart) {
 
 function labels(root) {
   return Array.from(
-    root.querySelectorAll(".app-temporary-list__item__label"),
+    root.querySelectorAll(".jenkins-item-list__item__label"),
   ).map((e) => e.textContent);
 }
 
@@ -47,7 +47,7 @@ describe("dashboard item list", () => {
         <div class="jenkins-search-container"><div class="jenkins-search"><input class="jenkins-search__input" /></div></div>
         <div id="dashboard-items-no-results" class="jenkins-hidden"></div>
         <p class="app-dashboard-items__status" role="status"></p>
-        <div class="app-temporary-list app-dashboard-items__list">${page(["a", "b"], 2)}</div>
+        <div class="jenkins-item-list app-dashboard-items__list">${page(["a", "b"], 2)}</div>
         <div class="app-dashboard-items__sentinel"></div>
       </div>`;
     root = document.querySelector(".app-dashboard-items");
@@ -380,7 +380,7 @@ describe("dashboard item list", () => {
       const rows = names
         .map(
           (name) =>
-            `<div class="app-temporary-list__item" data-id="${name}"><button type="button" class="app-temporary-list__item__label app-dashboard-items__toggle" aria-expanded="false">${name}</button></div>`,
+            `<div class="jenkins-item-list__item" data-id="${name}"><button type="button" class="jenkins-item-list__item__label app-dashboard-items__toggle" aria-expanded="false">${name}</button></div>`,
         )
         .join("");
       return `<div class="app-dashboard-items__page"${next} data-count="${names.length}">${rows}</div>`;
@@ -833,7 +833,7 @@ describe("dashboard item list", () => {
 });
 
 function row(id, text, extra = false) {
-  return `<div class="app-temporary-list__item${extra ? " app-dashboard-section__extra" : ""}" page-entry-id="${id}"><div class="app-build-item"><div class="details">${text}</div><div class="actions"><button class="menu">…</button></div></div></div>`;
+  return `<div class="jenkins-item-list__item${extra ? " app-dashboard-section__extra" : ""}" page-entry-id="${id}"><div class="app-build-item"><div class="details">${text}</div><div class="actions"><button class="menu">…</button></div></div></div>`;
 }
 
 function recent(sections) {
@@ -844,7 +844,7 @@ function recent(sections) {
           toggle
             ? `<button class="app-dashboard-section__toggle" data-show-text="Show all ${rows.length}" data-hide-text="Show fewer">Show all ${rows.length}</button>`
             : ""
-        }</div><div class="app-dashboard-section__body">${rows.length ? `<div class="app-temporary-list">${rows.join("")}</div>` : ""}</div></section>`,
+        }</div><div class="app-dashboard-section__body">${rows.length ? `<div class="jenkins-item-list">${rows.join("")}</div>` : ""}</div></section>`,
     )
     .join("")}</div>`;
 }
@@ -1032,7 +1032,7 @@ describe("dashboard recent tab", () => {
         {
           id: "running",
           rows: [
-            `<div class="app-temporary-list__item" page-entry-id="a#1"><div class="app-build-item"><div class="details"><a class="label" href="/job/a/1/">a #1</a> ${description}</div><div class="actions"><button class="menu">…</button></div></div></div>`,
+            `<div class="jenkins-item-list__item" page-entry-id="a#1"><div class="app-build-item"><div class="details"><a class="label" href="/job/a/1/">a #1</a> ${description}</div><div class="actions"><button class="menu">…</button></div></div></div>`,
           ],
         },
       ]);

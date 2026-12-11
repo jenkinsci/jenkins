@@ -57,7 +57,7 @@ THE SOFTWARE.
           <!-- Tells screen reader users how many results a search found -->
           <p class="jenkins-visually-hidden app-dashboard-items__status" role="status" aria-live="polite" />
 
-          <div class="app-temporary-list app-dashboard-items__list">
+          <div class="jenkins-item-list app-dashboard-items__list">
             <st:include page="rows.jelly" />
           </div>
 

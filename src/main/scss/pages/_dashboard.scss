@@ -231,11 +231,11 @@ div.listview-jobs {
     min-width: 0;
   }
 
-  .app-temporary-list__item__details__text {
+  .jenkins-item-list__item__details__text {
     grid-column: 1 / -1;
   }
 
-  .app-temporary-list__item__description .jenkins-details__item {
+  .jenkins-item-list__item__description .jenkins-details__item {
     white-space: normal;
   }
 }
@@ -270,7 +270,7 @@ div.listview-jobs {
       display: none;
     }
 
-    .app-temporary-list__item:has(+ .app-dashboard-section__extra) {
+    .jenkins-item-list__item:has(+ .app-dashboard-section__extra) {
       border-bottom: none;
       border-bottom-left-radius: calc(
         var(--form-input-border-radius) - var(--jenkins-border-width)
@@ -322,18 +322,18 @@ div.listview-jobs {
 
     // A page's last row gains its divider when the next page loads. Animating
     // the border would start from the browser default, a thick dark line.
-    & > .app-temporary-list__item {
+    & > .jenkins-item-list__item {
       transition-property: background-color, box-shadow;
     }
 
     // Items are grouped by the page they loaded with; keep the dividers and
     // corners continuous across those groups
-    &:not(:last-child) > .app-temporary-list__item:last-of-type {
+    &:not(:last-child) > .jenkins-item-list__item:last-of-type {
       border-bottom: var(--jenkins-border);
       border-radius: 0 !important;
     }
 
-    &:not(:first-child) > .app-temporary-list__item:first-of-type {
+    &:not(:first-child) > .jenkins-item-list__item:first-of-type {
       border-radius: 0 !important;
     }
   }
@@ -384,7 +384,7 @@ div.listview-jobs {
     }
   }
 
-  .app-temporary-list__item:has(&__toggle) {
+  .jenkins-item-list__item:has(&__toggle) {
     &:hover {
       --tertiary-color: var(--text-color);
 
@@ -414,13 +414,13 @@ div.listview-jobs {
       border-bottom: var(--jenkins-border);
     }
 
-    .app-temporary-list__item {
+    .jenkins-item-list__item {
       border-radius: 0 !important;
     }
 
     &
       > .app-dashboard-items__page
-      > .app-temporary-list__item
+      > .jenkins-item-list__item
       > .app-build-item {
       padding-inline-start: var(--dashboard-items-indent);
     }
@@ -463,8 +463,8 @@ div.listview-jobs {
       calc(0.375rem + var(--dashboard-items-indent, 0rem));
   }
 
-  .app-temporary-list__item__details__text,
-  .app-temporary-list__item__label {
+  .jenkins-item-list__item__details__text,
+  .jenkins-item-list__item__label {
     min-width: 0;
   }
 
