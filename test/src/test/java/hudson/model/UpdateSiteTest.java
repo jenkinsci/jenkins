@@ -26,6 +26,7 @@ package hudson.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -60,6 +61,8 @@ import java.util.zip.ZipInputStream;
 import jenkins.model.Jenkins;
 import jenkins.security.UpdateSiteWarningsConfiguration;
 import jenkins.security.UpdateSiteWarningsMonitor;
+import jenkins.util.JSONSignatureValidator;
+import net.sf.json.JSONObject;
 import org.apache.commons.io.FilenameUtils;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpStatus;
@@ -320,6 +323,8 @@ public class UpdateSiteTest {
                 "Signature verification error should include update site URL"
         );
         assertThat(message, containsString("Empty input"));
+        // The message is HTML, escaped once: an entity escaped again would start with &amp;
+        assertThat(message, not(containsString("&amp;#")));
     }
 
     @Test
@@ -340,6 +345,132 @@ public class UpdateSiteTest {
                 "Signature verification error should include update site URL"
         );
         assertThat(message, containsString("Path does not chain with any of the trust anchors"));
+        // The message is HTML, escaped once: an entity escaped again would start with &amp;
+        assertThat(message, not(containsString("&amp;#")));
+    }
+
+    @Test
+    void signatureVerificationFailureWithoutUrl() throws Exception {
+        // A site without a URL still gets an error, not a NullPointerException
+        JSONObject json;
+        try (InputStream in = new URL(baseUrl, "/plugins/invalid-signature-update-center.json").openStream()) {
+            json = JSONObject.fromObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        UpdateSite site = new UpdateSite(UpdateCenter.ID_DEFAULT, null);
+
+        FormValidation validation = site.verifySignatureInternal(json);
+
+        assertEquals(FormValidation.Kind.ERROR, validation.kind);
+        assertThat(validation.getMessage(), containsString("(URL: null)"));
+    }
+
+    @Test
+    void signatureVerificationFailureAddsUrlWhenPathPatternDoesNotMatch() throws Exception {
+        // " Path" comes before "update site", so the site identifier cannot be replaced and the URL is added at the end
+        UpdateSite site = new FixedResultUpdateSite("https://example.org/update-center.json",
+                "Trust Path is broken for update site 'default'");
+
+        FormValidation validation = site.verifySignatureInternal(new JSONObject());
+
+        assertEquals(FormValidation.Kind.ERROR, validation.kind);
+        assertThat(validation.getMessage(), containsString("Trust Path is broken for update site"));
+        assertThat(validation.getMessage(), containsString("(URL: https://example.org/update-center.json)"));
+    }
+
+    @Test
+    void signatureVerificationFailureKeepsHiddenDetailsHidden() throws Exception {
+        // " Path" appears only in the hidden stack trace, so the site identifier is kept, the details stay hidden, and the URL is added at the end
+        UpdateSite site = new FixedResultUpdateSite("https://example.org/update-center.json",
+                FormValidation.error(new Exception("Path does not chain"), "Signature failed in update site 'x'"));
+
+        String message = site.verifySignatureInternal(new JSONObject()).getMessage();
+
+        // The URL follows the visible message, before the hidden details, which are kept as they are
+        assertThat(message, containsString("Signature failed in update site &#039;x&#039; (URL: https://example.org/update-center.json) </div><div><a href='#' class='showDetails'>"));
+        assertThat(message, containsString("<pre style='display:none'>"));
+    }
+
+    @Test
+    void signatureVerificationFailureLeavesHiddenDetailsUnchanged() throws Exception {
+        // "update site ... Path" appears only in the hidden stack trace, so it is not rewritten there, and the URL is added to the visible text
+        UpdateSite site = new FixedResultUpdateSite("https://example.org/update-center.json",
+                FormValidation.error(new IOException("Signature verification failed in update site 'default': Path does not chain"), "Could not verify update site data"));
+
+        String message = site.verifySignatureInternal(new JSONObject()).getMessage();
+
+        assertThat(message, containsString("Could not verify update site data (URL: https://example.org/update-center.json) </div>"));
+        assertThat(message, containsString("update site &#039;default&#039;: Path does not chain"));
+    }
+
+    @Test
+    void signatureVerificationFailureAddsMissingUrlEvenIfTheMessageSaysNull() throws Exception {
+        UpdateSite site = new FixedResultUpdateSite(null, FormValidation.error("Signature verification failed: null"));
+
+        assertThat(site.verifySignatureInternal(new JSONObject()).getMessage(), containsString("(URL: null)"));
+    }
+
+    private static final class FixedResultUpdateSite extends UpdateSite {
+        private final FormValidation result;
+
+        FixedResultUpdateSite(String url, String error) {
+            this(url, FormValidation.error(error));
+        }
+
+        FixedResultUpdateSite(String url, FormValidation result) {
+            super(UpdateCenter.ID_DEFAULT, url);
+            this.result = result;
+        }
+
+        @Override
+        protected JSONSignatureValidator getJsonSignatureValidator(String name) {
+            return new JSONSignatureValidator("test") {
+                @Override
+                public FormValidation verifySignature(JSONObject o) {
+                    return result;
+                }
+            };
+        }
+    }
+
+    @Test
+    void signatureVerificationFailureNamesTheFetchedUrl() throws Exception {
+        // The data is fetched from getUrl(), which a subclass may override, so the error names that URL
+        URL url = new URL(baseUrl, "/plugins/invalid-signature-update-center.json");
+        UpdateSite site = new MirrorUpdateSite("https://configured.invalid/update-center.json", url.toString());
+        overrideUpdateSite(site);
+
+        FormValidation validation = site.updateDirectlyNow(true);
+
+        assertEquals(FormValidation.Kind.ERROR, validation.kind);
+        assertThat(validation.getMessage(), containsString(url.toString()));
+        assertThat(validation.getMessage(), not(containsString("configured.invalid")));
+    }
+
+    private static final class MirrorUpdateSite extends UpdateSite {
+        private final String mirrorUrl;
+
+        MirrorUpdateSite(String url, String mirrorUrl) {
+            super(UpdateCenter.ID_DEFAULT, url);
+            this.mirrorUrl = mirrorUrl;
+        }
+
+        @Override
+        public String getUrl() {
+            return mirrorUrl;
+        }
+    }
+
+    @Test
+    void signatureVerificationFailureKeepsDollarSignsInUpdateSiteUrl() throws Exception {
+        // A '$' in the URL must not be read as a group reference when the URL replaces the site identifier
+        URL url = new URL(baseUrl, "/plugins/invalid-signature-update-center-core-cm.json?mirror=$1");
+        UpdateSite site = new UpdateSite(UpdateCenter.ID_DEFAULT, url.toString());
+        overrideUpdateSite(site);
+
+        FormValidation validation = site.updateDirectlyNow(true);
+
+        assertEquals(FormValidation.Kind.ERROR, validation.kind);
+        assertThat(validation.getMessage(), containsString(url.toString()));
     }
 
 }
