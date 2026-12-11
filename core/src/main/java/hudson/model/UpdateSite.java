@@ -191,6 +191,9 @@ public class UpdateSite {
      */
     @Deprecated
     public @CheckForNull Future<FormValidation> updateDirectly(final boolean signatureCheck) {
+        if (UpdateCenter.neverEver) {
+            return null;
+        }
         if (! getDataFile().exists() || isDue()) {
             return Jenkins.get().getUpdateCenter().updateService.submit(() -> updateDirectlyNow(signatureCheck));
         } else {
@@ -231,6 +234,11 @@ public class UpdateSite {
 
     @Restricted(NoExternalUse.class)
     public @NonNull FormValidation updateDirectlyNow(boolean signatureCheck) throws IOException {
+        if (UpdateCenter.neverEver) {
+            return FormValidation.warning(
+                "Update site refreshes are disabled by the system property "
+                + "hudson.model.UpdateCenter.neverEver");
+        }
         return updateData(DownloadService.loadJSON(new URL(getUrl() + "?id=" + URLEncoder.encode(getId(), StandardCharsets.UTF_8) + "&version=" + URLEncoder.encode(Jenkins.VERSION, StandardCharsets.UTF_8))), signatureCheck);
     }
 
