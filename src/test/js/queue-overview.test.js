@@ -7,7 +7,6 @@ vi.mock("@/util/behavior-shim", () => ({
 
 function data(names, summary = {}) {
   return {
-    quietingDown: false,
     timestamp: Date.now(),
     queue: names.map((name, i) => ({
       id: i + 1,
@@ -71,7 +70,6 @@ describe("queue overview", () => {
     document.body.innerHTML = `
       <input id="queue-search" />
       <div id="queue-overview" data-url="/jenkins/computer/queue/data" data-root-url="/jenkins">
-        <div id="queue-quieting" hidden></div>
         <p id="queue-error" hidden></p>
         <section class="app-queue__section" id="queue-labels" data-section="labels">
           <button class="app-queue__collapse"></button>

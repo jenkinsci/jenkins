@@ -247,7 +247,6 @@ public class QueueOverview implements ModelObject {
 
     record Snapshot(
             long timestamp,
-            boolean quietingDown,
             List<QueueEntry> queue,
             List<AgentEntry> agents,
             List<LabelEntry> labels) {
@@ -304,7 +303,7 @@ public class QueueOverview implements ModelObject {
                         total, busy, label.getIdleExecutors(), online, label.getNodes().size()));
             }
             labels.sort((a, b) -> Integer.compare(b.queued, a.queued));
-            return new Snapshot(now, j.isQuietingDown(), Collections.unmodifiableList(queue),
+            return new Snapshot(now, Collections.unmodifiableList(queue),
                     Collections.unmodifiableList(agents), Collections.unmodifiableList(labels));
         }
 
@@ -455,7 +454,6 @@ public class QueueOverview implements ModelObject {
 
     static JSONObject render(Snapshot s, Search search) {
         JSONObject json = new JSONObject();
-        json.put("quietingDown", s.quietingDown);
 
         JSONArray queue = new JSONArray();
         int visible = 0;

@@ -159,7 +159,6 @@ export function initQueueOverview(root, options = {}) {
     labels: byId("queue-labels"),
     labelsList: byId("queue-labels-list"),
     error: byId("queue-error"),
-    quieting: byId("queue-quieting"),
   };
   els.itemsEmpty.hidden = true;
   els.itemsNoMatch.hidden = true;
@@ -537,7 +536,6 @@ export function initQueueOverview(root, options = {}) {
         summary.executors,
       );
     });
-    els.quieting.hidden = !data.quietingDown;
 
     const queueFilter = QUEUE_FILTERS[state.queueFilter];
     const items = data.queue.filter(

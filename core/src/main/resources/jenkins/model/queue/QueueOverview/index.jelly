@@ -39,11 +39,6 @@ THE SOFTWARE.
          data-url="${rootURL}/computer/queue/data"
          data-root-url="${rootURL}">
 
-      <!-- Always there, so that the page can show it when Jenkins starts quieting down while it is open -->
-      <div id="queue-quieting" hidden="${app.quietingDown ? null : 'true'}">
-        <l:notice title="${%Jenkins is going to shut down. No further builds will be performed.}" icon="symbol-power" />
-      </div>
-
       <div class="app-queue__summary">
         <l:card title="${%In the queue}" expandable="?queue=all#queue-items-section">
           <span class="app-queue__stat" data-value="queued">–</span>

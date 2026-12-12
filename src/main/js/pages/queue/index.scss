@@ -10,12 +10,11 @@
   &__summary {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-    gap: 0.875rem;
+    gap: calc(var(--section-padding) / 2);
 
     // On a phone the five totals are compact, three then two, so the queue starts on the first screen
     @media (width <= 600px) {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 0.5rem;
 
       .jenkins-card__title {
         height: auto;
@@ -28,7 +27,9 @@
         line-height: 1.25;
       }
 
+      // Titles wrap at different lengths, so keep the numbers in a row level
       .jenkins-card__content {
+        margin-top: auto;
         padding: 0 0.75rem 0.625rem;
       }
 
@@ -57,7 +58,7 @@
   &__agents {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
-    gap: 1rem;
+    gap: calc(var(--section-padding) / 2);
   }
 
   &__more {
