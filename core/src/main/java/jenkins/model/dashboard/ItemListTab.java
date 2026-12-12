@@ -35,6 +35,7 @@ import hudson.model.ItemGroup;
 import hudson.model.Items;
 import hudson.model.Job;
 import hudson.model.ModifiableItemGroup;
+import hudson.model.User;
 import hudson.model.View;
 import hudson.model.ViewGroup;
 import jakarta.servlet.ServletException;
@@ -238,6 +239,15 @@ public abstract class ItemListTab extends Tab {
      */
     public boolean isExpandable(@NonNull Item item) {
         return false;
+    }
+
+    /**
+     * The icons marking an item for the current user, such as a star on their favorite jobs.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<RunInvolvement.Marker> markers(@NonNull Item item) {
+        User user = User.current();
+        return user == null ? List.of() : RunInvolvement.markers(item, user);
     }
 
     /**

@@ -688,6 +688,26 @@ class DashboardTest {
     }
 
     @Test
+    void pluginsCanMarkItemsOnTheAllTabWithAnIcon() throws Exception {
+        enableFlag("alice");
+        j.createFreeStyleProject("starred");
+        j.createFreeStyleProject("other");
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = (HtmlPage) wc.goTo("all/items?start=0", null);
+            List<String> marked = page.querySelectorAll(".jenkins-item-list__item").stream()
+                    .map(row -> row.querySelector(".jenkins-item-list__item__label").getTextContent().trim() + ": "
+                            + row.querySelectorAll(".app-dashboard-marker").stream()
+                                    .map(m -> ((DomElement) m).getAttribute("tooltip"))
+                                    .toList())
+                    .toList();
+            assertThat(marked, contains("other: []", "starred: [You starred it]"));
+            DomElement icon = page.querySelector(".app-dashboard-marker svg");
+            assertThat(icon.getAttribute("class"), containsString("jenkins-!-color-red"));
+        }
+    }
+
+    @Test
     void pluginsCanNameJobsOfInterest() throws Exception {
         enableFlag("alice");
         enableFlag("bob");
@@ -1306,11 +1326,16 @@ class DashboardTest {
         }
     }
 
-    @TestExtension("pluginsCanMarkBuildsWithAnIconNextToTheLabel")
+    @TestExtension({"pluginsCanMarkBuildsWithAnIconNextToTheLabel", "pluginsCanMarkItemsOnTheAllTabWithAnIcon"})
     public static final class StarInvolvement extends RunInvolvement {
         @Override
         public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
-            return run.getParent().getName().startsWith("starred") ? "You starred it" : null;
+            return getItemLabel(run.getParent(), user);
+        }
+
+        @Override
+        public String getItemLabel(@NonNull Item item, @NonNull User user) {
+            return item.getName().startsWith("starred") ? "You starred it" : null;
         }
 
         @Override
