@@ -216,7 +216,6 @@ public class QueueOverview implements ModelObject {
             long since,
             boolean stuck,
             @CheckForNull String label,
-            @CheckForNull String params,
             @CheckForNull String causes,
             String searchText) {}
 
@@ -339,12 +338,11 @@ public class QueueOverview implements ModelObject {
             Label label = item.getAssignedLabel();
             String name = task.getFullDisplayName();
             String labelName = label != null ? label.getName() : null;
-            String params = Util.fixEmptyAndTrim(item.getParams());
             String causes = Util.fixEmptyAndTrim(item.getCausesDescription());
             boolean stuck = item.isStuck();
             return new QueueEntry(item, name, task.getUrl(), state, why, quietUntil, item.getInQueueSince(),
-                    stuck, labelName, params, causes,
-                    searchText(name, labelName, why, params, causes, state, stuck ? "stuck" : null));
+                    stuck, labelName, causes,
+                    searchText(name, labelName, why, causes, state, stuck ? "stuck" : null));
         }
 
         private static AgentEntry agentEntry(IComputer c, long now) {
@@ -386,7 +384,8 @@ public class QueueOverview implements ModelObject {
                     continue;
                 }
                 Queue.Executable exe = e.getCurrentExecutable();
-                ITask task = e.getParentTask();
+                // From the executable read above, so that the task checked for permission is that build's
+                ITask task = exe != null ? exe.getParent() : e.getParentTask();
                 long elapsed = e.getElapsedTime();
                 long estimate = exe != null ? exe.getEstimatedDuration() : -1;
                 String taskName = task != null ? task.getFullDisplayName() : "";
@@ -425,7 +424,7 @@ public class QueueOverview implements ModelObject {
             return new Search(words, queueState);
         }
 
-        boolean matches(QueueEntry e) {
+        boolean matches(QueueEntry e, @CheckForNull String params) {
             if (queueState != null) {
                 boolean inState = switch (queueState) {
                     case "stuck" -> e.stuck;
@@ -438,7 +437,7 @@ public class QueueOverview implements ModelObject {
                     return false;
                 }
             }
-            return matches(e.searchText);
+            return matches(e.searchText, params != null ? params.toLowerCase(Locale.ROOT) : null);
         }
 
         boolean matches(String... texts) {
@@ -488,12 +487,17 @@ public class QueueOverview implements ModelObject {
                 case "waiting" -> waiting++;
                 default -> buildable++;
             }
-            if (!search.matches(e)) {
+            // Parameters are described as the viewer may see them, as a build parameter names a build they may not
+            String params = search.words.isEmpty() ? null : params(e.item);
+            if (!search.matches(e, params)) {
                 continue;
             }
             matched++;
             if (queue.size() >= MAX_QUEUE_ITEMS) {
                 continue;
+            }
+            if (search.words.isEmpty()) {
+                params = params(e.item);
             }
             JSONObject o = new JSONObject();
             o.put("id", e.item.getId());
@@ -509,7 +513,7 @@ public class QueueOverview implements ModelObject {
                 o.put("stuck", true);
             }
             putIfNotNull(o, "label", e.label);
-            putIfNotNull(o, "params", e.params);
+            putIfNotNull(o, "params", params);
             putIfNotNull(o, "causes", e.causes);
             if (e.item.hasCancelPermission()) {
                 o.put("cancellable", true);
@@ -638,6 +642,16 @@ public class QueueOverview implements ModelObject {
                     : base + "stop");
         }
         return o;
+    }
+
+    @CheckForNull
+    private static String params(Queue.Item item) {
+        try {
+            return Util.fixEmptyAndTrim(item.getParams());
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.FINE, e, () -> "Failed to describe the parameters of " + item);
+            return null;
+        }
     }
 
     /**

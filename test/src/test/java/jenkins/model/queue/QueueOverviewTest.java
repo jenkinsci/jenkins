@@ -44,7 +44,11 @@ import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.Label;
+import hudson.model.ParametersAction;
+import hudson.model.ParametersDefinitionProperty;
 import hudson.model.Queue;
+import hudson.model.RunParameterValue;
+import hudson.model.StringParameterDefinition;
 import hudson.slaves.DumbSlave;
 import hudson.slaves.OfflineCause;
 import hudson.slaves.SlaveComputer;
@@ -238,6 +242,31 @@ class QueueOverviewTest {
         assertEquals(2, dataAs("admin", null).getJSONArray("queue").size());
         assertEquals(1, dataAs("viewer", null).getJSONArray("queue").size());
         assertEquals(2, dataAs("admin", null).getJSONArray("queue").size());
+    }
+
+    @Test
+    void parametersAreDescribedAsTheViewerMaySeeThem() throws Exception {
+        FreeStyleProject source = j.createFreeStyleProject("source");
+        FreeStyleBuild build = j.buildAndAssertSuccess(source);
+        build.setDisplayName("Project Falcon");
+        FreeStyleProject consumer = j.createFreeStyleProject("consumer");
+        consumer.addProperty(new ParametersDefinitionProperty(new StringParameterDefinition("SOURCE", "")));
+        consumer.setAssignedLabel(Label.get("nowhere"));
+        consumer.scheduleBuild2(0, new ParametersAction(new RunParameterValue("SOURCE", build.getExternalizableId())));
+        waitForBuildable(consumer);
+
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.ADMINISTER).everywhere().to("admin")
+                .grant(Jenkins.READ).everywhere().to("viewer")
+                .grant(Item.READ).onItems(consumer).to("viewer"));
+
+        // The viewer can't read the build the parameter names, so they don't see its name, or find the item by it
+        assertThat(only(dataAs("viewer", null).getJSONArray("queue")).getString("params"), is("SOURCE=source #1"));
+        assertThat(dataAs("viewer", "falcon").getJSONArray("queue"), empty());
+        assertThat(only(dataAs("admin", null).getJSONArray("queue")).getString("params"),
+                containsString("Project Falcon"));
+        assertThat(names(dataAs("admin", "falcon").getJSONArray("queue")), is(List.of("consumer")));
     }
 
     @Test
