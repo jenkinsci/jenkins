@@ -268,17 +268,17 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
                 result = build.getResult();
                 //noinspection StatementWithEmptyBody
                 if (result == null || result.isBetterOrEqualTo(Result.UNSTABLE)) {
-                    try {
-                        String msg = ws.validateAntFileMask(artifacts, FilePath.VALIDATE_ANT_FILE_MASK_BOUND, caseSensitive);
-                        if (msg != null) {
-                            listener.getLogger().println(msg);
-                        }
-                    } catch (Exception e) {
-                        LOG.log(Level.FINE, e, () -> "Failed to validate ant file mask.");
-                    }
                     if (allowEmptyArchive) {
                         listener.getLogger().println(Messages.ArtifactArchiver_NoMatchFound(artifacts));
                     } else {
+                        try {
+                            String msg = ws.validateAntFileMask(artifacts, FilePath.VALIDATE_ANT_FILE_MASK_BOUND, caseSensitive);
+                            if (msg != null) {
+                                listener.getLogger().println(msg);
+                            }
+                        } catch (Exception e) {
+                            LOG.log(Level.FINE, e, () -> "Failed to validate ant file mask.");
+                        }
                         throw new AbortException(Messages.ArtifactArchiver_NoMatchFound(artifacts));
                     }
                 } else {
