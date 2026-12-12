@@ -37,6 +37,7 @@ import hudson.model.Queue;
 import hudson.model.Run;
 import hudson.model.labels.LabelAtom;
 import hudson.model.queue.CauseOfBlockage;
+import hudson.model.queue.SubTask;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
 import hudson.security.AccessControlled;
@@ -552,7 +553,7 @@ public class QueueOverview implements ModelObject {
             JSONArray executors = new JSONArray();
             boolean executorMatches = false;
             for (ExecutorEntry e : a.busyExecutors) {
-                boolean readable = e.task != null && e.task.hasReadPermission();
+                boolean readable = canRead(e.task);
                 executorMatches |= readable && !search.words.isEmpty() && search.matches(e.searchText);
                 executors.add(executor(a, e, readable));
             }
@@ -693,6 +694,21 @@ public class QueueOverview implements ModelObject {
     /** As {@link Queue#getItems()} decides what a user may see. */
     private static boolean canRead(Queue.Task task) {
         return task instanceof AccessControlled ac && ac.hasPermission(Item.READ);
+    }
+
+    /**
+     * Whether the viewer may see what an executor is working on. A subtask a plugin adds to a job, for example, isn't
+     * access controlled itself, so the job it belongs to must be readable too.
+     */
+    private static boolean canRead(@CheckForNull ITask task) {
+        if (task == null || !task.hasReadPermission()) {
+            return false;
+        }
+        if (task instanceof SubTask subTask) {
+            Queue.Task owner = subTask.getOwnerTask();
+            return owner == task || owner.hasReadPermission();
+        }
+        return true;
     }
 
     private static void putIfNotNull(JSONObject o, String key, @CheckForNull Object value) {

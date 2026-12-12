@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.Launcher;
 import hudson.model.AbstractBuild;
+import hudson.model.AbstractProject;
 import hudson.model.BuildListener;
 import hudson.model.ComputerSet;
 import hudson.model.FreeStyleBuild;
@@ -49,6 +50,8 @@ import hudson.model.ParametersDefinitionProperty;
 import hudson.model.Queue;
 import hudson.model.RunParameterValue;
 import hudson.model.StringParameterDefinition;
+import hudson.model.queue.SubTask;
+import hudson.model.queue.SubTaskContributor;
 import hudson.slaves.DumbSlave;
 import hudson.slaves.OfflineCause;
 import hudson.slaves.SlaveComputer;
@@ -57,6 +60,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import jenkins.model.IComputer;
 import jenkins.model.Jenkins;
@@ -267,6 +271,75 @@ class QueueOverviewTest {
         assertThat(only(dataAs("admin", null).getJSONArray("queue")).getString("params"),
                 containsString("Project Falcon"));
         assertThat(names(dataAs("admin", "falcon").getJSONArray("queue")), is(List.of("consumer")));
+    }
+
+    @Test
+    void aSubtaskOfAJobTheViewerCantReadIsHidden() throws Exception {
+        FreeStyleProject secret = j.createFreeStyleProject("secret");
+        secret.scheduleBuild2(0);
+        SubTaskBlocker.STARTED.acquire();
+        try {
+            j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+            j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                    .grant(Jenkins.ADMINISTER).everywhere().to("admin")
+                    .grant(Jenkins.READ).everywhere().to("viewer"));
+
+            assertThat(dataAs("viewer", null).toString(), not(containsString("secret")));
+            assertThat(dataAs("viewer", "secret").getJSONArray("agents"), empty());
+            assertThat(dataAs("admin", null).toString(), containsString("Helper of secret"));
+        } finally {
+            SubTaskBlocker.RELEASE.release();
+        }
+        j.waitUntilNoActivity();
+    }
+
+    /** Adds a subtask to each job that runs until the test lets it finish, as plugins can. */
+    @TestExtension("aSubtaskOfAJobTheViewerCantReadIsHidden")
+    public static final class SubTaskBlocker extends SubTaskContributor {
+        static final Semaphore STARTED = new Semaphore(0);
+        static final Semaphore RELEASE = new Semaphore(0);
+
+        @Override
+        public Collection<? extends SubTask> forProject(AbstractProject<?, ?> p) {
+            return List.of(new SubTask() {
+                private final SubTask self = this;
+
+                @Override
+                public Queue.Executable createExecutable() {
+                    return new Queue.Executable() {
+                        @Override
+                        public SubTask getParent() {
+                            return self;
+                        }
+
+                        @Override
+                        public void run() {
+                            STARTED.release();
+                            try {
+                                RELEASE.acquire();
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                            }
+                        }
+
+                        @Override
+                        public long getEstimatedDuration() {
+                            return 1000;
+                        }
+                    };
+                }
+
+                @Override
+                public Queue.Task getOwnerTask() {
+                    return p;
+                }
+
+                @Override
+                public String getDisplayName() {
+                    return "Helper of " + p.getDisplayName();
+                }
+            });
+        }
     }
 
     @Test
