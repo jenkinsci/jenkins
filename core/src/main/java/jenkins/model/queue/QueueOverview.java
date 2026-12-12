@@ -99,6 +99,12 @@ public class QueueOverview implements ModelObject {
 
     private static final Map<Locale, Snapshot> SNAPSHOTS = new ConcurrentHashMap<>();
 
+    /** Reads older than this aren't kept, as no page is polling them. */
+    private static final long STALE_MILLIS = 60_000;
+
+    /** At most this many locales are kept at once. */
+    static final int MAX_LOCALES = 16;
+
     private final ComputerSet owner;
 
     public QueueOverview(@NonNull ComputerSet owner) {
@@ -181,12 +187,21 @@ public class QueueOverview implements ModelObject {
             try (ACLContext ignored = ACL.as2(ACL.SYSTEM2)) {
                 fresh = Snapshot.read();
             }
+            // The locale comes from the request, so drop reads nobody is polling rather than keep one per locale ever asked for
+            SNAPSHOTS.values().removeIf(old -> fresh.timestamp - old.timestamp > STALE_MILLIS);
+            if (SNAPSHOTS.size() >= MAX_LOCALES) {
+                SNAPSHOTS.clear();
+            }
             SNAPSHOTS.put(locale, fresh);
             return fresh;
         }
     }
 
     /** Forgets the shared state, so that the next request reads it again. */
+    static int cachedLocales() {
+        return SNAPSHOTS.size();
+    }
+
     static void reset() {
         SNAPSHOTS.clear();
     }
@@ -339,7 +354,7 @@ public class QueueOverview implements ModelObject {
                     state = "connecting";
                 } else {
                     state = "offline";
-                    offlineReason = Util.fixEmptyAndTrim(c.getOfflineCauseReason());
+                    offlineReason = Util.fixEmptyAndTrim(plainText(c.getOfflineCauseReason()));
                     if (offlineReason == null && c.getOfflineCause() != null) {
                         offlineReason = Util.fixEmptyAndTrim(String.valueOf(c.getOfflineCause()));
                     }
@@ -351,9 +366,8 @@ public class QueueOverview implements ModelObject {
             }
 
             List<String> labels = new ArrayList<>();
-            int executors = 0;
+            int executors = c.countExecutors();
             if (c instanceof Computer computer) {
-                executors = computer.countExecutors();
                 var node = computer.getNode();
                 if (node != null) {
                     for (LabelAtom atom : node.getAssignedLabels()) {
@@ -428,6 +442,7 @@ public class QueueOverview implements ModelObject {
         int blocked = 0;
         int buildable = 0;
         int waiting = 0;
+        int matched = 0;
         // Counted from what the viewer may see, so a label doesn't give away jobs they can't
         Map<String, int[]> visibleByLabel = new LinkedHashMap<>();
         for (QueueEntry e : s.queue) {
@@ -450,7 +465,11 @@ public class QueueOverview implements ModelObject {
                 case "waiting" -> waiting++;
                 default -> buildable++;
             }
-            if (queue.size() >= MAX_QUEUE_ITEMS || !search.matches(e.searchText)) {
+            if (!search.matches(e.searchText)) {
+                continue;
+            }
+            matched++;
+            if (queue.size() >= MAX_QUEUE_ITEMS) {
                 continue;
             }
             JSONObject o = new JSONObject();
@@ -490,12 +509,13 @@ public class QueueOverview implements ModelObject {
             if (!listed.contains(a.name)) {
                 continue;
             }
-            totalExecutors += a.state.equals("online") ? a.executors : 0;
-            busyExecutors += a.busy;
+            // Capacity and use are of the connected agents, which include those not accepting new tasks
             if (a.state.equals("offline") || a.state.equals("connecting")) {
                 offline++;
             } else {
                 online++;
+                totalExecutors += a.executors;
+                busyExecutors += a.busy;
             }
             JSONArray executors = new JSONArray();
             boolean executorMatches = false;
@@ -543,6 +563,7 @@ public class QueueOverview implements ModelObject {
 
         JSONObject summary = new JSONObject();
         summary.put("queued", visible);
+        summary.put("matched", matched);
         summary.put("shown", queue.size());
         summary.put("stuck", stuck);
         summary.put("blocked", blocked);
@@ -591,6 +612,19 @@ public class QueueOverview implements ModelObject {
                     : base + "stop");
         }
         return o;
+    }
+
+    /**
+     * Offline causes give their reason as HTML; the page shows and searches it as text.
+     */
+    static String plainText(String html) {
+        return html.replaceAll("<[^>]*>", "")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#039;", "'")
+                .replace("&#39;", "'")
+                .replace("&amp;", "&");
     }
 
     /**

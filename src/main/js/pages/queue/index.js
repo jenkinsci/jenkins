@@ -20,7 +20,8 @@ const AGENT_FILTERS = {
   idle: (agent) =>
     agent.state === "online" && agent.executors > 0 && agent.busy === 0,
   stuck: (agent) => agent.running.some((run) => run.likelyStuck),
-  offline: (agent) => agent.state !== "online",
+  // As the summary counts them: agents not accepting tasks are still connected
+  offline: (agent) => agent.state === "offline" || agent.state === "connecting",
 };
 
 /**
@@ -167,6 +168,8 @@ export function initQueueOverview(root, options = {}) {
     agentLimit: AGENTS_PAGE,
     // The query the server applied, which it only does when it can't send the whole queue
     serverQuery: "",
+    // Counts the requests for data, so that an answer to one that was overtaken is ignored
+    generation: 0,
     truncated: false,
     failures: 0,
     timeout: null,
@@ -524,9 +527,7 @@ export function initQueueOverview(root, options = {}) {
         summary.executors,
       );
     });
-    if (els.quieting) {
-      els.quieting.hidden = !data.quietingDown;
-    }
+    els.quieting.hidden = !data.quietingDown;
 
     const queueFilter = QUEUE_FILTERS[state.queueFilter];
     const items = data.queue.filter(
@@ -547,12 +548,18 @@ export function initQueueOverview(root, options = {}) {
       ? els.itemsMore.dataset.hideText
       : format(els.itemsMore.dataset.showText, items.length);
     els.itemsMore.setAttribute("aria-expanded", String(state.queueExpanded));
-    state.truncated = summary.queued > data.queue.length;
-    els.itemsTruncated.hidden = !state.truncated || Boolean(state.serverQuery);
+    // Whether the queue is too long to be sent whole, so that searches go to the server. A search keeps it so
+    // until it is cleared, as its results say nothing about the rest of the queue.
+    if (!state.serverQuery) {
+      state.truncated = summary.queued > data.queue.length;
+    }
+    // The server's search results are cut short too when more than the most it sends match
+    const available = state.serverQuery ? summary.matched : summary.queued;
+    els.itemsTruncated.hidden = available <= data.queue.length;
     els.itemsTruncated.textContent = format(
       els.itemsTruncated.dataset.text,
       data.queue.length,
-      summary.queued,
+      available,
     );
 
     const agentFilter = AGENT_FILTERS[state.agentFilter];
@@ -692,21 +699,31 @@ export function initQueueOverview(root, options = {}) {
       headers["If-None-Match"] = state.etag;
     }
     const requested = Date.now();
+    // A search can start a request while a poll is still out: only the latest one's answer counts
+    const generation = ++state.generation;
+    const current = () => generation === state.generation;
     return fetchImpl(
       dataUrl + (serverQuery ? "?q=" + encodeURIComponent(serverQuery) : ""),
       { headers: headers, credentials: "same-origin" },
     )
       .then((response) => {
-        if (response.status === 304) {
+        if (!current() || response.status === 304) {
           return null;
         }
         if (!response.ok) {
           throw new Error("HTTP " + response.status);
         }
-        state.etag = response.headers.get("ETag");
-        return response.json();
+        return response.json().then((data) => {
+          if (current()) {
+            state.etag = response.headers.get("ETag");
+          }
+          return data;
+        });
       })
       .then((data) => {
+        if (!current()) {
+          return;
+        }
         state.failures = 0;
         els.error.hidden = true;
         if (data) {
@@ -720,6 +737,9 @@ export function initQueueOverview(root, options = {}) {
         schedule(interval);
       })
       .catch(() => {
+        if (!current()) {
+          return;
+        }
         state.failures++;
         els.error.hidden = false;
         schedule(Math.min(MAX_BACKOFF, interval * Math.pow(2, state.failures)));

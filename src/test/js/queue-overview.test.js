@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { initQueueOverview } from "@/pages/queue/index";
+
+vi.mock("@/util/behavior-shim", () => ({
+  default: { applySubtree: vi.fn() },
+}));
+
+function data(names, summary = {}) {
+  return {
+    quietingDown: false,
+    timestamp: Date.now(),
+    queue: names.map((name, i) => ({
+      id: i + 1,
+      name,
+      url: "job/" + name + "/",
+      state: "buildable",
+      since: Date.now(),
+    })),
+    agents: [],
+    labels: [],
+    summary: {
+      queued: names.length,
+      matched: names.length,
+      shown: names.length,
+      stuck: 0,
+      blocked: 0,
+      buildable: names.length,
+      waiting: 0,
+      executors: 0,
+      busy: 0,
+      online: 0,
+      offline: 0,
+      ...summary,
+    },
+  };
+}
+
+function response(body, etag) {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: () => etag },
+    json: () => Promise.resolve(body),
+  };
+}
+
+/** A fetch whose answers the test gives, in whatever order it likes. */
+function controlledFetch() {
+  const calls = [];
+  const fetch = vi.fn(
+    (url, init) =>
+      new Promise((resolve) => {
+        calls.push({ url, init, resolve });
+      }),
+  );
+  return { fetch, calls };
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function names() {
+  return Array.from(
+    document.querySelectorAll("#queue-items .jenkins-item-list__item"),
+  ).map((row) => row.querySelector("a").textContent.trim());
+}
+
+describe("queue overview", () => {
+  let overview;
+
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <input id="queue-search" />
+      <div id="queue-overview" data-url="/jenkins/computer/queue/data" data-root-url="/jenkins">
+        <div id="queue-quieting" hidden></div>
+        <p id="queue-error" hidden></p>
+        <section class="app-queue__section" id="queue-labels" data-section="labels">
+          <button class="app-queue__collapse"></button>
+          <div id="queue-labels-list"></div>
+        </section>
+        <section class="app-queue__section" data-section="queue">
+          <button class="app-queue__collapse"></button>
+          <button id="queue-items-more" data-show-text="Show all {0}" data-hide-text="Show fewer"></button>
+          <p id="queue-items-truncated" hidden data-text="Showing the first {0} of {1} queued builds."></p>
+          <div id="queue-items" hidden></div>
+          <div id="queue-items-loading"></div>
+          <div id="queue-items-empty"></div>
+          <div id="queue-items-nomatch"></div>
+        </section>
+        <section class="app-queue__section" data-section="agents">
+          <button class="app-queue__collapse"></button>
+          <div id="queue-agents"></div>
+          <div id="queue-agents-nomatch"></div>
+          <div id="queue-agents-more" hidden><button></button></div>
+        </section>
+      </div>
+      <template id="queue-i18n" data-waiting-for="Waiting {0}"></template>`;
+  });
+
+  afterEach(() => {
+    overview?.stop();
+    vi.useRealTimers();
+  });
+
+  it("ignores an answer that a later request overtook", async () => {
+    const { fetch, calls } = controlledFetch();
+    overview = initQueueOverview(document.getElementById("queue-overview"), {
+      fetch,
+      interval: 60_000,
+    });
+    overview.refresh();
+    expect(calls).toHaveLength(2);
+
+    calls[1].resolve(response(data(["newer"]), '"new"'));
+    await flush();
+    calls[0].resolve(response(data(["older"]), '"old"'));
+    await flush();
+
+    expect(names()).toEqual(["newer"]);
+    // The next poll asks whether the newer data changed, not the older
+    overview.refresh();
+    expect(calls[2].init.headers["If-None-Match"]).toBe('"new"');
+  });
+
+  it("says when the results of a search on the server are cut short", async () => {
+    const { fetch, calls } = controlledFetch();
+    overview = initQueueOverview(document.getElementById("queue-overview"), {
+      fetch,
+      interval: 60_000,
+    });
+    calls[0].resolve(
+      response(data(["p0", "p1"], { queued: 5, shown: 2, matched: 5 }), '"a"'),
+    );
+    await flush();
+    const note = document.getElementById("queue-items-truncated");
+    expect(note.hidden).toBe(false);
+
+    const search = document.getElementById("queue-search");
+    search.value = "p";
+    search.dispatchEvent(new Event("input"));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls[1].url).toContain("?q=p");
+    calls[1].resolve(
+      response(data(["p0", "p1"], { queued: 5, shown: 2, matched: 4 }), '"b"'),
+    );
+    await flush();
+
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe("Showing the first 2 of 4 queued builds.");
+  });
+});

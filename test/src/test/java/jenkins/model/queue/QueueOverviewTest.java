@@ -29,6 +29,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,10 +47,12 @@ import hudson.model.Label;
 import hudson.model.Queue;
 import hudson.slaves.DumbSlave;
 import hudson.slaves.OfflineCause;
+import hudson.slaves.SlaveComputer;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import jenkins.model.IComputer;
 import jenkins.model.Jenkins;
@@ -266,7 +269,7 @@ class QueueOverviewTest {
     void searchMatchesJobsLabelsReasonsAndAgents() throws Exception {
         DumbSlave agent = j.createSlave("linux-1", "linux docker", null);
         j.waitOnline(agent);
-        agent.toComputer().setTemporaryOfflineCause(new OfflineCause.UserCause(null, "disk full"));
+        agent.toComputer().setTemporaryOfflineCause(new OfflineCause.UserCause(null, "disk full, < 5% & falling"));
         FreeStyleProject a = j.createFreeStyleProject("frontend-build");
         a.setAssignedLabel(Label.get("linux"));
         FreeStyleProject b = j.createFreeStyleProject("backend-build");
@@ -285,7 +288,9 @@ class QueueOverviewTest {
         JSONObject linux = only(agents);
         assertEquals("linux-1", linux.getString("name"));
         assertEquals("offline", linux.getString("state"));
-        assertThat(linux.getString("offlineReason"), containsString("disk full"));
+        // The reason is text, though offline causes give it as HTML
+        assertThat(linux.getString("offlineReason"), containsString("disk full, < 5% & falling"));
+        assertThat(names(data("< 5%").getJSONArray("agents")), is(List.of("linux-1")));
         assertThat(linux.getJSONArray("labels"), hasItem("docker"));
     }
 
@@ -304,6 +309,35 @@ class QueueOverviewTest {
         assertEquals(5, data.getJSONObject("summary").getInt("queued"));
         // A search is applied before the queue is cut short
         assertThat(names(data("p4").getJSONArray("queue")), is(List.of("p4")));
+        // and says how many matched, so the page can tell when the matches are cut short too
+        JSONObject searched = data("p");
+        assertEquals(2, searched.getJSONArray("queue").size());
+        assertEquals(5, searched.getJSONObject("summary").getInt("matched"));
+    }
+
+    @Test
+    void executorsOfAnAgentNotAcceptingTasksStillCount() throws Exception {
+        DumbSlave agent = j.createSlave("draining", null, null);
+        j.waitOnline(agent);
+        FreeStyleProject p = j.createFreeStyleProject("long");
+        p.setAssignedNode(agent);
+        p.getBuildersList().add(new Blocking());
+        p.scheduleBuild2(0).waitForStart();
+        Blocking.awaitStarted();
+        ((SlaveComputer) agent.toComputer()).setAcceptingTasks(false);
+
+        JSONObject summary = data(null).getJSONObject("summary");
+        // Built-in node's 2 executors and the agent's 1, of which the agent's is busy
+        assertEquals(3, summary.getInt("executors"));
+        assertEquals(1, summary.getInt("busy"));
+    }
+
+    @Test
+    void readsAreKeptForAFewLocalesAtMost() {
+        for (Locale locale : Locale.getAvailableLocales()) {
+            QueueOverview.snapshot(locale, System.currentTimeMillis());
+        }
+        assertThat(QueueOverview.cachedLocales(), lessThanOrEqualTo(QueueOverview.MAX_LOCALES));
     }
 
     @Test
@@ -337,10 +371,10 @@ class QueueOverviewTest {
     @Test
     void viewersShareOneReadOfTheQueue() {
         QueueOverview.REFRESH_MILLIS = 60_000;
-        QueueOverview.Snapshot first = QueueOverview.snapshot(java.util.Locale.ENGLISH, System.currentTimeMillis());
-        QueueOverview.Snapshot second = QueueOverview.snapshot(java.util.Locale.ENGLISH, System.currentTimeMillis());
+        QueueOverview.Snapshot first = QueueOverview.snapshot(Locale.ENGLISH, System.currentTimeMillis());
+        QueueOverview.Snapshot second = QueueOverview.snapshot(Locale.ENGLISH, System.currentTimeMillis());
         assertThat(second, is(first));
-        QueueOverview.Snapshot german = QueueOverview.snapshot(java.util.Locale.GERMAN, System.currentTimeMillis());
+        QueueOverview.Snapshot german = QueueOverview.snapshot(Locale.GERMAN, System.currentTimeMillis());
         assertThat(german, not(first));
     }
 
