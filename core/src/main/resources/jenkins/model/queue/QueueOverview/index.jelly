@@ -23,16 +23,18 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
-  <l:settings-subpage width="wide">
-    <div class="jenkins-app-bar jenkins-app-bar--sticky">
-      <div class="jenkins-app-bar__content">
-        <l:search-bar clazz="jenkins-search--app-bar" id="queue-search"
-                      placeholder="${%Search the queue and agents}"
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout">
+  <j:set var="header">
+    <l:view>
+      <l:app-bar title="${it.displayName}">
+        <l:search-bar id="queue-search"
+                      placeholder="${%Search}"
                       hasKeyboardShortcut="false" value="${request2.getParameter('q')}" />
-      </div>
-    </div>
+      </l:app-bar>
+    </l:view>
+  </j:set>
 
+  <l:settings-subpage header="${header}" width="wide">
     <div id="queue-overview" class="app-queue"
          data-url="${rootURL}/computer/queue/data"
          data-root-url="${rootURL}">
@@ -69,8 +71,8 @@ THE SOFTWARE.
         <div class="app-dashboard-section__header">
           <h2 class="jenkins-section__title">
             <button type="button" class="app-queue__collapse" aria-expanded="true" aria-controls="queue-labels-body">
-              <l:icon src="symbol-chevron-forward" class="app-queue__chevron" />
               ${%Labels without executors}
+              <l:icon src="symbol-chevron-forward" class="app-queue__chevron" />
             </button>
           </h2>
         </div>
@@ -83,8 +85,8 @@ THE SOFTWARE.
         <div class="app-dashboard-section__header">
           <h2 class="jenkins-section__title">
             <button type="button" class="app-queue__collapse" aria-expanded="true" aria-controls="queue-items-body">
-              <l:icon src="symbol-chevron-forward" class="app-queue__chevron" />
               ${%Queue} <span class="app-dashboard-section__count" data-value="queued" />
+              <l:icon src="symbol-chevron-forward" class="app-queue__chevron" />
             </button>
           </h2>
           <button type="button" class="jenkins-button jenkins-button--tertiary" id="queue-items-more" hidden="true"
@@ -110,8 +112,8 @@ THE SOFTWARE.
         <div class="app-dashboard-section__header">
           <h2 class="jenkins-section__title">
             <button type="button" class="app-queue__collapse" aria-expanded="true" aria-controls="queue-agents-body">
-              <l:icon src="symbol-chevron-forward" class="app-queue__chevron" />
               ${%Agents} <span class="app-dashboard-section__count" data-value="agents" />
+              <l:icon src="symbol-chevron-forward" class="app-queue__chevron" />
             </button>
           </h2>
           <span class="app-dashboard-section__note" data-value="capacity" data-text="${%capacity}" />
@@ -125,7 +127,7 @@ THE SOFTWARE.
           <a href="?agents=offline" class="jenkins-button jenkins-button--tertiary" data-filter="offline">${%Offline} <span class="jenkins-badge" data-value="offline" /></a>
         </div>
         <div class="app-queue__agents" id="queue-agents" />
-        <l:notice title="${%No agents match}" icon="symbol-search" id="queue-agents-nomatch" clazz="app-queue__notice" />
+        <l:notice title="${%No agents match}" icon="symbol-computer" id="queue-agents-nomatch" clazz="app-queue__notice" />
         <div class="app-queue__more" id="queue-agents-more" hidden="true">
           <button type="button" class="jenkins-button">${%Show more}</button>
         </div>

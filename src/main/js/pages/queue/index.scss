@@ -1,8 +1,4 @@
-// Layout only: the rows, cards, buttons and progress bars are the shared components.
-
 .app-queue {
-  // The cards' titles sit at the same z-index as the sticky search bar, and would scroll over it
-  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: var(--section-padding);
@@ -14,7 +10,7 @@
   &__summary {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-    gap: 1rem;
+    gap: 0.875rem;
 
     // On a phone the five totals are compact, three then two, so the queue starts on the first screen
     @media (width <= 600px) {
@@ -99,7 +95,7 @@
     line-height: 1.6;
   }
 
-  .app-dashboard-section__note {
+  .app-queue__section-body > .app-dashboard-section__note {
     margin-bottom: 0.75rem;
   }
 
@@ -141,9 +137,16 @@
 
   // A collapsed section keeps its heading and count, and leaves out the controls beside them
   &__section--collapsed {
-    .app-queue__section-body,
-    .app-dashboard-section__header > :not(.jenkins-section__title) {
+    .app-queue__section-body {
       display: none !important;
+    }
+
+    .app-dashboard-section__header {
+      margin-bottom: 0;
+    }
+
+    .app-dashboard-section__header > :not(.jenkins-section__title) {
+      visibility: hidden;
     }
   }
 }

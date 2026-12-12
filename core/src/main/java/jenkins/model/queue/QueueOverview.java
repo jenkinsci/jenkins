@@ -121,10 +121,6 @@ public class QueueOverview implements ModelObject {
         return Messages.QueueOverview_DisplayName();
     }
 
-    public String getDescription() {
-        return Messages.QueueOverview_Description();
-    }
-
     /**
      * Links to the page, for menus such as the overflow menu of the dashboard. Its URL is relative to the root URL.
      */
