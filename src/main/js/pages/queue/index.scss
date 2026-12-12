@@ -51,21 +51,7 @@
   }
 
   &__filters {
-    margin-bottom: 0.75rem;
-
-    // Tighter on a phone, so the filters wrap onto two lines rather than one each
-    @media (width <= 600px) {
-      gap: 0;
-
-      .jenkins-button {
-        padding-inline: 0.625rem;
-      }
-    }
-
-    // Counts in the filters, as in the tabs of the dashboard
-    .jenkins-badge:empty {
-      display: none;
-    }
+    margin-bottom: var(--section-padding);
   }
 
   &__agents {
@@ -80,6 +66,10 @@
     margin-top: 1rem;
   }
 
+  .jenkins-item-list {
+    margin-bottom: 0;
+  }
+
   // Reasons are often longer than the row, so they wrap as text
   .jenkins-item-list__item__description {
     display: block;
@@ -87,8 +77,52 @@
     line-height: 1.6;
   }
 
-  .app-queue__section-body > .app-dashboard-section__note {
+  &__section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: var(--section-padding);
+
+    .jenkins-section__title {
+      margin: 0;
+    }
+  }
+
+  &__section-count,
+  &__run-name {
+    color: var(--text-color-secondary);
+    font-weight: normal;
+    margin-left: 0.25rem;
+  }
+
+  &__section-note {
+    margin: 0;
+    color: var(--text-color-secondary);
+  }
+
+  &__section-body > &__section-note {
     margin-bottom: 0.75rem;
+  }
+
+  &__error {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0 0.75rem;
+    color: var(--warning-color);
+
+    svg {
+      width: 1.125rem;
+      height: 1.125rem;
+    }
+  }
+
+  &__why {
+    &::before {
+      content: "\00b7";
+      margin: 0 0.4rem;
+    }
   }
 
   // The heading of a section shows and hides the rest of it
@@ -133,11 +167,11 @@
       display: none !important;
     }
 
-    .app-dashboard-section__header {
+    .app-queue__section-header {
       margin-bottom: 0;
     }
 
-    .app-dashboard-section__header > :not(.jenkins-section__title) {
+    .app-queue__section-header > :not(.jenkins-section__title) {
       visibility: hidden;
     }
   }

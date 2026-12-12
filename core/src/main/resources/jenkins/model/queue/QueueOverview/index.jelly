@@ -62,13 +62,13 @@ THE SOFTWARE.
         </l:card>
       </div>
 
-      <p class="app-dashboard-recent__error" id="queue-error" hidden="true">
+      <p class="app-queue__error" id="queue-error" hidden="true">
         <l:icon src="symbol-warning-outline" />
         ${%error}
       </p>
 
-      <section class="app-dashboard-section app-queue__section" id="queue-labels" data-section="labels" hidden="true">
-        <div class="app-dashboard-section__header">
+      <section class="jenkins-section app-queue__section" id="queue-labels" data-section="labels" hidden="true">
+        <div class="app-queue__section-header">
           <h2 class="jenkins-section__title">
             <button type="button" class="app-queue__collapse" aria-expanded="true" aria-controls="queue-labels-body">
               ${%Labels without executors}
@@ -81,11 +81,11 @@ THE SOFTWARE.
         </div>
       </section>
 
-      <section class="app-dashboard-section app-queue__section" id="queue-items-section" data-section="queue">
-        <div class="app-dashboard-section__header">
+      <section class="jenkins-section app-queue__section" id="queue-items-section" data-section="queue">
+        <div class="app-queue__section-header">
           <h2 class="jenkins-section__title">
             <button type="button" class="app-queue__collapse" aria-expanded="true" aria-controls="queue-items-body">
-              ${%Queue} <span class="app-dashboard-section__count" data-value="queued" />
+              ${%Queue} <span class="app-queue__section-count" data-value="queued" />
               <l:icon src="symbol-chevron-forward" class="app-queue__chevron" />
             </button>
           </h2>
@@ -100,7 +100,7 @@ THE SOFTWARE.
           <a href="?queue=buildable" class="jenkins-button jenkins-button--tertiary" data-filter="buildable">${%Waiting for an executor} <span class="jenkins-badge" data-value="buildable" /></a>
           <a href="?queue=waiting" class="jenkins-button jenkins-button--tertiary" data-filter="waiting">${%Quiet period} <span class="jenkins-badge" data-value="waiting" /></a>
         </div>
-        <p class="app-dashboard-section__note" id="queue-items-truncated" hidden="true" data-text="${%truncated}" />
+        <p class="app-queue__section-note" id="queue-items-truncated" hidden="true" data-text="${%truncated}" />
         <div class="jenkins-item-list" id="queue-items" hidden="true" />
         <div id="queue-items-loading"><l:spinner text="${%Loading}" /></div>
         <l:notice title="${%No builds in the queue}" icon="symbol-hourglass" id="queue-items-empty" clazz="app-queue__notice" />
@@ -108,15 +108,15 @@ THE SOFTWARE.
         </div>
       </section>
 
-      <section class="app-dashboard-section app-queue__section" id="queue-agents-section" data-section="agents">
-        <div class="app-dashboard-section__header">
+      <section class="jenkins-section app-queue__section" id="queue-agents-section" data-section="agents">
+        <div class="app-queue__section-header">
           <h2 class="jenkins-section__title">
             <button type="button" class="app-queue__collapse" aria-expanded="true" aria-controls="queue-agents-body">
-              ${%Agents} <span class="app-dashboard-section__count" data-value="agents" />
+              ${%Agents} <span class="app-queue__section-count" data-value="agents" />
               <l:icon src="symbol-chevron-forward" class="app-queue__chevron" />
             </button>
           </h2>
-          <span class="app-dashboard-section__note" data-value="capacity" data-text="${%capacity}" />
+          <span class="app-queue__section-note" data-value="capacity" data-text="${%capacity}" />
         </div>
         <div class="app-queue__section-body" id="queue-agents-body">
         <div class="app-build-tabs app-queue__filters" data-filters="agents" role="group" aria-label="${%Filter the agents}">

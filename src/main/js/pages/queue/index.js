@@ -193,7 +193,7 @@ export function initQueueOverview(root, options = {}) {
     `<span data-since="${timestamp}" data-message="${xmlEscape(message)}">${xmlEscape(
       format(message, duration(now() - timestamp)),
     )}</span>`;
-  const why = (html) => `<span class="app-dashboard-why">${html}</span>`;
+  const why = (html) => `<span class="app-queue__why">${html}</span>`;
   const joined = (texts) =>
     texts
       .map((text, index) => (index ? why(xmlEscape(text)) : xmlEscape(text)))
@@ -315,7 +315,7 @@ export function initQueueOverview(root, options = {}) {
         ? `<span tooltip="${xmlEscape(run.iconAlt || "")}">${icon("status-" + run.icon)}</span>`
         : icon("status-nobuilt-anime");
     const name = run.buildUrl
-      ? `<a href="${xmlEscape(url(run.buildUrl))}">${xmlEscape(run.task)}<span class="app-dashboard-run-name">${xmlEscape(
+      ? `<a href="${xmlEscape(url(run.buildUrl))}">${xmlEscape(run.task)}<span class="app-queue__run-name">${xmlEscape(
           run.build,
         )}</span></a>`
       : `<a href="${xmlEscape(url(run.taskUrl))}">${xmlEscape(run.task)}</a>`;
