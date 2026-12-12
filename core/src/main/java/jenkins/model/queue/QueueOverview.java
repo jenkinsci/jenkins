@@ -153,7 +153,7 @@ public class QueueOverview implements ModelObject {
     public void doData(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
         Jenkins.get().checkPermission(Jenkins.READ);
         Snapshot snapshot = snapshot(req.getLocale(), System.currentTimeMillis());
-        JSONObject json = render(snapshot, Search.of(req.getParameter("q")));
+        JSONObject json = render(snapshot, Search.of(req.getParameter("q"), req.getParameter("queue")));
         // The time the state was read changes every time it is read, so it isn't part of the ETag
         String etag = '"' + digest(json.toString().getBytes(StandardCharsets.UTF_8)) + '"';
         json.put("timestamp", snapshot.timestamp);
@@ -239,6 +239,7 @@ public class QueueOverview implements ModelObject {
             String url,
             String icon,
             String state,
+            boolean connected,
             @CheckForNull String offlineReason,
             List<String> labels,
             int executors,
@@ -396,7 +397,7 @@ public class QueueOverview implements ModelObject {
             int busy = (int) busyExecutors.stream().filter(x -> !x.displayName.isEmpty()).count();
 
             String displayName = c.getDisplayName();
-            return new AgentEntry(c, c.getName(), displayName, c.getUrl(), c.getIcon(), state,
+            return new AgentEntry(c, c.getName(), displayName, c.getUrl(), c.getIcon(), state, c.isConnected(),
                     offlineReason, labels, executors, busy, busyExecutors,
                     searchText(displayName, String.join(" ", labels), state, offlineReason));
         }
@@ -405,8 +406,14 @@ public class QueueOverview implements ModelObject {
     // ------------------------------------------------------------------------------------------------------------
     // Rendering the shared state for one viewer
 
-    record Search(List<String> words) {
-        static Search of(@CheckForNull String q) {
+    /**
+     * The queue items and agents a viewer asked for.
+     *
+     * @param words words that each must be in an item's or agent's text
+     * @param queueState the state queue items must be in, as the page's filters name them, or null for any
+     */
+    record Search(List<String> words, @CheckForNull String queueState) {
+        static Search of(@CheckForNull String q, @CheckForNull String queueState) {
             List<String> words = new ArrayList<>();
             if (q != null) {
                 for (String w : q.toLowerCase(Locale.ROOT).trim().split("\\s+")) {
@@ -415,7 +422,23 @@ public class QueueOverview implements ModelObject {
                     }
                 }
             }
-            return new Search(words);
+            return new Search(words, queueState);
+        }
+
+        boolean matches(QueueEntry e) {
+            if (queueState != null) {
+                boolean inState = switch (queueState) {
+                    case "stuck" -> e.stuck;
+                    case "blocked" -> e.state.equals("blocked");
+                    case "buildable" -> e.state.equals("buildable") || e.state.equals("pending");
+                    case "waiting" -> e.state.equals("waiting");
+                    default -> true;
+                };
+                if (!inState) {
+                    return false;
+                }
+            }
+            return matches(e.searchText);
         }
 
         boolean matches(String... texts) {
@@ -465,7 +488,7 @@ public class QueueOverview implements ModelObject {
                 case "waiting" -> waiting++;
                 default -> buildable++;
             }
-            if (!search.matches(e.searchText)) {
+            if (!search.matches(e)) {
                 continue;
             }
             matched++;
@@ -509,11 +532,14 @@ public class QueueOverview implements ModelObject {
             if (!listed.contains(a.name)) {
                 continue;
             }
-            // Capacity and use are of the connected agents, which include those not accepting new tasks
             if (a.state.equals("offline") || a.state.equals("connecting")) {
                 offline++;
             } else {
                 online++;
+            }
+            // Capacity and use are of the connected agents, which include those taken offline that are still
+            // finishing builds, and those not accepting new tasks
+            if (a.connected) {
                 totalExecutors += a.executors;
                 busyExecutors += a.busy;
             }

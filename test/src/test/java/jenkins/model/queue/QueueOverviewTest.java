@@ -313,6 +313,34 @@ class QueueOverviewTest {
         JSONObject searched = data("p");
         assertEquals(2, searched.getJSONArray("queue").size());
         assertEquals(5, searched.getJSONObject("summary").getInt("matched"));
+        // The page's state filters are applied before the queue is cut short too
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            JSONObject blocked = wc.getJSON("computer/queue/data?queue=blocked").getJSONObject();
+            assertThat(blocked.getJSONArray("queue"), empty());
+            assertEquals(0, blocked.getJSONObject("summary").getInt("matched"));
+            JSONObject waiting = wc.getJSON("computer/queue/data?queue=buildable&q=p4").getJSONObject();
+            assertThat(names(waiting.getJSONArray("queue")), is(List.of("p4")));
+        }
+    }
+
+    @Test
+    void executorsOfAnAgentTakenOfflineDuringABuildStillCount() throws Exception {
+        DumbSlave agent = j.createSlave("closing", null, null);
+        j.waitOnline(agent);
+        FreeStyleProject p = j.createFreeStyleProject("long");
+        p.setAssignedNode(agent);
+        p.getBuildersList().add(new Blocking());
+        p.scheduleBuild2(0).waitForStart();
+        Blocking.awaitStarted();
+        agent.toComputer().setTemporaryOfflineCause(new OfflineCause.UserCause(null, "draining"));
+
+        JSONObject data = data(null);
+        JSONObject summary = data.getJSONObject("summary");
+        // Still connected and finishing its build, so its executor counts
+        assertEquals(3, summary.getInt("executors"));
+        assertEquals(1, summary.getInt("busy"));
+        assertEquals(1, summary.getInt("offline"));
+        assertEquals("long", runningOn(data, "closing").getString("task"));
     }
 
     @Test

@@ -79,6 +79,10 @@ describe("queue overview", () => {
         </section>
         <section class="app-queue__section" data-section="queue">
           <button class="app-queue__collapse"></button>
+          <div data-filters="queue">
+            <a href="?queue=all" data-filter="all">All</a>
+            <a href="?queue=blocked" data-filter="blocked">Blocked</a>
+          </div>
           <button id="queue-items-more" data-show-text="Show all {0}" data-hide-text="Show fewer"></button>
           <p id="queue-items-truncated" hidden data-text="Showing the first {0} of {1} queued builds."></p>
           <div id="queue-items" hidden></div>
@@ -98,7 +102,7 @@ describe("queue overview", () => {
 
   afterEach(() => {
     overview?.stop();
-    vi.useRealTimers();
+    window.history.replaceState(null, "", "/");
   });
 
   it("ignores an answer that a later request overtook", async () => {
@@ -146,5 +150,39 @@ describe("queue overview", () => {
 
     expect(note.hidden).toBe(false);
     expect(note.textContent).toBe("Showing the first 2 of 4 queued builds.");
+  });
+
+  it("shows everything for a filter in the URL that isn't one", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/?queue=__proto__&agents=constructor",
+    );
+    const { fetch, calls } = controlledFetch();
+    overview = initQueueOverview(document.getElementById("queue-overview"), {
+      fetch,
+      interval: 60_000,
+    });
+    calls[0].resolve(response(data(["a", "b"]), '"a"'));
+    await flush();
+
+    expect(names()).toEqual(["a", "b"]);
+    expect(document.getElementById("queue-error").hidden).toBe(true);
+  });
+
+  it("filters on the server when the queue is cut short", async () => {
+    const { fetch, calls } = controlledFetch();
+    overview = initQueueOverview(document.getElementById("queue-overview"), {
+      fetch,
+      interval: 60_000,
+    });
+    calls[0].resolve(
+      response(data(["p0", "p1"], { queued: 5, shown: 2, matched: 5 }), '"a"'),
+    );
+    await flush();
+
+    document.querySelector('[data-filter="blocked"]').click();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].url).toBe("/jenkins/computer/queue/data?queue=blocked");
   });
 });

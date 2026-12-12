@@ -25,6 +25,17 @@ const AGENT_FILTERS = {
 };
 
 /**
+ * The name of a filter, or "all" for anything that isn't one, such as a hand-edited URL.
+ *
+ * @param {object} filters the filters by name
+ * @param {string|null|undefined} name the name asked for
+ * @returns {string} the name of a filter
+ */
+function filterName(filters, name) {
+  return name && Object.hasOwn(filters, name) ? name : "all";
+}
+
+/**
  * Reads from local storage, which browsers may refuse, for example in private windows.
  *
  * @param {string} key the key
@@ -158,15 +169,11 @@ export function initQueueOverview(root, options = {}) {
     // The difference between the clock of the server and this one
     clockOffset: 0,
     query: (els.search && els.search.value) || "",
-    queueFilter: QUEUE_FILTERS[params.get("queue")]
-      ? params.get("queue")
-      : "all",
-    agentFilter: AGENT_FILTERS[params.get("agents")]
-      ? params.get("agents")
-      : "all",
+    queueFilter: filterName(QUEUE_FILTERS, params.get("queue")),
+    agentFilter: filterName(AGENT_FILTERS, params.get("agents")),
     queueExpanded: false,
     agentLimit: AGENTS_PAGE,
-    // The query the server applied, which it only does when it can't send the whole queue
+    // The search and filter the server applied, which it only does when it can't send the whole queue
     serverQuery: "",
     // Counts the requests for data, so that an answer to one that was overtaken is ignored
     generation: 0,
@@ -553,7 +560,7 @@ export function initQueueOverview(root, options = {}) {
     if (!state.serverQuery) {
       state.truncated = summary.queued > data.queue.length;
     }
-    // The server's search results are cut short too when more than the most it sends match
+    // The server's results are cut short too when more than the most it sends match
     const available = state.serverQuery ? summary.matched : summary.queued;
     els.itemsTruncated.hidden = available <= data.queue.length;
     els.itemsTruncated.textContent = format(
@@ -693,7 +700,17 @@ export function initQueueOverview(root, options = {}) {
       // Resumed by the visibilitychange listener
       return Promise.resolve();
     }
-    const serverQuery = state.truncated ? state.query.trim() : "";
+    // A queue too long to be sent whole is searched and filtered on the server, before it is cut short
+    const serverParams = new URLSearchParams();
+    if (state.truncated) {
+      if (state.query.trim()) {
+        serverParams.set("q", state.query.trim());
+      }
+      if (state.queueFilter !== "all") {
+        serverParams.set("queue", state.queueFilter);
+      }
+    }
+    const serverQuery = serverParams.toString();
     const headers = { Accept: "application/json" };
     if (state.etag && serverQuery === state.serverQuery) {
       headers["If-None-Match"] = state.etag;
@@ -702,10 +719,10 @@ export function initQueueOverview(root, options = {}) {
     // A search can start a request while a poll is still out: only the latest one's answer counts
     const generation = ++state.generation;
     const current = () => generation === state.generation;
-    return fetchImpl(
-      dataUrl + (serverQuery ? "?q=" + encodeURIComponent(serverQuery) : ""),
-      { headers: headers, credentials: "same-origin" },
-    )
+    return fetchImpl(dataUrl + (serverQuery ? "?" + serverQuery : ""), {
+      headers: headers,
+      credentials: "same-origin",
+    })
       .then((response) => {
         if (!current() || response.status === 304) {
           return null;
@@ -821,9 +838,12 @@ export function initQueueOverview(root, options = {}) {
       }
       event.preventDefault();
       if (group.dataset.filters === "queue") {
-        state.queueFilter = button.dataset.filter;
+        state.queueFilter = filterName(QUEUE_FILTERS, button.dataset.filter);
+        if (state.truncated) {
+          refresh();
+        }
       } else {
-        state.agentFilter = button.dataset.filter;
+        state.agentFilter = filterName(AGENT_FILTERS, button.dataset.filter);
         state.agentLimit = AGENTS_PAGE;
       }
       updateFilters();
@@ -840,10 +860,13 @@ export function initQueueOverview(root, options = {}) {
         link.getAttribute("href").split("#")[0].slice(1),
       );
       if (target.has("queue")) {
-        state.queueFilter = target.get("queue");
+        state.queueFilter = filterName(QUEUE_FILTERS, target.get("queue"));
+        if (state.truncated) {
+          refresh();
+        }
       }
       if (target.has("agents")) {
-        state.agentFilter = target.get("agents");
+        state.agentFilter = filterName(AGENT_FILTERS, target.get("agents"));
         state.agentLimit = AGENTS_PAGE;
       }
       updateFilters();
