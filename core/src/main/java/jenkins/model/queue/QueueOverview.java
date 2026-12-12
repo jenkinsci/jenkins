@@ -537,10 +537,10 @@ public class QueueOverview implements ModelObject {
             } else {
                 online++;
             }
-            // Capacity and use are of the connected agents, which include those taken offline that are still
-            // finishing builds, and those not accepting new tasks
+            // Capacity is what online agents have, including those not accepting new tasks, and the executors an
+            // agent taken offline is still using to finish builds, so that use never exceeds it
             if (a.connected) {
-                totalExecutors += a.executors;
+                totalExecutors += a.state.equals("offline") ? a.busy : a.executors;
                 busyExecutors += a.busy;
             }
             JSONArray executors = new JSONArray();
