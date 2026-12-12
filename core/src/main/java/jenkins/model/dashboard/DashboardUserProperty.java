@@ -33,6 +33,7 @@ import hudson.model.UserProperty;
 import hudson.model.UserPropertyDescriptor;
 import hudson.model.userproperty.UserPropertyCategory;
 import hudson.util.ListBoxModel;
+import java.util.List;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
 import org.jenkinsci.Symbol;
@@ -143,11 +144,14 @@ public class DashboardUserProperty extends UserProperty {
                     ? Messages.DashboardUserProperty_DefaultTab_Default()
                     : Messages.DashboardUserProperty_DefaultTab_DefaultNamed(defaultTab.getDisplayName()), "");
             if (dashboard != null) {
-                for (Tab tab : dashboard.getDashboardTabs()) {
-                    String urlName = tab.getUrlName();
-                    if (urlName != null) {
+                List<Tab> tabs = dashboard.getDashboardTabs();
+                Tab unnamed = Dashboard.getUnnamedTab(tabs);
+                for (Tab tab : tabs) {
+                    // Of the tabs without a URL name, only the first can be reached, by the same token as its URL
+                    String value = tab == unnamed ? Dashboard.UNNAMED_TAB : tab.getUrlName();
+                    if (value != null) {
                         String displayName = tab.getDisplayName();
-                        items.add(displayName != null ? displayName : urlName, urlName);
+                        items.add(displayName != null ? displayName : value, value);
                     }
                 }
             }

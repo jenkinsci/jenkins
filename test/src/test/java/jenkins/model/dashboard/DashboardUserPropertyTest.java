@@ -112,6 +112,27 @@ class DashboardUserPropertyTest {
     }
 
     @Test
+    void tabsWithoutAUrlNameCanBeChosenAsTheDefault() throws Exception {
+        j.createFreeStyleProject("pinned");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlForm form = wc.goTo("user/alice/preferences/").getFormByName("config");
+            wc.waitForBackgroundJavaScript(10_000);
+            HtmlSelect defaultTab = form.getSelectByName("_.defaultTab");
+            assertThat(defaultTab.getOptions().stream().map(o -> o.getText() + "=" + o.getValueAttribute()).toList(),
+                    contains("Default (Recent)=", "Recent=recent", "All=all", "Pinned=defaultTab"));
+            defaultTab.setSelectedAttribute("defaultTab", true);
+            j.submit(form);
+        }
+        assertThat(User.getById("alice", false).getProperty(DashboardUserProperty.class).getDefaultTab(), is("defaultTab"));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("");
+            assertThat(currentTab(page), is("Pinned"));
+            assertThat(tabLinks(page), contains(j.contextPath + "/recent/", j.contextPath + "/all/", j.contextPath + "/"));
+            assertThat(rowLabels(page), contains("pinned"));
+        }
+    }
+
+    @Test
     void dashboardOpensOnRecentByDefaultOrWhenTheChosenTabIsGone() throws Exception {
         preferences("alice", "gone", 0);
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
@@ -210,7 +231,7 @@ class DashboardUserPropertyTest {
         }
     }
 
-    @TestExtension("tabsWithoutAUrlNameKeepTheirOwnUrlWhenTheUserChoseAnotherTab")
+    @TestExtension({"tabsWithoutAUrlNameKeepTheirOwnUrlWhenTheUserChoseAnotherTab", "tabsWithoutAUrlNameCanBeChosenAsTheDefault"})
     public static final class PinnedTabFactory extends TransientActionFactory<Dashboard> {
         @Override
         public Class<Dashboard> type() {
