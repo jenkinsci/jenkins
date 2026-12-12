@@ -5,7 +5,9 @@
   background: var(--elevation-2-background);
   border: var(--jenkins-border);
   margin-bottom: var(--section-padding);
-  box-shadow: var(--elevation-2-box-shadow);
+  box-shadow:
+    inset 0 10px 10px color-mix(in sRGB, white 0.5%, transparent),
+    var(--elevation-2-box-shadow);
 
   &__skeleton {
     background: var(--button-background);
