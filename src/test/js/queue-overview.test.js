@@ -92,12 +92,20 @@ describe("queue overview", () => {
         </section>
         <section class="app-queue__section" data-section="agents">
           <button class="app-queue__collapse"></button>
+          <div data-filters="agents">
+            <a href="?agents=all" data-filter="all">All</a>
+            <a href="?agents=idle" data-filter="idle">Idle</a>
+          </div>
           <div id="queue-agents"></div>
           <div id="queue-agents-nomatch"></div>
           <div id="queue-agents-more" hidden><button></button></div>
         </section>
       </div>
-      <template id="queue-i18n" data-waiting-for="Waiting {0}"></template>`;
+      <template id="queue-i18n" data-waiting-for="Waiting {0}" data-started="Started {0} ago"
+        data-remaining="{0} left" data-overdue="{0} over" data-likely-stuck="Likely stuck" data-stop="Stop"
+        data-stop-confirm="Abort {0}?" data-unknown-task="Unknown Task" data-pending="Pending"
+        data-executors="{0} of {1} executors busy" data-no-executors="No executors" data-online="Online"
+        data-state-online="Idle" data-state-offline="Offline" data-flyweight="Light weight executor"></template>`;
   });
 
   afterEach(() => {
@@ -184,5 +192,44 @@ describe("queue overview", () => {
     document.querySelector('[data-filter="blocked"]').click();
     expect(calls).toHaveLength(2);
     expect(calls[1].url).toBe("/jenkins/computer/queue/data?queue=blocked");
+  });
+
+  it("doesn't count an agent running a lightweight build as idle", async () => {
+    const { fetch, calls } = controlledFetch();
+    overview = initQueueOverview(document.getElementById("queue-overview"), {
+      fetch,
+      interval: 60_000,
+    });
+    const agent = (name, running) => ({
+      name,
+      displayName: name,
+      url: "computer/" + name + "/",
+      icon: "symbol-computer",
+      state: "online",
+      labels: [],
+      executors: 2,
+      busy: 0,
+      running,
+    });
+    const body = data([]);
+    body.agents = [
+      agent("quiet", []),
+      agent("pipeline", [
+        {
+          executor: "",
+          task: "flow",
+          taskUrl: "job/flow/",
+          startedAt: Date.now(),
+        },
+      ]),
+    ];
+    calls[0].resolve(response(body, '"a"'));
+    await flush();
+
+    document.querySelector('[data-filter="idle"]').click();
+    const shown = Array.from(
+      document.querySelectorAll("#queue-agents .jenkins-card__title-link"),
+    ).map((link) => link.textContent.trim());
+    expect(shown).toEqual(["quiet"]);
   });
 });

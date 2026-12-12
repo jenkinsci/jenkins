@@ -17,8 +17,11 @@ const QUEUE_FILTERS = {
 const AGENT_FILTERS = {
   all: () => true,
   busy: (agent) => agent.running.length > 0,
+  // Nothing running, counting lightweight builds such as a Pipeline's, which use no executor of the agent's
   idle: (agent) =>
-    agent.state === "online" && agent.executors > 0 && agent.busy === 0,
+    agent.state === "online" &&
+    agent.executors > 0 &&
+    agent.running.length === 0,
   stuck: (agent) => agent.running.some((run) => run.likelyStuck),
   // As the summary counts them: agents not accepting tasks are still connected
   offline: (agent) => agent.state === "offline" || agent.state === "connecting",
