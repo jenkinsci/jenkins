@@ -35,6 +35,7 @@ import hudson.model.Job;
 import hudson.model.Queue;
 import hudson.model.Run;
 import hudson.model.User;
+import hudson.widgets.HistoryWidget;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
@@ -58,8 +59,11 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import jenkins.management.Badge;
+import jenkins.model.HistoricalBuild;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
+import jenkins.widgets.HistoryPageEntry;
+import jenkins.widgets.HistoryPageEntryDecorator;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.ResponseImpl;
@@ -153,6 +157,33 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
 
     public int getCollapsedQueueSize() {
         return COLLAPSED_QUEUE_SIZE;
+    }
+
+    /**
+     * The columns a build's row shows, one per registered {@link HistoryPageEntryDecorator}, in extension order, so
+     * that a decorator renders the same on a row as it does on the build's entry in its job's build history.
+     * Decorators that aren't applicable to the build are {@code null}.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<HistoryPageEntryDecorator.EntryContext> getEntryDecorators(@NonNull Run<?, ?> run) {
+        Job<?, ?> job = run.getParent();
+        // Owned by the build's job, as on the job's page, with the job's URL, as the job is not an ancestor of this
+        // request. The widget only reads the builds when it renders itself.
+        StaplerRequest2 request = Stapler.getCurrentRequest2();
+        String jobUrl = (request == null ? "" : request.getContextPath()) + "/" + Util.removeTrailingSlash(job.getUrl());
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        HistoryWidget<Job<?, ?>, HistoricalBuild> widget =
+                new HistoryWidget<>(job, (Iterable) job.getBuilds(), Job.HISTORY_ADAPTER, jobUrl);
+        return widget.getEntryDecorators(new HistoryPageEntry<>(run));
+    }
+
+    /**
+     * Every registered {@link HistoryPageEntryDecorator}, whose {@code entryResources.jelly} views the tab includes
+     * once on the page.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<HistoryPageEntryDecorator> getEntryDecoratorTypes() {
+        return HistoryPageEntryDecorator.all();
     }
 
     /**
