@@ -32,7 +32,13 @@ THE SOFTWARE.
     <div class="app-dashboard-items__page" data-next-start="${page.nextStart()}" data-count="${page.items().size()}">
       <j:forEach var="item" items="${page.items()}">
         <t:jobListItem job="${item}" relativeTo="${page.group()}"
-                       expandable="${it.isExpandable(item)}" />
+                       expandable="${it.isExpandable(item)}">
+          <j:forEach var="marker" items="${it.markers(item)}">
+            <span class="app-dashboard-marker" tooltip="${marker.label()}">
+              <l:icon src="${marker.icon()}" class="${marker.classes()}" alt="${marker.label()}" />
+            </span>
+          </j:forEach>
+        </t:jobListItem>
       </j:forEach>
       <j:if test="${page.folder() != null}">
         <j:choose>
