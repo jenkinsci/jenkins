@@ -31,6 +31,7 @@ import hudson.Util;
 import hudson.model.Computer;
 import hudson.model.Executor;
 import hudson.model.Item;
+import hudson.model.Job;
 import hudson.model.Queue;
 import hudson.model.Run;
 import hudson.model.User;
@@ -50,8 +51,10 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import jenkins.management.Badge;
@@ -68,7 +71,8 @@ import org.kohsuke.stapler.verb.GET;
 /**
  * Shows what is happening now: running builds, then queued builds, then recently finished builds, of the jobs inside
  * the owner of the dashboard. Within each group, builds that involve the current user, as decided by
- * {@link RunInvolvement}, come first.
+ * {@link RunInvolvement}, come first. The recently finished builds also include the latest build of each job of
+ * interest to the user.
  */
 @Restricted(NoExternalUse.class)
 public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
@@ -85,6 +89,13 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
      * How many queued builds show before the user expands the list.
      */
     static final int COLLAPSED_QUEUE_SIZE = 3;
+
+    /**
+     * How many jobs named by {@link RunInvolvement#getJobsOfInterest(User)} can add their latest build to the
+     * finished candidates. Their builds involve the user, so they are listed first however old they are, and this
+     * leaves the rest of the {@link #LIMIT} to builds that finished recently.
+     */
+    static /* non-final for Groovy */ int JOBS_OF_INTEREST = 20;
 
     public RecentTab(@NonNull Dashboard dashboard) {
         super(dashboard);
@@ -277,8 +288,7 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
                 running.size(),
                 rank(queued, item -> involvement(item, user)),
                 queued.size(),
-                rank(RecentRuns.get().getCompleted(FINISHED_CANDIDATES, dashboard.getItemPrefix()),
-                        run -> involvement(run, user)),
+                rank(getFinishedCandidates(user, dashboard), run -> involvement(run, user)),
                 running);
     }
 
@@ -298,6 +308,45 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
     @Restricted(NoExternalUse.class)
     public @NonNull <T> List<T> shown(@NonNull String section, @NonNull List<T> entries) {
         return isExpanded(section) || entries.size() <= COLLAPSED_QUEUE_SIZE ? entries : entries.subList(0, COLLAPSED_QUEUE_SIZE);
+    }
+
+    /**
+     * The most recently finished builds in the dashboard that the current user can see, plus the latest completed
+     * build of each job in it of interest to them, newest first, one per job.
+     */
+    private static List<Run<?, ?>> getFinishedCandidates(@CheckForNull User user, Dashboard dashboard) {
+        List<Run<?, ?>> recent = RecentRuns.get().getCompleted(FINISHED_CANDIDATES, dashboard.getItemPrefix());
+        if (user == null) {
+            return recent;
+        }
+        Set<String> listed = new HashSet<>();
+        for (Run<?, ?> run : recent) {
+            listed.add(run.getParent().getFullName());
+        }
+        String prefix = dashboard.getItemPrefix();
+        List<Run<?, ?>> result = new ArrayList<>(recent);
+        RunInvolvement.forEachJobOfInterest(user, name -> {
+            // The cheap checks first, as an implementation may name many jobs, most of them elsewhere. Names are
+            // looked up ignoring case and leading slashes, so the checks do too.
+            String fullName = name.replaceFirst("^/+", "");
+            if (!fullName.regionMatches(true, 0, prefix, 0, prefix.length()) || listed.contains(fullName)) {
+                return true;
+            }
+            // Then by the job the name resolves to, which another name may already have listed
+            Job<?, ?> job = Dashboard.visible(fullName, Job.class);
+            if (job == null || !dashboard.contains(job) || !listed.add(job.getFullName())) {
+                return true;
+            }
+            Run<?, ?> last = job.getLastCompletedBuild();
+            if (last != null) {
+                result.add(last);
+            }
+            return result.size() - recent.size() < JOBS_OF_INTEREST;
+        });
+        if (result.size() > recent.size()) {
+            result.sort(RecentRuns.NEWEST_RUN_FIRST);
+        }
+        return result;
     }
 
     /**
