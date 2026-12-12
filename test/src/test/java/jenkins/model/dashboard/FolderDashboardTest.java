@@ -225,6 +225,8 @@ class FolderDashboardTest {
             assertThat(menu, containsString("\"displayName\":\"Views\""));
             assertThat(menu, containsString("job/team/view/mine/"));
             assertThat(menu, containsString("\"baseUrl\":\"" + j.contextPath + "/\""));
+            // The build queue isn't inside the folder, so only the root dashboard links to it
+            assertThat(menu, not(containsString("computer/queue/")));
         }
     }
 

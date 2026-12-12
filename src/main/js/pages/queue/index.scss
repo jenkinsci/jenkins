@@ -1,0 +1,230 @@
+// Layout only: the rows, cards, buttons and progress bars are the shared components.
+
+.app-queue {
+  // The cards' titles sit at the same z-index as the sticky search bar, and would scroll over it
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-padding);
+
+  [hidden] {
+    display: none !important;
+  }
+
+  &__summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: 1rem;
+
+    // On a phone the totals are one row that scrolls sideways, so the queue starts on the first screen
+    @media (width <= 600px) {
+      grid-template-columns: none;
+      grid-auto-flow: column;
+      grid-auto-columns: max-content;
+
+      // The cards' links cover the card from outside it, so they scroll with the row only when it positions them
+      position: relative;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scrollbar-width: none;
+      gap: 0.75rem;
+
+      & > * {
+        min-width: 8.5rem;
+        scroll-snap-align: start;
+      }
+
+      .jenkins-card__title {
+        white-space: nowrap;
+      }
+    }
+  }
+
+  &__stat {
+    font-size: 1.5rem;
+    font-weight: var(--font-bold-weight);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__stat-total {
+    color: var(--text-color-secondary);
+    font-size: 1rem;
+    font-weight: normal;
+  }
+
+  &__filters {
+    margin-bottom: 0.75rem;
+
+    // One row that scrolls sideways when the filters don't fit, rather than one filter per line
+    @media (width <= 600px) {
+      flex-wrap: nowrap;
+      max-width: 100%;
+      position: relative;
+      overflow-x: auto;
+      scrollbar-width: none;
+
+      & > * {
+        flex-shrink: 0;
+        white-space: nowrap;
+      }
+    }
+
+    // Counts in the filters, as in the tabs of the dashboard
+    .jenkins-badge:empty {
+      display: none;
+    }
+  }
+
+  &__agents {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+    gap: 1rem;
+  }
+
+  &__more {
+    display: flex;
+    justify-content: center;
+    margin-top: 1rem;
+  }
+
+  // Reasons are often longer than the row, so they wrap as text
+  .jenkins-item-list__item__description {
+    display: block;
+    white-space: normal;
+    line-height: 1.6;
+  }
+
+  .app-dashboard-section__note {
+    margin-bottom: 0.75rem;
+  }
+
+  // The heading of a section shows and hides the rest of it
+  &__collapse {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin: -0.25rem -0.5rem;
+    padding: 0.25rem 0.5rem;
+    border: none;
+    border-radius: var(--form-input-border-radius);
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--button-background--hover);
+    }
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring--keyboard);
+    }
+  }
+
+  &__chevron {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    color: var(--text-color-secondary);
+    transition: rotate var(--standard-transition);
+
+    [aria-expanded="true"] > & {
+      rotate: 90deg;
+    }
+  }
+
+  // A collapsed section keeps its heading and count, and leaves out the controls beside them
+  &__section--collapsed {
+    .app-queue__section-body,
+    .app-dashboard-section__header > :not(.jenkins-section__title) {
+      display: none !important;
+    }
+  }
+}
+
+.app-queue-agent {
+  .jenkins-card__content {
+    gap: 0.5rem;
+  }
+
+  &__icon {
+    display: inline-flex;
+    margin-right: 0.4375rem;
+
+    svg {
+      width: 1rem;
+      height: 1rem;
+    }
+  }
+
+  &__status,
+  &__labels {
+    margin: 0;
+    color: var(--text-color-secondary);
+    font-size: var(--font-size-sm);
+  }
+
+  &__labels {
+    font-size: var(--font-size-xs);
+  }
+}
+
+.app-queue-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0.25rem 0 0;
+  padding: 0.75rem 0 0;
+  list-style: none;
+  border-top: var(--jenkins-border--subtle);
+}
+
+.app-queue-run {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.625rem;
+  align-items: start;
+
+  &__icon svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+
+  &__text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    min-width: 0;
+  }
+
+  &__name {
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-bold-weight);
+    overflow-wrap: anywhere;
+
+    a {
+      color: var(--text-color);
+    }
+  }
+
+  &__progress {
+    width: 100%;
+  }
+
+  &__meta {
+    color: var(--text-color-secondary);
+    line-height: 1.6;
+    font-size: var(--font-size-xs);
+  }
+
+  &__hidden {
+    color: var(--text-color-secondary);
+    font-size: var(--font-size-sm);
+  }
+
+  &__actions .stop-button-link svg {
+    width: 1rem;
+    height: 1rem;
+  }
+}

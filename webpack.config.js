@@ -22,6 +22,10 @@ module.exports = (env, argv) => ({
       path.join(__dirname, "src/main/js/pages/computer-set"),
     ],
     "pages/dashboard": [path.join(__dirname, "src/main/js/pages/dashboard")],
+    "pages/queue": [
+      path.join(__dirname, "src/main/js/pages/queue/index.js"),
+      path.join(__dirname, "src/main/js/pages/queue/index.scss"),
+    ],
     "pages/dashboard/home": [
       path.join(__dirname, "src/main/js/pages/dashboard/home.js"),
     ],
