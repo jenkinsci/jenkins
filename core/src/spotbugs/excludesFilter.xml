@@ -107,7 +107,6 @@
           <Class name="hudson.model.queue.WorkUnitContext"/>
           <Class name="hudson.model.ResultTrend"/>
           <Class name="hudson.model.Run"/>
-          <Class name="hudson.model.RunParameterValue"/>
           <Class name="hudson.model.Slave"/>
           <Class name="hudson.model.UpdateCenter$HudsonDowngradeJob"/>
           <Class name="hudson.model.UpdateCenter$HudsonUpgradeJob"/>
