@@ -104,7 +104,7 @@ THE SOFTWARE.
         <div class="jenkins-item-list" id="queue-items" hidden="true" />
         <div id="queue-items-loading"><l:spinner text="${%Loading}" /></div>
         <l:notice title="${%No builds in the queue}" icon="symbol-hourglass" id="queue-items-empty" clazz="app-queue__notice" />
-        <l:notice title="${%No queued builds match}" icon="symbol-search" id="queue-items-nomatch" clazz="app-queue__notice" />
+        <l:notice title="${%No queued builds match}" icon="symbol-hourglass" id="queue-items-nomatch" clazz="app-queue__notice" />
         </div>
       </section>
 
