@@ -14,16 +14,8 @@
 
     // On a phone the five totals are compact, three then two, so the queue starts on the first screen
     @media (width <= 600px) {
-      grid-template-columns: repeat(6, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 0.5rem;
-
-      & > * {
-        grid-column: span 2;
-      }
-
-      & > :nth-child(n + 4) {
-        grid-column: span 3;
-      }
 
       .jenkins-card__title {
         height: auto;
