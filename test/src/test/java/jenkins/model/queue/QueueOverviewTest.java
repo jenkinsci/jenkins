@@ -311,6 +311,8 @@ class QueueOverviewTest {
         assertThat(names(data("frontend").getJSONArray("queue")), is(List.of("frontend-build")));
         assertThat(names(data("windows").getJSONArray("queue")), is(List.of("backend-build")));
         assertThat(names(data("build windows").getJSONArray("queue")), is(List.of("backend-build")));
+        // Words are split on any space, as the page splits them
+        assertThat(names(data("build\u00A0windows").getJSONArray("queue")), is(List.of("backend-build")));
         assertThat(names(data("nothing-like-this").getJSONArray("queue")), empty());
 
         JSONArray agents = data("disk full").getJSONArray("agents");

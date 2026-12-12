@@ -342,7 +342,7 @@ public class QueueOverview implements ModelObject {
             boolean stuck = item.isStuck();
             return new QueueEntry(item, name, task.getUrl(), state, why, quietUntil, item.getInQueueSince(),
                     stuck, labelName, causes,
-                    searchText(name, labelName, why, causes, state, stuck ? "stuck" : null));
+                    searchText(name, labelName, why, causes));
         }
 
         private static AgentEntry agentEntry(IComputer c, long now) {
@@ -398,7 +398,7 @@ public class QueueOverview implements ModelObject {
             String displayName = c.getDisplayName();
             return new AgentEntry(c, c.getName(), displayName, c.getUrl(), c.getIcon(), state, c.isConnected(),
                     offlineReason, labels, executors, busy, busyExecutors,
-                    searchText(displayName, String.join(" ", labels), state, offlineReason));
+                    searchText(displayName, String.join(" ", labels), offlineReason));
         }
     }
 
@@ -406,7 +406,8 @@ public class QueueOverview implements ModelObject {
     // Rendering the shared state for one viewer
 
     /**
-     * The queue items and agents a viewer asked for.
+     * The queue items and agents a viewer asked for. Words match the same text the page searches, so that the page's
+     * own search of what is sent agrees with the server's.
      *
      * @param words words that each must be in an item's or agent's text
      * @param queueState the state queue items must be in, as the page's filters name them, or null for any
@@ -415,7 +416,8 @@ public class QueueOverview implements ModelObject {
         static Search of(@CheckForNull String q, @CheckForNull String queueState) {
             List<String> words = new ArrayList<>();
             if (q != null) {
-                for (String w : q.toLowerCase(Locale.ROOT).trim().split("\\s+")) {
+                // Split as the page splits it, which counts any Unicode space as one
+                for (String w : q.toLowerCase(Locale.ROOT).trim().split("(?U)\\s+")) {
                     if (!w.isEmpty()) {
                         words.add(w);
                     }
