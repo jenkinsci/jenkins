@@ -48,7 +48,7 @@ THE SOFTWARE.
             <j:forEach var="tab" items="${dashboard.dashboardTabs}">
               <!-- Tabs are created per request, so compare by type and URL rather than identity -->
               <j:set var="isCurrentTab" value="${tab.class == it.class and tab.urlName == it.urlName}" />
-              <a href="${rootURL}/${dashboard.url}${tab.urlName == null ? '' : tab.urlName + '/'}"
+              <a href="${rootURL}/${dashboard.getTabUrl(tab)}"
                  class="jenkins-button ${isCurrentTab ? '' : 'jenkins-button--tertiary'}"
                  aria-current="${isCurrentTab ? 'page' : null}">
                 <l:icon src="${tab.iconFileName}" />
