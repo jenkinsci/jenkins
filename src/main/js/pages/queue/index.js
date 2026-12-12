@@ -537,16 +537,24 @@ export function initQueueOverview(root, options = {}) {
       );
     });
 
+    // Whether the queue is too long to be sent whole, so that searches go to the server. A search keeps it so
+    // until it is cleared, as its results say nothing about the rest of the queue.
+    if (!state.serverQuery) {
+      state.truncated = summary.queued > data.queue.length;
+    }
+
+    // Nothing below the totals moves while the mouse is over a list, so that a click lands on what was aimed
+    // at. The sections are stacked, so showing, hiding or changing any of them would move the others.
+    if (fromRefresh && held.size > 0) {
+      return;
+    }
+
     const queueFilter = QUEUE_FILTERS[state.queueFilter];
     const items = data.queue.filter(
       (item) => queueFilter(item) && queueMatches(item, words),
     );
     const shown = state.queueExpanded ? items : items.slice(0, QUEUE_COLLAPSED);
-    // Rows don't move under the pointer, so that a click lands on what was aimed at. The sections are
-    // stacked, so a change to any of them would move the others.
-    if (!fromRefresh || held.size === 0) {
-      reconcile(els.items, shown, (item) => "q" + item.id, queueRow);
-    }
+    reconcile(els.items, shown, (item) => "q" + item.id, queueRow);
     els.itemsLoading.hidden = true;
     els.items.hidden = items.length === 0;
     els.itemsEmpty.hidden = summary.queued > 0;
@@ -556,11 +564,6 @@ export function initQueueOverview(root, options = {}) {
       ? els.itemsMore.dataset.hideText
       : format(els.itemsMore.dataset.showText, items.length);
     els.itemsMore.setAttribute("aria-expanded", String(state.queueExpanded));
-    // Whether the queue is too long to be sent whole, so that searches go to the server. A search keeps it so
-    // until it is cleared, as its results say nothing about the rest of the queue.
-    if (!state.serverQuery) {
-      state.truncated = summary.queued > data.queue.length;
-    }
     // The server's results are cut short too when more than the most it sends match
     const available = state.serverQuery ? summary.matched : summary.queued;
     els.itemsTruncated.hidden = available <= data.queue.length;
@@ -574,14 +577,12 @@ export function initQueueOverview(root, options = {}) {
     const agents = data.agents.filter(
       (agent) => agentFilter(agent) && agentMatches(agent, words),
     );
-    if (!fromRefresh || held.size === 0) {
-      reconcile(
-        els.agents,
-        agents.slice(0, state.agentLimit),
-        (agent) => "a" + agent.name,
-        agentCard,
-      );
-    }
+    reconcile(
+      els.agents,
+      agents.slice(0, state.agentLimit),
+      (agent) => "a" + agent.name,
+      agentCard,
+    );
     els.agentsNoMatch.hidden = agents.length > 0;
     els.agentsMore.hidden = agents.length <= state.agentLimit;
 
@@ -590,14 +591,7 @@ export function initQueueOverview(root, options = {}) {
       (label) => label.online === 0 && matches([label.name], words),
     );
     els.labels.hidden = starving.length === 0;
-    if (!fromRefresh || held.size === 0) {
-      reconcile(
-        els.labelsList,
-        starving,
-        (label) => "l" + label.name,
-        labelRow,
-      );
-    }
+    reconcile(els.labelsList, starving, (label) => "l" + label.name, labelRow);
   }
 
   /**
@@ -767,7 +761,7 @@ export function initQueueOverview(root, options = {}) {
   // ----------------------------------------------------------------------------------------------------------
   // Interaction
 
-  // Sections the mouse is over: a refresh leaves the lists as they are until it leaves
+  // Lists the mouse is over: a refresh leaves the page as it is until it leaves
   const held = new Set();
   [els.items, els.agents, els.labelsList].forEach((section) => {
     section.addEventListener("pointerenter", (event) => {

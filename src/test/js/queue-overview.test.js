@@ -230,4 +230,47 @@ describe("queue overview", () => {
     ).map((link) => link.textContent.trim());
     expect(shown).toEqual(["quiet"]);
   });
+
+  it("leaves the page as it is while the mouse is over a list", async () => {
+    const { fetch, calls } = controlledFetch();
+    overview = initQueueOverview(document.getElementById("queue-overview"), {
+      fetch,
+      interval: 60_000,
+    });
+    const starving = data(["first", "second"]);
+    starving.labels = [
+      {
+        name: "gpu",
+        queued: 2,
+        stuck: 0,
+        total: 0,
+        busy: 0,
+        idle: 0,
+        online: 0,
+        nodes: 0,
+      },
+    ];
+    calls[0].resolve(response(starving, '"a"'));
+    await flush();
+    const labels = document.getElementById("queue-labels");
+    expect(labels.hidden).toBe(false);
+
+    const list = document.getElementById("queue-items");
+    const pointer = (type) => {
+      const event = new Event(type);
+      event.pointerType = "mouse";
+      list.dispatchEvent(event);
+    };
+    pointer("pointerenter");
+    overview.refresh();
+    // An agent with the label comes online, and the first item starts
+    calls[1].resolve(response(data(["second"]), '"b"'));
+    await flush();
+    expect(labels.hidden).toBe(false);
+    expect(names()).toEqual(["first", "second"]);
+
+    pointer("pointerleave");
+    expect(labels.hidden).toBe(true);
+    expect(names()).toEqual(["second"]);
+  });
 });
