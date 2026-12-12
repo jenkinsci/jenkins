@@ -28,14 +28,18 @@ THE SOFTWARE.
        Rows carry page-entry-id so a refresh only replaces the rows that changed. -->
   <d:taglib uri="local">
     <d:tag name="involvement">
-      <j:switch on="${attrs.value.name()}">
-        <j:case value="STARTED">
-          <span class="jenkins-badge app-dashboard-involvement">${%Started by you}</span>
-        </j:case>
-        <j:case value="CHANGES">
-          <span class="jenkins-badge app-dashboard-involvement">${%Includes your changes}</span>
-        </j:case>
-      </j:switch>
+      <j:if test="${attrs.match.label() != null}">
+        <span class="jenkins-badge app-dashboard-involvement">${attrs.match.label()}</span>
+      </j:if>
+    </d:tag>
+
+    <!-- Icons from implementations of RunInvolvement that have one, with their label as the tooltip -->
+    <d:tag name="markers">
+      <j:forEach var="marker" items="${attrs.match.markers()}">
+        <span class="app-dashboard-marker" tooltip="${marker.label()}">
+          <l:icon src="${marker.icon()}" class="${marker.classes()}" alt="${marker.label()}" />
+        </span>
+      </j:forEach>
     </d:tag>
 
     <d:tag name="run">
@@ -69,11 +73,12 @@ THE SOFTWARE.
                     ${%FinishedDescription(it.startedAgo(run), run.durationString)}
                   </j:otherwise>
                 </j:choose>
-                <local:involvement value="${attrs.entry.involvement()}" />
+                <local:involvement match="${attrs.entry.involvement()}" />
               </div>
             </div>
           </div>
           <div class="jenkins-item-list__item__actions">
+            <local:markers match="${attrs.entry.involvement()}" />
             <l:actions it="${run}" url="${rootURL}/${run.url}" compact="true" />
           </div>
         </div>
@@ -174,11 +179,12 @@ THE SOFTWARE.
                               <j:if test="${item.why != null}">
                                 <span class="app-dashboard-why">${item.why}</span>
                               </j:if>
-                              <local:involvement value="${entry.involvement()}" />
+                              <local:involvement match="${entry.involvement()}" />
                             </div>
                           </div>
                         </div>
                         <div class="jenkins-item-list__item__actions">
+                          <local:markers match="${entry.involvement()}" />
                           <j:if test="${item.hasCancelPermission()}">
                             <l:stopButton href="${rootURL}/queue/cancelItem?id=${item.id}" confirm="${%CancelConfirm(item.displayName)}" alt="${%Cancel}" />
                           </j:if>
