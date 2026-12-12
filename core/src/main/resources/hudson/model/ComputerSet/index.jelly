@@ -40,7 +40,6 @@ THE SOFTWARE.
           </a>
         </j:if>
         <a class="jenkins-button" href="queue/" id="button-build-queue">
-          <l:icon src="symbol-hourglass" />
           ${%Build Queue}
         </a>
         <j:set var="hasPermission" value="${h.hasAnyPermission(it, app.MANAGE_AND_SYSTEM_READ)}" />
