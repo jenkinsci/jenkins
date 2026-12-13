@@ -177,4 +177,19 @@ $border-radius: 19px;
       margin-right: -0.25rem;
     }
   }
+
+  &__label {
+    display: inline-flex;
+    flex-direction: column;
+
+    &::after {
+      content: attr(data-label);
+      height: 0;
+      overflow: hidden;
+      visibility: hidden;
+      font-weight: var(--font-bold-weight);
+      user-select: none;
+      pointer-events: none;
+    }
+  }
 }

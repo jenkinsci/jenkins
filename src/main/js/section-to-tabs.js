@@ -22,7 +22,12 @@ tabPanes.forEach((tabPane, index) => {
   const tab = document.createElement("a");
   tab.setAttribute("href", "#");
   tab.className = "jenkins-button";
-  tab.innerText = tabPaneTitle.textContent;
+
+  const label = document.createElement("span");
+  label.className = "app-build-tabs__label";
+  label.dataset.label = tabPaneTitle.textContent;
+  label.textContent = tabPaneTitle.textContent;
+  tab.append(label);
 
   if (index !== 0) {
     tab.classList.add("jenkins-button--tertiary");
