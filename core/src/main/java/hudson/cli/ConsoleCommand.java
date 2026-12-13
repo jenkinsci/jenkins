@@ -75,7 +75,15 @@ public class ConsoleCommand extends CLICommand {
                 do {
                     logText = run.getLogText();
                     pos = logText.writeLogTo(pos, w);
-                    // TODO should sleep as in Run.writeWholeLogTo
+                    if (!logText.isComplete()) {
+                        // Sleep between polls to avoid high CPU usage while waiting for new log output, as in Run.writeWholeLogTo.
+                        try {
+                            Thread.sleep(1000);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw e;
+                        }
+                    }
                 } while (!logText.isComplete());
             } else {
                 try (InputStream logInputStream = run.getLogInputStream()) {
