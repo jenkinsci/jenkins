@@ -238,7 +238,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>credentials</artifactId>
-      <version>1522.v3c31b_8ea_06fe</version>
+      <version>1525.va_cb_e1fa_4cc2a_</version>
       <scope>test</scope>
     </dependency>
     <dependency>
