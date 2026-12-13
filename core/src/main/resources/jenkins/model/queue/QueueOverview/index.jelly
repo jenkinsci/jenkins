@@ -98,8 +98,8 @@ THE SOFTWARE.
         <p class="app-queue__section-note" id="queue-items-truncated" hidden="true" data-text="${%truncated}" />
         <div class="jenkins-item-list" id="queue-items" hidden="true" />
         <div id="queue-items-loading"><l:spinner text="${%Loading}" /></div>
-        <l:notice title="${%No builds in the queue}" icon="symbol-hourglass" id="queue-items-empty" clazz="app-queue__notice" />
-        <l:notice title="${%No queued builds match}" icon="symbol-hourglass" id="queue-items-nomatch" clazz="app-queue__notice" />
+        <l:notice title="${%No builds in the queue}" icon="symbol-hourglass" id="queue-items-empty" clazz="jenkins-!-margin-bottom-0" />
+        <l:notice title="${%No queued builds match}" icon="symbol-hourglass" id="queue-items-nomatch" clazz="jenkins-!-margin-bottom-0" />
         </div>
       </section>
 
@@ -122,7 +122,7 @@ THE SOFTWARE.
           <a href="?agents=offline" class="jenkins-button jenkins-button--tertiary" data-filter="offline">${%Offline} <span class="jenkins-badge" data-value="offline" /></a>
         </div>
         <div class="app-queue__agents" id="queue-agents" />
-        <l:notice title="${%No agents match}" icon="symbol-computer" id="queue-agents-nomatch" clazz="app-queue__notice" />
+        <l:notice title="${%No agents match}" icon="symbol-computer" id="queue-agents-nomatch" clazz="jenkins-!-margin-bottom-0" />
         <div class="app-queue__more" id="queue-agents-more" hidden="true">
           <button type="button" class="jenkins-button">${%Show more}</button>
         </div>
