@@ -48,7 +48,7 @@ function registerTabs(tabs) {
     squishAnimation = pill.animate(
       [
         { scale: scale === "none" ? "1 1" : scale },
-        { scale: "1.015 0.9", offset: 0.4 },
+        { scale: "1.015 0.85", offset: 0.4 },
         { scale: "1 1" },
       ],
       { duration: 350, easing: "ease-out" },
