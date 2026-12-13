@@ -48,7 +48,7 @@ THE SOFTWARE.
           <j:if test="${tab.iconFileName != null}">
             <l:icon src="${tab.iconFileName}" />
           </j:if>
-          ${tab.displayName}
+          <span class="app-build-tabs__label" data-label="${tab.displayName}">${tab.displayName}</span>
           <l:badge badge="${tab.badge}" />
         </a>
       </j:forEach>
