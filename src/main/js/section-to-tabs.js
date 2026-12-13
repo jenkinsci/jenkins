@@ -21,7 +21,7 @@ tabPanes.forEach((tabPane, index) => {
 
   const tab = document.createElement("a");
   tab.setAttribute("href", "#");
-  tab.className = "jenkins-button";
+  tab.className = "jenkins-tabs__tab";
 
   const label = document.createElement("span");
   label.className = "jenkins-tabs__label";
@@ -29,16 +29,16 @@ tabPanes.forEach((tabPane, index) => {
   label.textContent = tabPaneTitle.textContent;
   tab.append(label);
 
-  if (index !== 0) {
-    tab.classList.add("jenkins-button--tertiary");
+  if (index === 0) {
+    tab.classList.add("jenkins-tabs__tab--selected");
   }
 
   tab.addEventListener("click", function (e) {
     e.preventDefault();
     tabBar.querySelectorAll("a").forEach((otherTab) => {
-      otherTab.classList.add("jenkins-button--tertiary");
+      otherTab.classList.remove("jenkins-tabs__tab--selected");
     });
-    tab.classList.remove("jenkins-button--tertiary");
+    tab.classList.add("jenkins-tabs__tab--selected");
 
     tabPanes.forEach((tabPane) => {
       tabPane.style.display = "none";

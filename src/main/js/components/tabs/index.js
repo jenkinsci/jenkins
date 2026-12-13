@@ -5,8 +5,8 @@ function tabsOf(tabs) {
 }
 
 function selectedTab(tabs) {
-  return tabsOf(tabs).find(
-    (tab) => !tab.classList.contains("jenkins-button--tertiary"),
+  return tabsOf(tabs).find((tab) =>
+    tab.classList.contains("jenkins-tabs__tab--selected"),
   );
 }
 
@@ -99,8 +99,8 @@ function registerTabs(tabs) {
     const selectionChanged = records.some(
       (record) =>
         record.target.tagName === "A" &&
-        record.oldValue.includes("jenkins-button--tertiary") !==
-          record.target.classList.contains("jenkins-button--tertiary"),
+        record.oldValue.includes("jenkins-tabs__tab--selected") !==
+          record.target.classList.contains("jenkins-tabs__tab--selected"),
     );
     if (selectionChanged) {
       moveTo(selectedTab(tabs), true);

@@ -121,22 +121,25 @@ $border-radius: 19px;
     transition-timing-function: ease-out;
   }
 
-  &--sliding a {
-    box-shadow: none;
-
-    &::before {
-      background-color: transparent !important;
-      border-color: transparent !important;
-      transition: none;
-    }
-
-    &::after {
-      box-shadow: none !important;
-    }
-  }
-
-  a {
-    padding-inline: 1rem;
+  &__tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1ch;
+    min-height: var(--control-height);
+    padding: 0.4375rem 1rem;
+    border-radius: 100px;
+    font-size: var(--font-size-sm);
+    font-weight: normal;
+    white-space: nowrap;
+    color: color-mix(
+      in sRGB,
+      var(--text-color-secondary) 75%,
+      var(--text-color)
+    ) !important;
+    text-decoration: none !important;
+    outline: none;
     transition:
       font-weight var(--standard-transition),
       color var(--standard-transition);
@@ -150,50 +153,52 @@ $border-radius: 19px;
       }
     }
 
-    &:not(.jenkins-button--tertiary) {
-      pointer-events: none;
-      font-weight: var(--font-bold-weight);
+    .jenkins-badge {
+      margin-right: -0.3125rem;
     }
 
-    &.jenkins-button--tertiary {
+    &:hover {
+      color: var(--text-color) !important;
+    }
+
+    &--selected {
+      pointer-events: none;
+      font-weight: var(--font-bold-weight);
+      color: var(--text-color) !important;
+      background: var(--button-background);
+      box-shadow:
+        inset 0 0 0 var(--jenkins-border-width) var(--jenkins-border-color),
+        var(--elevation-2-box-shadow);
+    }
+
+    &:focus-visible {
+      box-shadow: var(--focus-ring--keyboard);
+    }
+  }
+
+  &--sliding &__tab {
+    &--selected {
+      background: none;
+      box-shadow: none;
+    }
+
+    &:not(.jenkins-tabs__current) {
+      font-weight: normal;
       color: color-mix(
         in sRGB,
         var(--text-color-secondary) 75%,
         var(--text-color)
       ) !important;
-
-      &::before,
-      &::after {
-        inset: 3px;
-      }
     }
 
-    &:hover {
+    &.jenkins-tabs__current {
+      font-weight: var(--font-bold-weight);
       color: var(--text-color) !important;
-
-      &::before,
-      &::after {
-        inset: 1.5px;
-      }
     }
 
-    .jenkins-badge {
-      margin-right: -0.3125rem;
+    &:focus-visible {
+      box-shadow: var(--focus-ring--keyboard);
     }
-  }
-
-  &--sliding a:not(.jenkins-tabs__current) {
-    font-weight: normal;
-    color: color-mix(
-      in sRGB,
-      var(--text-color-secondary) 75%,
-      var(--text-color)
-    ) !important;
-  }
-
-  &--sliding a.jenkins-tabs__current {
-    font-weight: var(--font-bold-weight);
-    color: var(--text-color) !important;
   }
 
   &__label {
