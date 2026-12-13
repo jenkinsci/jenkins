@@ -251,10 +251,6 @@
         flex-wrap: nowrap;
         min-width: 0;
         padding: 0.25rem;
-
-        &::before {
-          display: none;
-        }
       }
 
       &:empty {

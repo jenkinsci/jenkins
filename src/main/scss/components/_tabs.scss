@@ -98,22 +98,6 @@ $border-radius: 19px;
     justify-content: start;
   }
 
-  &::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border: var(--jenkins-border--subtle);
-    border-radius: 22px;
-    opacity: 0;
-    transition: var(--standard-transition);
-  }
-
-  &:hover::before {
-    opacity: 1;
-    inset: -4px;
-    background: var(--card-background);
-  }
-
   &__pill {
     position: absolute;
     top: 0;
@@ -142,6 +126,10 @@ $border-radius: 19px;
     &::before {
       background-color: transparent !important;
       border-color: transparent !important;
+    }
+
+    &::after {
+      box-shadow: none !important;
     }
   }
 
