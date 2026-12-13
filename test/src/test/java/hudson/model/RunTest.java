@@ -33,33 +33,44 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.isA;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.ExtensionList;
 import hudson.FilePath;
+import hudson.Functions;
 import hudson.Launcher;
 import hudson.XmlFile;
+import hudson.model.listeners.RunListener;
 import hudson.model.listeners.SaveableListener;
 import hudson.remoting.Callable;
 import hudson.tasks.ArtifactArchiver;
 import hudson.tasks.BuildTrigger;
 import hudson.tasks.Builder;
 import hudson.tasks.Fingerprinter;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 import jenkins.model.ArtifactManager;
 import jenkins.model.ArtifactManagerConfiguration;
@@ -144,6 +155,98 @@ class RunTest  {
         b.delete();
         assertTrue(Mgr.deleted.get());
         assertTrue(ExtensionList.lookupSingleton(SaveableListenerImpl.class).deleted);
+    }
+
+    @Test
+    void retryDeleteAfterFailure() throws Exception {
+        FailOnceMgr.failNextDelete.set(true);
+        FailOnceMgr.deleted.set(false);
+        ArtifactManagerConfiguration.get().getArtifactManagerFactories().add(new FailOnceMgr.Factory());
+        FreeStyleProject p = j.createFreeStyleProject();
+        j.jenkins.getWorkspaceFor(p).child("f").write("", null);
+        p.getPublishersList().add(new ArtifactArchiver("f"));
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+
+        assertThrows(IOException.class, b::delete);
+        assertFalse(FailOnceMgr.deleted.get());
+        assertNotNull(p.getBuildByNumber(b.getNumber()));
+        assertTrue(b.getRootDir().isDirectory());
+
+        b.delete();
+        assertTrue(FailOnceMgr.deleted.get());
+        assertNull(p.getBuildByNumber(b.getNumber()));
+        assertFalse(b.getRootDir().exists());
+    }
+
+    @Test
+    void retryDeleteAfterMoveFailure() throws Exception {
+        assumeTrue(Functions.isWindows(), "Windows file locking prevents moving a directory with an open file");
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        File lockedFile = new File(rootDir, "build.xml");
+
+        try (FileInputStream ignored = new FileInputStream(lockedFile)) {
+            assertThrows(IOException.class, b::delete);
+            assertTrue(rootDir.isDirectory());
+            assertNotNull(p.getBuildByNumber(b.getNumber()));
+        }
+
+        b.delete();
+        assertFalse(rootDir.exists());
+        assertNull(p.getBuildByNumber(b.getNumber()));
+    }
+
+    @Test
+    void retryDeleteCleansUpTempDirAfterCleanupFailure() throws Exception {
+        assumeTrue(Functions.isWindows(), "Windows file locking keeps the temporary directory non-deletable while open");
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+        Files.move(rootDir.toPath(), tmpDir.toPath());
+        File lockedFile = new File(tmpDir, "build.xml");
+
+        try (FileInputStream ignored = new FileInputStream(lockedFile)) {
+            assertThrows(IOException.class, b::delete);
+            assertTrue(tmpDir.isDirectory());
+            assertNotNull(p.getBuildByNumber(b.getNumber()));
+        }
+
+        b.delete();
+        assertFalse(tmpDir.exists());
+        assertNull(p.getBuildByNumber(b.getNumber()));
+    }
+
+    @Test
+    void concurrentDeleteDoesNotOverlap() throws Exception {
+        BlockingDeleteListener.calls.set(0);
+        BlockingDeleteListener.started = new CountDownLatch(1);
+        BlockingDeleteListener.proceed = new CountDownLatch(1);
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+
+        Thread first = new Thread(() -> {
+            try {
+                b.delete();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        first.start();
+        try {
+            assertTrue(BlockingDeleteListener.started.await(10, TimeUnit.SECONDS));
+
+            // Second concurrent delete must return early without invoking deletion listeners again
+            b.delete();
+            assertEquals(1, BlockingDeleteListener.calls.get());
+        } finally {
+            BlockingDeleteListener.proceed.countDown();
+        }
+        first.join(10_000);
+        assertFalse(first.isAlive());
+        assertEquals(1, BlockingDeleteListener.calls.get());
+        assertNull(p.getBuildByNumber(b.getNumber()));
     }
 
     @TestExtension("deleteArtifactsCustom")
@@ -302,6 +405,55 @@ class RunTest  {
             }
 
             @TestExtension("deleteArtifactsCustom") public static final class DescriptorImpl extends ArtifactManagerFactoryDescriptor {}
+        }
+    }
+
+    public static final class FailOnceMgr extends ArtifactManager {
+        static final AtomicBoolean failNextDelete = new AtomicBoolean();
+        static final AtomicBoolean deleted = new AtomicBoolean();
+
+        @Override public boolean delete() throws IOException {
+            if (failNextDelete.getAndSet(false)) {
+                throw new IOException("Simulated deletion failure");
+            }
+            return !deleted.getAndSet(true);
+        }
+
+        @Override public void onLoad(Run<?, ?> build) {}
+
+        @Override public void archive(FilePath workspace, Launcher launcher, BuildListener listener, Map<String, String> artifacts) {}
+
+        @Override public VirtualFile root() {
+            return VirtualFile.forFile(Jenkins.get().getRootDir());
+        }
+
+        public static final class Factory extends ArtifactManagerFactory {
+            @SuppressWarnings("checkstyle:redundantmodifier") @DataBoundConstructor public Factory() {}
+
+            @Override public ArtifactManager managerFor(Run<?, ?> build) {
+                return new FailOnceMgr();
+            }
+
+            @TestExtension("retryDeleteAfterFailure") public static final class DescriptorImpl extends ArtifactManagerFactoryDescriptor {}
+        }
+    }
+
+    @TestExtension("concurrentDeleteDoesNotOverlap")
+    public static final class BlockingDeleteListener extends RunListener<Run<?, ?>> {
+        static final AtomicInteger calls = new AtomicInteger();
+        static CountDownLatch started;
+        static CountDownLatch proceed;
+
+        @Override
+        public void onDeleted(Run<?, ?> r) {
+            calls.incrementAndGet();
+            started.countDown();
+            try {
+                assertTrue(proceed.await(10, TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+            }
         }
     }
 
