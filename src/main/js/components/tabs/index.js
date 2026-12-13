@@ -34,14 +34,23 @@ function registerTabs(tabs) {
   tabs.classList.add("jenkins-tabs--sliding");
 
   let currentTab = null;
+  let squishAnimation = null;
 
   /** Briefly squashes the pill as it moves so the slide feels springy rather than rigid. */
   const squish = () => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       return;
     }
-    pill.animate(
-      [{ scale: "1 1" }, { scale: "1.015 0.9", offset: 0.4 }, { scale: "1 1" }],
+    const scale = getComputedStyle(pill).scale;
+    if (squishAnimation) {
+      squishAnimation.cancel();
+    }
+    squishAnimation = pill.animate(
+      [
+        { scale: scale === "none" ? "1 1" : scale },
+        { scale: "1.015 0.9", offset: 0.4 },
+        { scale: "1 1" },
+      ],
       { duration: 350, easing: "ease-out" },
     );
   };
@@ -50,14 +59,16 @@ function registerTabs(tabs) {
     if (!tab) {
       return;
     }
-    if (currentTab) {
-      currentTab.classList.remove("jenkins-tabs__current");
+    if (tab !== currentTab) {
+      if (currentTab) {
+        currentTab.classList.remove("jenkins-tabs__current");
+      }
+      if (animate && currentTab) {
+        squish();
+      }
+      tab.classList.add("jenkins-tabs__current");
+      currentTab = tab;
     }
-    if (animate && currentTab && tab !== currentTab) {
-      squish();
-    }
-    tab.classList.add("jenkins-tabs__current");
-    currentTab = tab;
     if (!animate) {
       pill.style.transition = "none";
     }
@@ -80,9 +91,7 @@ function registerTabs(tabs) {
     moveTo(selectedTab(tabs), true);
   });
 
-  const resizeObserver = new ResizeObserver(() =>
-    moveTo(selectedTab(tabs), false),
-  );
+  const resizeObserver = new ResizeObserver(() => moveTo(currentTab, true));
   resizeObserver.observe(tabs);
   tabsOf(tabs).forEach((tab) => resizeObserver.observe(tab));
 

@@ -119,6 +119,7 @@ $border-radius: 19px;
       inset 0 10px 10px color-mix(in sRGB, white 1.5%, transparent),
       var(--elevation-2-box-shadow);
     transition: var(--standard-transition);
+    transition-timing-function: ease-out;
   }
 
   &--sliding a {
