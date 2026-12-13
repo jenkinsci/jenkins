@@ -71,12 +71,26 @@ public class ConsoleCommand extends CLICommand {
             long pos = n >= 0 ? seek(run) : 0;
 
             if (follow) {
-                AnnotatedLargeText logText;
-                do {
-                    logText = run.getLogText();
-                    pos = logText.writeLogTo(pos, w);
-                    // TODO should sleep as in Run.writeWholeLogTo
-                } while (!logText.isComplete());
+                while (true) {
+                    AnnotatedLargeText logText = run.getLogText();
+                    long newPos = logText.writeLogTo(pos, w);
+                    boolean idle = newPos == pos;
+                    if (!idle) {
+                        w.flush();
+                        pos = newPos;
+                    }
+                    if (logText.isComplete()) {
+                        break;
+                    }
+                    if (idle) {
+                        try {
+                            Thread.sleep(1000);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw e;
+                        }
+                    }
+                }
             } else {
                 try (InputStream logInputStream = run.getLogInputStream()) {
                     IOUtils.skip(logInputStream, pos);
