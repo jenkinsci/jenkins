@@ -164,10 +164,11 @@ public abstract class DirScanner implements Serializable {
             if (dir.exists()) {
                 DirectoryScanner ds = fs.getDirectoryScanner(new Project());
                 if (includeDirectories) {
-                    // Full already reports directories; without them an empty directory would be lost
+                    // Full already reports directories; without them an empty directory would be lost.
+                    // Visit them as directories, not symlinks, as the files below a followed link are.
                     for (String d : ds.getIncludedDirectories()) {
                         if (!d.isEmpty()) {
-                            scanSingle(new File(dir, d), d, visitor);
+                            visitor.visit(new File(dir, d), d);
                         }
                     }
                 }
