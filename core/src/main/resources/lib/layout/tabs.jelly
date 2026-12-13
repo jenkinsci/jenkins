@@ -33,7 +33,7 @@ THE SOFTWARE.
   </st:documentation>
 
   <j:if test="${items.size() gt 1}">
-    <div class="app-build-tabs">
+    <div class="jenkins-tabs">
       <j:forEach var="tab" items="${items}">
         <j:choose>
           <j:when test="${tab.urlName == null}">
@@ -48,7 +48,7 @@ THE SOFTWARE.
           <j:if test="${tab.iconFileName != null}">
             <l:icon src="${tab.iconFileName}" />
           </j:if>
-          <span class="app-build-tabs__label" data-label="${tab.displayName}">${tab.displayName}</span>
+          <span class="jenkins-tabs__label" data-label="${tab.displayName}">${tab.displayName}</span>
           <l:badge badge="${tab.badge}" />
         </a>
       </j:forEach>

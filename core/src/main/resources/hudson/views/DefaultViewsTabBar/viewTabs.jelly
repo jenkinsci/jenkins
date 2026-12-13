@@ -28,7 +28,7 @@ THE SOFTWARE.
 
   <j:choose>
     <j:when test="${newDashboardPage}">
-      <div class="app-build-tabs">
+      <div class="jenkins-tabs">
         <j:forEach var="tab" items="${it.sort(views)}">
           <a href="${rootURL}/${tab.url}"
              class="jenkins-button ${tab == currentView ? '' : 'jenkins-button--tertiary'}">

@@ -23,15 +23,15 @@ function tabUnderPointer(tabs, event) {
 }
 
 function registerTabs(tabs) {
-  if (tabs.classList.contains("app-build-tabs--sliding")) {
+  if (tabs.classList.contains("jenkins-tabs--sliding")) {
     return;
   }
 
   const pill = document.createElement("span");
-  pill.className = "app-build-tabs__pill";
+  pill.className = "jenkins-tabs__pill";
   pill.setAttribute("aria-hidden", "true");
   tabs.prepend(pill);
-  tabs.classList.add("app-build-tabs--sliding");
+  tabs.classList.add("jenkins-tabs--sliding");
 
   const moveTo = (tab, animate) => {
     if (!tab) {
@@ -67,7 +67,7 @@ function registerTabs(tabs) {
 }
 
 function init() {
-  behaviorShim.specify(".app-build-tabs", "app-build-tabs", 0, registerTabs);
+  behaviorShim.specify(".jenkins-tabs", "jenkins-tabs", 0, registerTabs);
 }
 
 export default { init };

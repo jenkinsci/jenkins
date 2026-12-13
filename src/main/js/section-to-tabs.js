@@ -12,7 +12,7 @@ tabPanes.forEach((tabPane) => {
 tabPanes[0].style.display = "block";
 
 const tabBar = document.createElement("div");
-tabBar.className = "app-build-tabs jenkins-!-margin-bottom-3";
+tabBar.className = "jenkins-tabs jenkins-!-margin-bottom-3";
 
 // Add tabs for each tab pane
 tabPanes.forEach((tabPane, index) => {
@@ -24,7 +24,7 @@ tabPanes.forEach((tabPane, index) => {
   tab.className = "jenkins-button";
 
   const label = document.createElement("span");
-  label.className = "app-build-tabs__label";
+  label.className = "jenkins-tabs__label";
   label.dataset.label = tabPaneTitle.textContent;
   label.textContent = tabPaneTitle.textContent;
   tab.append(label);
