@@ -1,3 +1,5 @@
+import behaviorShim from "@/util/behavior-shim";
+
 // Converts a page's section headings into clickable tabs, see 'About Jenkins' page for example
 const tabPanes = document.querySelectorAll(".jenkins-tab-pane");
 
@@ -43,3 +45,4 @@ tabPanes.forEach((tabPane, index) => {
 });
 
 tabPanes[0].parentElement.insertBefore(tabBar, tabPanes[0]);
+behaviorShim.applySubtree(tabBar, true);

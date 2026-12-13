@@ -114,6 +114,37 @@ $border-radius: 19px;
     background: var(--card-background);
   }
 
+  &__pill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: 100px;
+    pointer-events: none;
+    box-shadow:
+      inset 0 10px 10px color-mix(in sRGB, white 1.5%, transparent),
+      var(--elevation-2-box-shadow);
+    transition: var(--standard-transition);
+    transition-property: translate, width, height;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: var(--button-background);
+      border: var(--jenkins-border);
+    }
+  }
+
+  &--sliding a {
+    box-shadow: none;
+
+    &::before {
+      background-color: transparent !important;
+      border-color: transparent !important;
+    }
+  }
+
   a {
     border-radius: 100px;
 
