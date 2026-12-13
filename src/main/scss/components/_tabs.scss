@@ -126,6 +126,7 @@ $border-radius: 19px;
     &::before {
       background-color: transparent !important;
       border-color: transparent !important;
+      transition: none;
     }
 
     &::after {
