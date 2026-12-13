@@ -28,6 +28,7 @@ import com.google.common.annotations.VisibleForTesting;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.ExtensionList;
+import hudson.InMemoryPluginStrategy;
 import hudson.Main;
 import hudson.remoting.ClassFilter;
 import hudson.remoting.Which;
@@ -163,6 +164,11 @@ public class ClassFilterImpl extends ClassFilter {
                 LOGGER.log(Level.FINE, "permitting {0} since it is an enum", name);
                 return false;
             }
+            var pluginAttributes = InMemoryPluginStrategy.getCodeSourceAttributes(c);
+            if (pluginAttributes != null && isPluginManifest(pluginAttributes)) {
+                LOGGER.log(Level.FINE, "permitting {0} based on its in-memory plugin manifest", name);
+                return false;
+            }
             String location = codeSource(c);
             if (location != null) {
                 if (isLocationWhitelisted(location)) {
@@ -294,7 +300,10 @@ public class ClassFilterImpl extends ClassFilter {
     }
 
     private static boolean isPluginManifest(Manifest mf) {
-        Attributes attr = mf.getMainAttributes();
+        return isPluginManifest(mf.getMainAttributes());
+    }
+
+    private static boolean isPluginManifest(Attributes attr) {
         return attr.getValue("Short-Name") != null && (attr.getValue("Plugin-Version") != null || attr.getValue("Jenkins-Version") != null) ||
                "true".equals(attr.getValue("Jenkins-ClassFilter-Whitelisted"));
     }
