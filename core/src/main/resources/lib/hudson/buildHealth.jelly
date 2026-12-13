@@ -70,11 +70,11 @@ THE SOFTWARE.
         <j:choose>
           <j:when test="${!empty(healthReports)}">
             <a class="build-health-link jenkins-button jenkins-button--tertiary" href="${empty(link)?'#':link}" style="${attrs.style}">
-              <l:icon src="symbol-weather-${buildHealth.iconClassName}" />
+              <l:icon src="symbol-weather-${buildHealth.iconClassName}" alt="${buildHealth.description}" />
             </a>
           </j:when>
           <j:otherwise>
-            <l:icon src="symbol-weather-${buildHealth.iconClassName}" tooltip="${buildHealth.score}%" />
+            <l:icon src="symbol-weather-${buildHealth.iconClassName}" alt="${%No health score available}" tooltip="${buildHealth.score}%" />
           </j:otherwise>
         </j:choose>
       </div>
