@@ -157,7 +157,8 @@ THE SOFTWARE.
                 data-label-agents="${%labelAgents}"
                 data-label-no-agents="${%labelNoAgents}"
                 data-label-all-offline="${%labelAllOffline}"
-                data-flyweight="${%Light weight executor}" />
+                data-flyweight="${%Light weight executor}"
+                data-more-running="${%moreRunning}" />
       <template data-icon="symbol-computer"><l:icon src="symbol-computer" /></template>
       <template data-icon="symbol-computer-offline"><l:icon src="symbol-computer-offline" /></template>
       <template data-icon="symbol-computer-disconnected"><l:icon src="symbol-computer-disconnected" /></template>

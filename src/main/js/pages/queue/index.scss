@@ -193,15 +193,22 @@
     }
   }
 
-  &__status,
-  &__labels {
+  &__status {
     margin: 0;
     color: var(--text-color-secondary);
     font-size: var(--font-size-sm);
   }
 
   &__labels {
-    font-size: var(--font-size-xs);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin: 0;
+  }
+
+  &__more {
+    align-self: start;
+    font-size: var(--font-size-sm);
   }
 }
 

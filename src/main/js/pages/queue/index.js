@@ -4,6 +4,8 @@ import { xmlEscape } from "@/util/security";
 const POLL_INTERVAL = 5000;
 const MAX_BACKOFF = 60000;
 const QUEUE_COLLAPSED = 50;
+// Running builds an agent card lists, so that one busy agent doesn't stretch the cards beside it
+const RUNS_SHOWN = 4;
 const AGENTS_PAGE = 60;
 
 const QUEUE_FILTERS = {
@@ -383,9 +385,22 @@ export function initQueueOverview(root, options = {}) {
         status.push(agent.offlineReason);
       }
     }
+    const more = agent.running.length - RUNS_SHOWN;
     const running = agent.running.length
-      ? `<ul class="app-queue-runs">${agent.running.map(runRow).join("")}</ul>`
+      ? `<ul class="app-queue-runs">${agent.running
+          .slice(0, more > 0 ? RUNS_SHOWN : undefined)
+          .map(runRow)
+          .join("")}</ul>`
       : "";
+    const moreLink =
+      more > 0
+        ? `<a class="app-queue-agent__more" href="${xmlEscape(url(agent.url))}">${xmlEscape(
+            format(i18n.moreRunning, more),
+          )}</a>`
+        : "";
+    const labels = agent.labels
+      .map((label) => `<span class="jenkins-badge">${xmlEscape(label)}</span>`)
+      .join("");
     return `<div class="jenkins-card app-queue-agent">
       <div class="jenkins-card__title">
         <a href="${xmlEscape(url(agent.url))}" class="jenkins-card__title-link jenkins-card__reveal">
@@ -400,8 +415,9 @@ export function initQueueOverview(root, options = {}) {
       </div>
       <div class="jenkins-card__content">
         <p class="app-queue-agent__status">${joined(status)}</p>
-        ${agent.labels.length ? `<p class="app-queue-agent__labels">${xmlEscape(agent.labels.join(" "))}</p>` : ""}
+        ${labels ? `<p class="app-queue-agent__labels">${labels}</p>` : ""}
         ${running}
+        ${moreLink}
       </div>
     </div>`;
   }

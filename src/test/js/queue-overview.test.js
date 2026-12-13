@@ -103,7 +103,8 @@ describe("queue overview", () => {
         data-remaining="{0} left" data-overdue="{0} over" data-likely-stuck="Likely stuck" data-stop="Stop"
         data-stop-confirm="Abort {0}?" data-unknown-task="Unknown Task" data-pending="Pending"
         data-executors="{0} of {1} executors busy" data-no-executors="No executors" data-online="Online"
-        data-state-online="Idle" data-state-offline="Offline" data-flyweight="Light weight executor"></template>`;
+        data-state-online="Idle" data-state-offline="Offline" data-flyweight="Light weight executor"
+        data-more-running="{0} more running"></template>`;
   });
 
   afterEach(() => {
@@ -272,5 +273,45 @@ describe("queue overview", () => {
     pointer("pointerleave");
     expect(labels.hidden).toBe(true);
     expect(names()).toEqual(["second"]);
+  });
+
+  it("lists a few of the builds an agent runs and links to the rest", async () => {
+    const { fetch, calls } = controlledFetch();
+    overview = initQueueOverview(document.getElementById("queue-overview"), {
+      fetch,
+      interval: 60_000,
+    });
+    const body = data([]);
+    body.agents = [
+      {
+        name: "big",
+        displayName: "big",
+        url: "computer/big/",
+        icon: "symbol-computer",
+        state: "online",
+        labels: ["linux", "x64"],
+        executors: 6,
+        busy: 6,
+        running: [1, 2, 3, 4, 5, 6].map((n) => ({
+          executor: String(n),
+          task: "job" + n,
+          taskUrl: "job/job" + n + "/",
+          startedAt: Date.now(),
+        })),
+      },
+    ];
+    calls[0].resolve(response(body, '"a"'));
+    await flush();
+
+    const card = document.querySelector("#queue-agents .app-queue-agent");
+    expect(card.querySelectorAll(".app-queue-run")).toHaveLength(4);
+    const more = card.querySelector(".app-queue-agent__more");
+    expect(more.textContent).toBe("2 more running");
+    expect(more.getAttribute("href")).toBe("/jenkins/computer/big/");
+    expect(
+      Array.from(
+        card.querySelectorAll(".app-queue-agent__labels .jenkins-badge"),
+      ).map((badge) => badge.textContent),
+    ).toEqual(["linux", "x64"]);
   });
 });
