@@ -412,15 +412,11 @@
 .app-console__side-panel {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--section-padding) / 2);
+  gap: var(--section-padding);
   min-width: 0;
 
   @media (width < 1000px) {
     order: -1;
-  }
-
-  & > * {
-    margin-bottom: 0;
   }
 
   &:empty {
