@@ -92,7 +92,6 @@ $border-radius: 19px;
   display: inline-flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 0.25rem;
 
   @media (width <= 1200px) {
     justify-content: start;
@@ -137,6 +136,7 @@ $border-radius: 19px;
   }
 
   a {
+    padding-inline: 1rem;
     border-radius: 100px;
     transition:
       font-weight var(--standard-transition),
