@@ -625,6 +625,17 @@ class PluginManagerTest {
     }
 
     @Test
+    void updatesPageRendersContent() throws Throwable {
+        session.then(r -> {
+            try (JenkinsRule.WebClient wc = r.createWebClient()) {
+                wc.setJavaScriptEnabled(false);
+                HtmlPage page = wc.goTo("pluginManager/updates");
+                assertNotNull(page.querySelector("#main-panel form#form"), "the Updates page renders its content");
+            }
+        });
+    }
+
+    @Test
     void uploadDependencyResolution() throws Throwable {
         session.then(r -> {
             assumeFalse(Functions.isWindows(), "TODO: Implement this test for Windows");
