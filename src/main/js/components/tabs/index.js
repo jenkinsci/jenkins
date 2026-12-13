@@ -50,9 +50,13 @@ function registerTabs(tabs) {
     if (!tab) {
       return;
     }
+    if (currentTab) {
+      currentTab.classList.remove("jenkins-tabs__current");
+    }
     if (animate && currentTab && tab !== currentTab) {
       squish();
     }
+    tab.classList.add("jenkins-tabs__current");
     currentTab = tab;
     if (!animate) {
       pill.style.transition = "none";
@@ -82,9 +86,20 @@ function registerTabs(tabs) {
   resizeObserver.observe(tabs);
   tabsOf(tabs).forEach((tab) => resizeObserver.observe(tab));
 
-  new MutationObserver(() => moveTo(selectedTab(tabs), true)).observe(tabs, {
+  new MutationObserver((records) => {
+    const selectionChanged = records.some(
+      (record) =>
+        record.target.tagName === "A" &&
+        record.oldValue.includes("jenkins-button--tertiary") !==
+          record.target.classList.contains("jenkins-button--tertiary"),
+    );
+    if (selectionChanged) {
+      moveTo(selectedTab(tabs), true);
+    }
+  }).observe(tabs, {
     attributes: true,
     attributeFilter: ["class"],
+    attributeOldValue: true,
     subtree: true,
   });
 }

@@ -137,7 +137,9 @@ $border-radius: 19px;
 
   a {
     border-radius: 100px;
-    transition: font-weight var(--standard-transition);
+    transition:
+      font-weight var(--standard-transition),
+      color var(--standard-transition);
 
     svg {
       width: 1rem;
@@ -178,6 +180,20 @@ $border-radius: 19px;
     .jenkins-badge {
       margin-right: -0.25rem;
     }
+  }
+
+  &--sliding a:not(.jenkins-tabs__current) {
+    font-weight: normal;
+    color: color-mix(
+      in sRGB,
+      var(--text-color-secondary) 75%,
+      var(--text-color)
+    ) !important;
+  }
+
+  &--sliding a.jenkins-tabs__current {
+    font-weight: var(--font-bold-weight);
+    color: var(--text-color) !important;
   }
 
   &__label {
