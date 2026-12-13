@@ -36,6 +36,7 @@ BehaviorShim.specify(
 
     // Refresh variables
     let buildRefreshTimeout;
+    let requestGeneration = 0;
     const updateBuildsRefreshInterval = 5000;
 
     // Status filter state. Empty means "show everything".
@@ -82,9 +83,16 @@ BehaviorShim.specify(
         ).toString();
       }
 
+      const generation = ++requestGeneration;
       fetch(ajaxUrl + toQueryString(params)).then((rsp) => {
+        if (generation !== requestGeneration) {
+          return;
+        }
         if (rsp.ok) {
           rsp.text().then((responseText) => {
+            if (generation !== requestGeneration) {
+              return;
+            }
             container.classList.remove("jenkins-item-list--loading");
             debouncedSpinner.cancel();
             pageSearch.classList.remove("jenkins-search--loading");
@@ -200,6 +208,8 @@ BehaviorShim.specify(
     }
 
     pageSearchInput.addEventListener("input", function () {
+      // Do not apply results for the old search while the new one is debounced.
+      requestGeneration++;
       container.classList.add("jenkins-item-list--loading");
       resetPaging();
       debouncedSpinner();
