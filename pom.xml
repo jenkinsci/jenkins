@@ -106,6 +106,8 @@ THE SOFTWARE.
     <winstone.version>8.1057.v83c12630f5a_d</winstone.version>
     <node.version>24.22.3</node.version>
     <nodeDownloadRoot>https://repo.jenkins-ci.org/nodejs-dist/</nodeDownloadRoot>
+    <!-- Apache Maven 3.10.3 needs most recent enforcer version -->
+    <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
   </properties>
 
   <!--
