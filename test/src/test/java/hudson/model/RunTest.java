@@ -27,6 +27,7 @@ package hudson.model;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.isA;
 import static org.hamcrest.Matchers.not;
@@ -65,7 +66,10 @@ import jenkins.model.ArtifactManagerFactory;
 import jenkins.model.ArtifactManagerFactoryDescriptor;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
+import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import jenkins.util.VirtualFile;
+import net.sf.json.JSONArray;
+import net.sf.json.JSONObject;
 import org.htmlunit.ScriptResult;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
@@ -360,6 +364,39 @@ class RunTest  {
 
         assertThat(displayNames, hasItem("Test"));
         assertThat(displayNames, not(hasItem("I do not appear")));
+    }
+
+    @Test
+    void searchScopeSuggestsRunTabs() throws Exception {
+        var project = j.createFreeStyleProject("my project");
+        j.buildAndAssertSuccess(project);
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "true")));
+        JenkinsRule.WebClient wc = j.createWebClient().login("alice");
+
+        assertEquals(List.of("Overview"), names(scopedSearch(j.createWebClient(), "")));
+
+        JSONArray all = scopedSearch(wc, "");
+        assertThat(names(all), hasItems("Overview", "Console"));
+        assertEquals("/job/my%20project/1/", findByName(all, "Overview").getString("url"));
+
+        JSONArray filtered = scopedSearch(wc, "cons");
+        assertEquals(List.of("Console"), names(filtered));
+        String url = filtered.getJSONObject(0).getString("url");
+        assertEquals("/job/my%20project/1/console", url);
+        j.assertGoodStatus(wc.goTo(url.substring(1)));
+    }
+
+    private static JSONArray scopedSearch(JenkinsRule.WebClient wc, String query) throws Exception {
+        return wc.getJSON("job/my%20project/1/search/suggest?scoped=true&query=" + query).getJSONObject().getJSONArray("suggestions");
+    }
+
+    private static List<String> names(JSONArray suggestions) {
+        return suggestions.stream().map(o -> ((JSONObject) o).getString("name")).toList();
+    }
+
+    private static JSONObject findByName(JSONArray suggestions, String name) {
+        return suggestions.stream().map(JSONObject.class::cast).filter(o -> name.equals(o.getString("name"))).findFirst().orElseThrow();
     }
 
     public static final class SlowMgr extends ArtifactManager {
