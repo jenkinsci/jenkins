@@ -35,9 +35,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.common.collect.LinkedListMultimap;
 import com.thoughtworks.xstream.XStream;
 import hudson.ExtensionList;
+import hudson.InMemoryPluginTestSupport;
+import hudson.InMemoryPluginTestSupport.Layout;
 import hudson.Launcher;
 import hudson.XmlFile;
 import hudson.diagnosis.OldDataMonitor;
+import hudson.inmemoryplugin.PluginFixture;
 import hudson.model.AbstractBuild;
 import hudson.model.AbstractProject;
 import hudson.model.BuildListener;
@@ -56,6 +59,8 @@ import java.util.logging.Level;
 import jenkins.model.GlobalConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.TestExtension;
@@ -71,6 +76,28 @@ class ClassFilterImplTest {
     @BeforeEach
     void setUp(JenkinsRule rule) {
         r = rule;
+    }
+
+    @ParameterizedTest
+    @EnumSource(Layout.class)
+    void filtersInMemoryPluginAndLibraryClassesAndHonorsCustomDenials(Layout layout) throws Exception {
+        var wrapper = InMemoryPluginTestSupport.install(r, layout);
+        var type = wrapper.classLoader.loadClass(PluginFixture.Payload.class.getName());
+        var filter = new ClassFilterImpl();
+        assertEquals(layout == Layout.LIBRARY_JAR, filter.isBlacklisted(type));
+        var deny = new CustomClassFilter() {
+            @Override public Boolean permits(Class<?> candidate) {
+                return candidate == type ? false : null;
+            }
+        };
+        var filters = ExtensionList.lookup(CustomClassFilter.class);
+        filters.add(deny);
+        try {
+            assertTrue(filter.isBlacklisted(type));
+        } finally {
+            filters.remove(deny);
+        }
+        assertEquals(layout == Layout.LIBRARY_JAR, filter.isBlacklisted(type));
     }
 
     @Test
