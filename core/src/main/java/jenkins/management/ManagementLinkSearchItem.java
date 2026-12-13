@@ -50,4 +50,9 @@ public record ManagementLinkSearchItem(ManagementLink link, String url, SearchGr
     public SearchIndex getSearchIndex() {
         return SearchIndex.EMPTY;
     }
+
+    @Override
+    public boolean isSearchScope() {
+        return link.isSearchScope();
+    }
 }

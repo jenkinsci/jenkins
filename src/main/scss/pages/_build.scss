@@ -133,7 +133,7 @@
 .app-parameters-dialog {
   display: flex;
   flex-direction: column;
-  gap: dialogs.$jenkins-dialog-padding;
+  gap: var(--section-padding);
 
   & > * {
     margin-bottom: 0;
@@ -218,7 +218,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: start;
-    min-height: 38px;
+    min-height: var(--control-height);
     grid-column: 1;
 
     @media (width < 740px) {

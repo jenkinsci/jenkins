@@ -23,8 +23,75 @@ const hideOnPopperBlur = {
   },
 };
 
+const MINIMUM_HEIGHT = 150;
+
+const preferRoomierSide = {
+  name: "preferRoomierSide",
+  enabled: true,
+  phase: "main",
+  requiresIfExists: ["offset", "flip"],
+  data: { _skip: false },
+  fn({ state, name }) {
+    if (state.modifiersData[name]._skip) {
+      return;
+    }
+
+    const [side, alignment] = state.placement.split("-");
+    const content = state.elements.popper.querySelector(".tippy-content");
+    if ((side !== "top" && side !== "bottom") || !content) {
+      return;
+    }
+
+    const reference = state.elements.reference.getBoundingClientRect();
+    const above = reference.top;
+    const below = window.innerHeight - reference.bottom;
+    const preferred =
+      content.scrollHeight <= below || below >= above ? "bottom" : "top";
+
+    state.modifiersData[name]._skip = true;
+    if (preferred === side) {
+      return;
+    }
+
+    if (state.modifiersData.flip) {
+      state.modifiersData.flip._skip = true;
+    }
+
+    state.placement = alignment ? `${preferred}-${alignment}` : preferred;
+    state.reset = true;
+  },
+};
+
+const maxHeightToViewport = {
+  name: "maxHeightToViewport",
+  enabled: true,
+  phase: "beforeWrite",
+  requires: ["computeStyles"],
+  fn({ state }) {
+    const box = state.elements.popper.querySelector(".tippy-box");
+    if (!box) {
+      return;
+    }
+
+    const side = state.placement.split("-")[0];
+    if (side === "left" || side === "right") {
+      box.style.maxHeight = `calc(${window.innerHeight}px - var(--section-padding) * 2)`;
+      return;
+    }
+
+    const reference = state.elements.reference.getBoundingClientRect();
+    const space =
+      side === "top" ? reference.top : window.innerHeight - reference.bottom;
+
+    box.style.maxHeight = `max(${MINIMUM_HEIGHT}px, calc(${space}px - var(--section-padding)))`;
+  },
+};
+
 function dropdown() {
   return {
+    popperOptions: {
+      modifiers: [preferRoomierSide, maxHeightToViewport],
+    },
     content: "<p class='jenkins-spinner'></p>",
     interactive: true,
     trigger: "click",
@@ -36,7 +103,7 @@ function dropdown() {
     plugins: [hideOnPopperBlur],
     offset: [0, 0],
     animation: "dropdown",
-    duration: 250,
+    duration: 200,
     onShow: (instance) => {
       // Make sure only one instance is visible at all times in case of breadcrumb
       if (
@@ -371,6 +438,15 @@ function tryPost(element, opt, context) {
   });
 }
 
+function backItem(label) {
+  return createElementFromHtml(`
+    <button type="button" class="jenkins-dropdown__item" data-dropdown-keep-open>
+      <div class="jenkins-dropdown__item__icon jenkins-dropdown__item__back"></div>
+      <span class="jenkins-dropdown__item__label">${xmlEscape(label)}</span>
+    </button>
+  `);
+}
+
 function heading(label) {
   return createElementFromHtml(
     `<p class="jenkins-dropdown__heading">${label}</p>`,
@@ -398,6 +474,7 @@ function disabled(label) {
 export default {
   dropdown,
   menuItem,
+  backItem,
   heading,
   separator,
   placeholder,

@@ -26,8 +26,12 @@ package hudson.search;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.model.Build;
+import hudson.model.ItemGroup;
 import jenkins.search.SearchGroup;
+import jenkins.search.SearchScope;
 import org.jenkins.ui.icon.IconSpec;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.Beta;
 
 /**
  * Represents an item reachable from {@link SearchIndex}.
@@ -77,6 +81,14 @@ public interface SearchItem {
 
     default SearchGroup getSearchGroup() {
         return SearchGroup.get(SearchGroup.UnclassifiedSearchGroup.class);
+    }
+
+    /**
+     * Whether the Command Palette can drill into this item to search within it.
+     */
+    @Restricted(Beta.class)
+    default boolean isSearchScope() {
+        return this instanceof ItemGroup || this instanceof SearchScope;
     }
 
     /**

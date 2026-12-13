@@ -4,7 +4,7 @@ import behaviorShim from "@/util/behavior-shim";
 import jenkins from "@/util/jenkins";
 
 let restrictWidth = (width) => {
-  const restricted = `min(${width}, 100%)`;
+  const restricted = `min(${width}, calc(100% - (var(--section-padding) * 2)))`;
   return CSS.supports("max-width", restricted) ? restricted : width;
 };
 

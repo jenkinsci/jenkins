@@ -94,7 +94,6 @@
           <Class name="hudson.model.AbstractBuild$AbstractBuildExecution"/>
           <Class name="hudson.model.AbstractProject"/>
           <Class name="hudson.model.Build$BuildExecution"/>
-          <Class name="hudson.model.Cause$UserIdCause"/>
           <Class name="hudson.model.Computer"/>
           <Class name="hudson.model.Descriptor$HelpRedirect"/>
           <Class name="hudson.model.Descriptor$NewInstanceBindInterceptor"/>
@@ -102,13 +101,10 @@
           <Class name="hudson.model.Job"/>
           <Class name="hudson.model.Queue"/>
           <Class name="hudson.model.Queue$JobOffer"/>
-          <Class name="hudson.model.queue.CauseOfBlockage$BecauseNodeIsBusy"/>
-          <Class name="hudson.model.queue.CauseOfBlockage$BecauseNodeIsOffline"/>
           <Class name="hudson.model.queue.MappingWorksheet$ExecutorChunk"/>
           <Class name="hudson.model.queue.WorkUnitContext"/>
           <Class name="hudson.model.ResultTrend"/>
           <Class name="hudson.model.Run"/>
-          <Class name="hudson.model.RunParameterValue"/>
           <Class name="hudson.model.Slave"/>
           <Class name="hudson.model.UpdateCenter$HudsonDowngradeJob"/>
           <Class name="hudson.model.UpdateCenter$HudsonUpgradeJob"/>
@@ -128,7 +124,6 @@
           <Class name="hudson.util.AtomicFileWriter"/>
           <Class name="hudson.util.DirScanner$Full"/>
           <Class name="hudson.util.KeyedDataStorage"/>
-          <Class name="hudson.util.PluginServletFilter"/>
           <Class name="jenkins.fingerprints.FileFingerprintStorage"/>
           <Class name="jenkins.fingerprints.FingerprintStorage"/>
           <Class name="jenkins.install.SetupWizard"/>
@@ -258,12 +253,6 @@
     <Bug pattern="NP_NULL_PARAM_DEREF"/>
     <Class name="hudson.model.RunMap"/>
     <Method name="~lambda[$]createLoadAllower[$].*"/>
-  </Match>
-  <Match>
-    <!-- added in spotbugs 4.10.3 -->
-    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
-    <Class name="hudson.util.RunList"/>
-    <Method name="~lambda[$]overThresholdOnly[$].*"/>
   </Match>
   <Match>
     <!-- added in spotbugs 4.10.3 -->

@@ -11,7 +11,7 @@
     background: var(--button-background);
     border: var(--jenkins-border--subtle);
     border-radius: var(--form-input-border-radius);
-    height: 2.375rem;
+    height: var(--control-height);
     animation: pulse-skeleton 2s both ease-in-out infinite;
   }
 
@@ -61,7 +61,7 @@
   }
 
   & > div {
-    height: 2.375rem;
+    height: var(--control-height);
     margin-bottom: 1rem;
   }
 }

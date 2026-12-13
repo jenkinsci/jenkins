@@ -4973,8 +4973,10 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     @SuppressFBWarnings(value = "INSECURE_COOKIE", justification = "TODO needs triage")
     public void doIconSize(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException, ServletException {
         String qs = req.getQueryString();
-        if (qs == null)
-            throw new ServletException();
+        if (qs == null) {
+            rsp.sendError(HttpServletResponse.SC_BAD_REQUEST, "Missing icon size");
+            return;
+        }
         Cookie cookie = new Cookie("iconSize", Functions.validateIconSize(qs));
         cookie.setMaxAge(/* ~4 mo. */9999999); // JENKINS-762
         cookie.setSecure(req.isSecure());
