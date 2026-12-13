@@ -59,6 +59,12 @@ function registerTabs(tabs) {
     moveTo(selectedTab(tabs), true);
   });
 
+  const resizeObserver = new ResizeObserver(() =>
+    moveTo(selectedTab(tabs), false),
+  );
+  resizeObserver.observe(tabs);
+  tabsOf(tabs).forEach((tab) => resizeObserver.observe(tab));
+
   new MutationObserver(() => moveTo(selectedTab(tabs), true)).observe(tabs, {
     attributes: true,
     attributeFilter: ["class"],
