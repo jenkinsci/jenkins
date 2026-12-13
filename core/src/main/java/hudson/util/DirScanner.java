@@ -142,7 +142,12 @@ public abstract class DirScanner implements Serializable {
 
         @Override
         public void scanForArchive(File dir, FileVisitor visitor) throws IOException {
-            scan(dir, visitor, true);
+            if (Util.isOverridden(Glob.class, getClass(), "scan", File.class, FileVisitor.class)) {
+                // keep whatever filtering the subclass does
+                scan(dir, visitor);
+            } else {
+                scan(dir, visitor, true);
+            }
         }
 
         private void scan(File dir, FileVisitor visitor, boolean includeDirectories) throws IOException {
