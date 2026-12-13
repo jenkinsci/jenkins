@@ -89,7 +89,7 @@ THE SOFTWARE.
       <dependency>
         <groupId>io.jenkins.plugins</groupId>
         <artifactId>ionicons-api</artifactId>
-        <version>94.vcc3065403257</version>
+        <version>113.ve4e1b_0b_09616</version>
       </dependency>
       <dependency>
         <groupId>io.jenkins.plugins</groupId>
