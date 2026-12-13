@@ -33,10 +33,26 @@ function registerTabs(tabs) {
   tabs.prepend(pill);
   tabs.classList.add("jenkins-tabs--sliding");
 
+  let currentTab = null;
+
+  const squish = () => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    pill.animate(
+      [{ scale: "1 1" }, { scale: "1.015 0.9", offset: 0.4 }, { scale: "1 1" }],
+      { duration: 350, easing: "ease-out" },
+    );
+  };
+
   const moveTo = (tab, animate) => {
     if (!tab) {
       return;
     }
+    if (animate && currentTab && tab !== currentTab) {
+      squish();
+    }
+    currentTab = tab;
     if (!animate) {
       pill.style.transition = "none";
     }
