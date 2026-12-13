@@ -22,6 +22,14 @@ function tabUnderPointer(tabs, event) {
   });
 }
 
+function scrollToSelected(tabs) {
+  const tab = selectedTab(tabs);
+  if (!tab) {
+    return;
+  }
+  tabs.scrollLeft = tab.offsetLeft - (tabs.clientWidth - tab.offsetWidth) / 2;
+}
+
 function registerTabs(tabs) {
   if (tabs.classList.contains("jenkins-tabs--sliding")) {
     return;
@@ -82,6 +90,7 @@ function registerTabs(tabs) {
   };
 
   moveTo(selectedTab(tabs), false);
+  scrollToSelected(tabs);
 
   tabs.addEventListener("mousemove", (event) => {
     moveTo(tabUnderPointer(tabs, event), true);
