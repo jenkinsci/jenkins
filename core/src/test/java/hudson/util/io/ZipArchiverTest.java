@@ -23,7 +23,6 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.Issue;
@@ -114,7 +113,6 @@ class ZipArchiverTest {
         }
     }
 
-    @Disabled("TODO fails to add empty directories to archive")
     @Issue("JENKINS-49296")
     @Test
     void emptyDirectory() throws Exception {

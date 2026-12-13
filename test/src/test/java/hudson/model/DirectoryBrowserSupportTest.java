@@ -699,6 +699,8 @@ class DirectoryBrowserSupportTest {
 
             List<String> entryNames = getListOfEntriesInDownloadedZip((UnexpectedPage) zipPage);
             assertThat(entryNames, containsInAnyOrder(
+                    p.getName() + "/intermediateFolder/",
+                    p.getName() + "/intermediateFolder/otherFolder/",
                     p.getName() + "/intermediateFolder/public2.key",
                     p.getName() + "/public1.key"
             ));
@@ -709,6 +711,8 @@ class DirectoryBrowserSupportTest {
 
             List<String> entryNames = getListOfEntriesInDownloadedZip((UnexpectedPage) zipPage);
             assertThat(entryNames, containsInAnyOrder(
+                    "intermediateFolder/",
+                    "intermediateFolder/otherFolder/",
                     "intermediateFolder/public2.key",
                     "public1.key"
             ));
@@ -718,14 +722,14 @@ class DirectoryBrowserSupportTest {
             assertThat(zipPage.getWebResponse().getStatusCode(), equalTo(HttpURLConnection.HTTP_OK));
 
             List<String> entryNames = getListOfEntriesInDownloadedZip((UnexpectedPage) zipPage);
-            assertThat(entryNames, contains("intermediateFolder/public2.key"));
+            assertThat(entryNames, containsInAnyOrder("intermediateFolder/otherFolder/", "intermediateFolder/public2.key"));
         }
         { // workaround for JENKINS-19947 is still supported, i.e. no parent folder, even inside a sub-folder
             Page zipPage = wc.goTo(p.getUrl() + "ws/intermediateFolder/**/*zip*/intermediateFolder.zip", null);
             assertThat(zipPage.getWebResponse().getStatusCode(), equalTo(HttpURLConnection.HTTP_OK));
 
             List<String> entryNames = getListOfEntriesInDownloadedZip((UnexpectedPage) zipPage);
-            assertThat(entryNames, contains("public2.key"));
+            assertThat(entryNames, containsInAnyOrder("otherFolder/", "public2.key"));
         }
     }
 
@@ -1001,8 +1005,16 @@ class DirectoryBrowserSupportTest {
             Page zipPage = wc.goTo(p.getUrl() + "ws/*zip*/ws.zip", null);
             assertThat(zipPage.getWebResponse().getStatusCode(), equalTo(HttpURLConnection.HTTP_OK));
 
+            // only the directories holding the symlinks, none of the secrets
             List<String> entryNames = getListOfEntriesInDownloadedZip((UnexpectedPage) zipPage);
-            assertThat(entryNames, hasSize(0));
+            assertThat(entryNames, containsInAnyOrder(
+                    p.getName() + "/a1/",
+                    p.getName() + "/b1/",
+                    p.getName() + "/b1/b2/",
+                    p.getName() + "/c1/",
+                    p.getName() + "/c1/c2/",
+                    p.getName() + "/c1/c2/c3/"
+            ));
         }
         {
             Page zipPage = wc.goTo(p.getUrl() + "ws/a1/*zip*/a1.zip", null);
@@ -1285,8 +1297,9 @@ class DirectoryBrowserSupportTest {
         assertThat(zipPage.getWebResponse().getStatusCode(), equalTo(HttpURLConnection.HTTP_OK));
 
         List<String> entryNames = getListOfEntriesInDownloadedZip((UnexpectedPage) zipPage);
-        assertThat(entryNames, hasSize(2));
         assertThat(entryNames, containsInAnyOrder(
+                "test0/anotherDir/",
+                "test0/anotherDir/insideDir/",
                 "test0/anotherDir/one.txt",
                 "test0/anotherDir/insideDir/two.txt"
         ));
@@ -1295,8 +1308,8 @@ class DirectoryBrowserSupportTest {
         assertThat(zipPage.getWebResponse().getStatusCode(), equalTo(HttpURLConnection.HTTP_OK));
 
         entryNames = getListOfEntriesInDownloadedZip((UnexpectedPage) zipPage);
-        assertThat(entryNames, hasSize(2));
         assertThat(entryNames, containsInAnyOrder(
+                "anotherDir/insideDir/",
                 "anotherDir/one.txt",
                 "anotherDir/insideDir/two.txt"
         ));

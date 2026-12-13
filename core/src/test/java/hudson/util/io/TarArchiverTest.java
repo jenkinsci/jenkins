@@ -50,7 +50,6 @@ import java.util.HashSet;
 import java.util.Set;
 import org.apache.tools.tar.TarEntry;
 import org.apache.tools.tar.TarInputStream;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.Issue;
@@ -152,7 +151,6 @@ class TarArchiverTest {
         }
     }
 
-    @Disabled("TODO fails to add empty directories to archive")
     @Issue("JENKINS-73837")
     @Test
     void emptyDirectory() throws Exception {

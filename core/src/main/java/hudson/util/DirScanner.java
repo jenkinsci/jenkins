@@ -30,6 +30,17 @@ public abstract class DirScanner implements Serializable {
     public abstract void scan(File dir, FileVisitor visitor) throws IOException;
 
     /**
+     * Scans the given directory for an archive, such as a zip or tar file.
+     * Like {@link #scan(File, FileVisitor)}, except that scanners which would otherwise
+     * report only files also report the directories they match, so that empty directories
+     * are kept in the archive.
+     */
+    @Restricted(NoExternalUse.class)
+    public void scanForArchive(File dir, FileVisitor visitor) throws IOException {
+        scan(dir, visitor);
+    }
+
+    /**
      * @since 1.532
      */
     protected final void scanSingle(File f, String relative, FileVisitor visitor) throws IOException {
@@ -126,6 +137,15 @@ public abstract class DirScanner implements Serializable {
 
         @Override
         public void scan(File dir, FileVisitor visitor) throws IOException {
+            scan(dir, visitor, false);
+        }
+
+        @Override
+        public void scanForArchive(File dir, FileVisitor visitor) throws IOException {
+            scan(dir, visitor, true);
+        }
+
+        private void scan(File dir, FileVisitor visitor, boolean includeDirectories) throws IOException {
             if (fixEmpty(includes) == null && excludes == null) {
                 // optimization
                 new Full().scan(dir, visitor);
@@ -138,6 +158,14 @@ public abstract class DirScanner implements Serializable {
 
             if (dir.exists()) {
                 DirectoryScanner ds = fs.getDirectoryScanner(new Project());
+                if (includeDirectories) {
+                    // Full already reports directories; without them an empty directory would be lost
+                    for (String d : ds.getIncludedDirectories()) {
+                        if (!d.isEmpty()) {
+                            scanSingle(new File(dir, d), d, visitor);
+                        }
+                    }
+                }
                 for (String f : ds.getIncludedFiles()) {
                     File file = new File(dir, f);
                     scanSingle(file, f, visitor);
