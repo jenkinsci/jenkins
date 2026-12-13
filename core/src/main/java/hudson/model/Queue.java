@@ -3057,6 +3057,10 @@ public class Queue extends ResourceController implements Saveable {
 
         private void periodic() {
             long interval = SystemProperties.getDuration(Queue.class.getName() + ".maintainInterval", Duration.ofMillis(5000L)).toMillis();
+            if (interval <= 0) {
+                LOGGER.warning("hudson.model.Queue.maintainInterval must be at least 1 ms; using 5000 ms");
+                interval = 5000L;
+            }
             Timer.get().scheduleWithFixedDelay(this, interval, interval, TimeUnit.MILLISECONDS);
         }
 
