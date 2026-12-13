@@ -35,6 +35,7 @@ function registerTabs(tabs) {
 
   let currentTab = null;
 
+  /** Briefly squashes the pill as it moves so the slide feels springy rather than rigid. */
   const squish = () => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       return;
