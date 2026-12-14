@@ -10,6 +10,7 @@ import Dialogs from "@/components/dialogs";
 import Defer from "@/components/defer";
 import RelativeTime from "@/components/relative-time";
 import SidePanel from "@/components/side-panel";
+import BuildProgress from "@/components/build-progress";
 
 AppBar.init();
 Dropdowns.init();
@@ -23,3 +24,4 @@ ConfirmationLink.init();
 Dialogs.init();
 RelativeTime.init();
 SidePanel.init();
+BuildProgress.init();
