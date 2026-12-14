@@ -19,6 +19,10 @@ export function initTabs(tabs) {
   tabs.addEventListener(
     "wheel",
     (event) => {
+      // Ctrl and the wheel, or a pinch on a trackpad, zooms the page
+      if (event.ctrlKey) {
+        return;
+      }
       const overflowing = tabs.scrollWidth > tabs.clientWidth;
       if (overflowing && Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
         event.preventDefault();
