@@ -1,5 +1,7 @@
 import debounce from "lodash/debounce";
 import BehaviorShim from "@/util/behavior-shim";
+import { observeBuildColumns } from "@/pages/project/build-columns";
+import { updateEntries } from "@/pages/project/build-entries";
 
 const STATUS_ITEM_CLASS = "jenkins-search__filter-item";
 const MUTED_STATUS_ITEM_CLASS = `${STATUS_ITEM_CLASS}--muted`;
@@ -83,7 +85,7 @@ BehaviorShim.specify(
       fetch(ajaxUrl + toQueryString(params)).then((rsp) => {
         if (rsp.ok) {
           rsp.text().then((responseText) => {
-            container.classList.remove("app-temporary-list--loading");
+            container.classList.remove("jenkins-item-list--loading");
             debouncedSpinner.cancel();
             pageSearch.classList.remove("jenkins-search--loading");
 
@@ -111,8 +113,8 @@ BehaviorShim.specify(
               return;
             }
 
-            // Show the refreshed builds list
-            contents.innerHTML = responseText;
+            // Show the refreshed builds list, only redrawing the builds that changed
+            const insertedEntries = updateEntries(contents, responseText);
             container.classList.remove("jenkins-hidden");
             noBuilds.classList.add("jenkins-hidden");
             if (!isFiltered) {
@@ -120,7 +122,7 @@ BehaviorShim.specify(
               setSearchControlsVisible(true);
             }
             loadingBuilds.style.display = "none";
-            BehaviorShim.applySubtree(contents);
+            BehaviorShim.applySubtree(insertedEntries, true);
 
             // Show the card controls
             const dataset = contents.firstElementChild.dataset;
@@ -198,7 +200,7 @@ BehaviorShim.specify(
     }
 
     pageSearchInput.addEventListener("input", function () {
-      container.classList.add("app-temporary-list--loading");
+      container.classList.add("jenkins-item-list--loading");
       resetPaging();
       debouncedSpinner();
       debouncedLoad();
@@ -280,7 +282,7 @@ BehaviorShim.specify(
       }
 
       renderStatusSelection();
-      container.classList.add("app-temporary-list--loading");
+      container.classList.add("jenkins-item-list--loading");
       resetPaging();
       debouncedSpinner();
       load();
@@ -299,7 +301,9 @@ BehaviorShim.specify(
       subtree: true,
     });
 
-    container.classList.add("app-temporary-list--loading");
+    observeBuildColumns(contents);
+
+    container.classList.add("jenkins-item-list--loading");
     load();
 
     window.addEventListener("focus", function () {

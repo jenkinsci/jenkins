@@ -64,19 +64,26 @@ public class TextParameterDefinition extends StringParameterDefinition {
 
     @Override
     public StringParameterValue getDefaultParameterValue() {
-        return new TextParameterValue(getName(), getDefaultValue(), getDescription());
+        return trimIfNeeded(new TextParameterValue(getName(), getDefaultValue(), getDescription()));
     }
 
     @Override
     public ParameterValue createValue(StaplerRequest2 req, JSONObject jo) {
         TextParameterValue value = req.bindJSON(TextParameterValue.class, jo);
         value.setDescription(getDescription());
-        return value;
+        return trimIfNeeded(value);
     }
 
     @Override
     public ParameterValue createValue(String value) {
-        return new TextParameterValue(getName(), value, getDescription());
+        return trimIfNeeded(new TextParameterValue(getName(), value, getDescription()));
+    }
+
+    private TextParameterValue trimIfNeeded(TextParameterValue value) {
+        if (isTrim()) {
+            value.doTrim();
+        }
+        return value;
     }
 
     @Override

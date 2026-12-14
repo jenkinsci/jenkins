@@ -45,6 +45,7 @@ import java.util.Collections;
 import java.util.List;
 import jenkins.model.Jenkins;
 import net.sf.json.JSONArray;
+import net.sf.json.JSONNull;
 import net.sf.json.JSONObject;
 import net.sf.json.JSONSerializer;
 import org.htmlunit.Page;
@@ -202,43 +203,16 @@ public class SearchTest {
     }
 
     @Test
-    void testGetSuggestionsHasBothNamesAndDisplayNames() throws Exception {
-        final String projectName = "project name";
-        final String displayName = "display name";
+    void testGetSuggestionsShowDisplayNameOnce() throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject("project name");
+        project.setDisplayName("display name");
 
-        FreeStyleProject project1 = j.createFreeStyleProject(projectName);
-        project1.setDisplayName(displayName);
+        JSONArray suggestions = getSuggestions("search/suggest?query=name");
 
-        WebClient wc = j.createWebClient();
-        Page result = wc.goTo("search/suggest?query=name", "application/json");
-        assertNotNull(result);
-        j.assertGoodStatus(result);
-
-        String content = result.getWebResponse().getContentAsString();
-        System.out.println(content);
-        JSONObject jsonContent = (JSONObject) JSONSerializer.toJSON(content);
-        assertNotNull(jsonContent);
-        JSONArray jsonArray = jsonContent.getJSONArray("suggestions");
-        assertNotNull(jsonArray);
-
-        assertEquals(2, jsonArray.size());
-
-        boolean foundProjectName = false;
-        boolean foundDisplayName = false;
-        for (Object suggestion : jsonArray) {
-            JSONObject jsonSuggestion = (JSONObject) suggestion;
-
-            String name = (String) jsonSuggestion.get("name");
-            if (projectName.equals(name)) {
-                foundProjectName = true;
-            }
-            else if (displayName.equals(name)) {
-                foundDisplayName = true;
-            }
-        }
-
-        assertTrue(foundProjectName);
-        assertTrue(foundDisplayName);
+        assertEquals(1, suggestions.size());
+        JSONObject suggestion = suggestions.getJSONObject(0);
+        assertEquals("display name", suggestion.getString("name"));
+        assertEquals("/job/project%20name/", suggestion.getString("url"));
     }
 
     @Issue("JENKINS-24433")
@@ -258,30 +232,12 @@ public class SearchTest {
         FreeStyleProject project2 = myMockFolder.createProject(FreeStyleProject.class, projectName2);
         project2.setDisplayName(displayName2);
 
-        WebClient wc = j.createWebClient();
-        Page result = wc.goTo(myMockFolder.getUrl() + "search/suggest?query=" + projectName1, "application/json");
-        assertNotNull(result);
-        j.assertGoodStatus(result);
+        JSONArray suggestions = getSuggestions(myMockFolder.getUrl() + "search/suggest?query=" + projectName1);
 
-        String content = result.getWebResponse().getContentAsString();
-        JSONObject jsonContent = (JSONObject) JSONSerializer.toJSON(content);
-        assertNotNull(jsonContent);
-        JSONArray jsonArray = jsonContent.getJSONArray("suggestions");
-        assertNotNull(jsonArray);
-
-        assertEquals(2, jsonArray.size());
-
-        boolean foundDisplayName = false;
-        for (Object suggestion : jsonArray) {
-            JSONObject jsonSuggestion = (JSONObject) suggestion;
-
-            String name = (String) jsonSuggestion.get("name");
-            if (projectName1.equals(name)) {
-                foundDisplayName = true;
-            }
-        }
-
-        assertTrue(foundDisplayName);
+        assertEquals(1, suggestions.size());
+        JSONObject suggestion = suggestions.getJSONObject(0);
+        assertEquals(displayName1, suggestion.getString("name"));
+        assertEquals(JSONNull.getInstance(), suggestion.get("parent"));
     }
 
     @Issue("JENKINS-24433")
@@ -301,31 +257,19 @@ public class SearchTest {
         FreeStyleProject project2 = myMockFolder.createProject(FreeStyleProject.class, projectName2);
         project2.setDisplayName(displayName2);
 
-        WebClient wc = j.createWebClient();
-        Page result = wc.goTo(myMockFolder.getUrl() + "search/suggest?query=" + projectName2, "application/json");
-        assertNotNull(result);
+        JSONArray suggestions = getSuggestions(myMockFolder.getUrl() + "search/suggest?query=" + projectName2);
+
+        assertEquals(1, suggestions.size());
+        JSONObject suggestion = suggestions.getJSONObject(0);
+        assertEquals(displayName2, suggestion.getString("name"));
+        assertEquals(List.of("my-folder-1"), suggestion.getJSONArray("parent"));
+    }
+
+    private JSONArray getSuggestions(String path) throws Exception {
+        Page result = j.createWebClient().goTo(path, "application/json");
         j.assertGoodStatus(result);
-
-        String content = result.getWebResponse().getContentAsString();
-        JSONObject jsonContent = (JSONObject) JSONSerializer.toJSON(content);
-        assertNotNull(jsonContent);
-        JSONArray jsonArray = jsonContent.getJSONArray("suggestions");
-        assertNotNull(jsonArray);
-
-        assertEquals(1, jsonArray.size());
-
-        boolean foundDisplayName = false;
-        for (Object suggestion : jsonArray) {
-            JSONObject jsonSuggestion = (JSONObject) suggestion;
-
-            String name = (String) jsonSuggestion.get("name");
-
-            if ("my-folder-1 » job-2".equals(name)) {
-                foundDisplayName = true;
-            }
-        }
-
-        assertTrue(foundDisplayName);
+        JSONObject json = (JSONObject) JSONSerializer.toJSON(result.getWebResponse().getContentAsString());
+        return json.getJSONArray("suggestions");
     }
 
     /**
@@ -348,6 +292,7 @@ public class SearchTest {
     @Test
     void testCompletionOutsideView() throws Exception {
         FreeStyleProject p = j.createFreeStyleProject("foo-bar");
+        p.setDisplayName("display-name-only");
         ListView v = new ListView("empty1", j.jenkins);
         ListView w = new ListView("empty2", j.jenkins);
         j.jenkins.addView(v);
@@ -360,6 +305,7 @@ public class SearchTest {
         assertFalse(j.jenkins.getPrimaryView().contains(p));
 
         assertTrue(suggest(j.jenkins.getSearchIndex(), "foo").contains(p));
+        assertTrue(suggest(j.jenkins.getSearchIndex(), "display-name").contains(p));
     }
 
     @Issue("SECURITY-385")
@@ -484,11 +430,120 @@ public class SearchTest {
 
         Field declaredField = Search.class.getDeclaredField("MAX_SEARCH_SIZE");
         declaredField.setAccessible(true);
+        int original = (int) declaredField.get(null);
         declaredField.set(null, 2);
+        try {
+            Page maximizedResult = wc.goTo("search/suggest?query=projectName", "application/json");
+            JSONArray maximizedSuggestions = getSearchJson(maximizedResult);
+            assertEquals(2, maximizedSuggestions.size());
+        } finally {
+            declaredField.set(null, original);
+        }
+    }
 
-        Page maximizedResult = wc.goTo("search/suggest?query=projectName", "application/json");
-        JSONArray maximizedSuggestions = getSearchJson(maximizedResult);
-        assertEquals(2, maximizedSuggestions.size());
+    @Test
+    void busyGroupDoesNotCrowdOutOtherGroups() throws Exception {
+        j.createFreeStyleProject("script-a");
+        j.createFreeStyleProject("script-b");
+        j.createFreeStyleProject("script-c");
+
+        JSONArray suggestions = suggestions(j.createWebClient(), "script", 2);
+
+        assertEquals(2, namesInGroup(suggestions, "Items").size());
+        assertTrue(namesInGroup(suggestions, "Manage Jenkins").contains("Script Console"));
+    }
+
+    @Test
+    void sameNameWithDifferentUrlsAreBothSuggested() throws Exception {
+        j.createFreeStyleProject("Script Console");
+
+        JSONArray suggestions = suggestions(j.createWebClient(), "Script%20Console", 100);
+
+        assertEquals(List.of("Script Console"), namesInGroup(suggestions, "Items"));
+        assertTrue(namesInGroup(suggestions, "Manage Jenkins").contains("Script Console"));
+    }
+
+    @Test
+    void duplicatesDoNotCountTowardsGroupLimit() throws Exception {
+        j.createFreeStyleProject("dupe");
+        j.createFreeStyleProject("dupe-b");
+
+        JSONArray suggestions = suggestions(j.createWebClient(), "dupe", 2);
+
+        assertEquals(List.of("dupe", "dupe-b"), namesInGroup(suggestions, "Items"));
+    }
+
+    @Test
+    @Issue("SECURITY-2399")
+    void searchBoundAppliesAcrossGroups() throws Exception {
+        j.createFreeStyleProject("plugins-a");
+        j.createFreeStyleProject("plugins-b");
+
+        Field declaredField = Search.class.getDeclaredField("MAX_SEARCH_SIZE");
+        declaredField.setAccessible(true);
+        int original = (int) declaredField.get(null);
+        declaredField.set(null, 2);
+        try {
+            JSONArray suggestions = suggestions(j.createWebClient(), "plugins", 100);
+            assertEquals(2, suggestions.size());
+        } finally {
+            declaredField.set(null, original);
+        }
+    }
+
+    @Test
+    void prefixMatchesRankFirstIgnoringCase() throws Exception {
+        j.createFreeStyleProject("xsys");
+        j.createFreeStyleProject("System-tools");
+
+        JSONArray suggestions = suggestions(j.createWebClient(), "sys", 1);
+
+        assertEquals(List.of("System-tools"), namesInGroup(suggestions, "Items"));
+    }
+
+    @Test
+    void managementLinksRespectPermissions() throws Exception {
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        MockAuthorizationStrategy mas = new MockAuthorizationStrategy();
+        mas.grant(Jenkins.READ).everywhere().to("alice");
+        mas.grant(Jenkins.ADMINISTER).everywhere().to("admin");
+        j.jenkins.setAuthorizationStrategy(mas);
+
+        JSONArray aliceSuggestions = suggestions(j.createWebClient().login("alice"), "Script", 100);
+        assertTrue(namesInGroup(aliceSuggestions, "Manage Jenkins").isEmpty());
+
+        WebClient admin = j.createWebClient().login("admin");
+        assertTrue(namesInGroup(suggestions(admin, "Script", 100), "Manage Jenkins").contains("Script Console"));
+        assertTrue(namesInGroup(suggestions(admin, "Reload", 100), "Manage Jenkins").isEmpty());
+
+        JSONObject about = findSuggestion(suggestions(admin, "About", 100), "Manage Jenkins", "About Jenkins");
+        assertNotNull(about);
+        assertEquals(Jenkins.VERSION, about.getString("description"));
+    }
+
+    private JSONArray suggestions(WebClient wc, String query, int max) throws Exception {
+        return getSearchJson(wc.goTo("search/suggest?query=" + query + "&max=" + max, "application/json"));
+    }
+
+    private List<String> namesInGroup(JSONArray suggestions, String group) {
+        List<String> names = new ArrayList<>();
+        for (Object o : suggestions) {
+            JSONObject suggestion = (JSONObject) o;
+            if (group.equals(suggestion.optString("group"))) {
+                names.add(suggestion.getString("name"));
+            }
+        }
+        return names;
+    }
+
+    private JSONObject findSuggestion(JSONArray suggestions, String group, String name) {
+        for (Object o : suggestions) {
+            JSONObject suggestion = (JSONObject) o;
+            if (group.equals(suggestion.optString("group")) && name.equals(suggestion.getString("name"))) {
+                return suggestion;
+            }
+        }
+        return null;
     }
 
     private JSONArray getSearchJson(Page page) {

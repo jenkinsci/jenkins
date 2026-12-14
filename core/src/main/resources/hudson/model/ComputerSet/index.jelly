@@ -39,6 +39,9 @@ THE SOFTWARE.
             ${%New Node}
           </a>
         </j:if>
+        <a class="jenkins-button" href="queue/" id="button-build-queue">
+          ${%Build Queue}
+        </a>
         <j:set var="hasPermission" value="${h.hasAnyPermission(it, app.MANAGE_AND_SYSTEM_READ)}" />
         <j:if test="${hasPermission}">
           <a class="jenkins-button" href="configure" tooltip="${%Configure Node Monitors}">
@@ -103,7 +106,7 @@ THE SOFTWARE.
             <j:if test="${c.hasPermission(extendedReadPermission)}">
               <div class="jenkins-table__cell__button-wrapper">
                 <a href="../${c.url}configure" class="jenkins-button jenkins-button--tertiary">
-                  <l:icon src="symbol-settings" />
+                  <l:icon src="symbol-settings" alt="${%configureName(c.displayName)}" />
                 </a>
               </div>
             </j:if>
