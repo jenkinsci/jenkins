@@ -312,6 +312,12 @@ div.listview-jobs {
   align-items: center;
   margin-inline-end: 0.5rem;
   color: var(--text-color-secondary);
+  border-radius: 0.25rem;
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring--keyboard);
+  }
 
   svg {
     width: 1rem;
