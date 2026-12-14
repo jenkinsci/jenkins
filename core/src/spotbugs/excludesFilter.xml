@@ -95,7 +95,6 @@
           <Class name="hudson.model.AbstractProject"/>
           <Class name="hudson.model.Build$BuildExecution"/>
           <Class name="hudson.model.Computer"/>
-          <Class name="hudson.model.Descriptor$HelpRedirect"/>
           <Class name="hudson.model.Descriptor$NewInstanceBindInterceptor"/>
           <Class name="hudson.model.ItemGroupMixIn"/>
           <Class name="hudson.model.Job"/>
