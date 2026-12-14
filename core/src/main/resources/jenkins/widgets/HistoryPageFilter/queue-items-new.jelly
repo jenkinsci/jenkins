@@ -32,7 +32,7 @@ THE SOFTWARE.
       <j:set var="id" value="${h.generateId()}" />
       <!-- Don't use math unless needed, in case nextBuildNumber is not numeric -->
       <j:set var="buildNumber" value="${queuedItems.size() == 1 ? it.widget.owner.nextBuildNumber : it.widget.owner.nextBuildNumber+queuedItems.size()-i-1}" />
-      <j:set var="buildName" value="${it.widget.owner.fullDisplayName} #${buildNumber}" />
+      <j:set var="buildName" value="#${buildNumber}" />
 
       <div class="jenkins-item-list__item" page-entry-id="${pageEntry.entryId}">
         <div class="app-build-item">
