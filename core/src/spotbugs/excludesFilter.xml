@@ -101,8 +101,6 @@
           <Class name="hudson.model.Job"/>
           <Class name="hudson.model.Queue"/>
           <Class name="hudson.model.Queue$JobOffer"/>
-          <Class name="hudson.model.queue.CauseOfBlockage$BecauseNodeIsBusy"/>
-          <Class name="hudson.model.queue.CauseOfBlockage$BecauseNodeIsOffline"/>
           <Class name="hudson.model.queue.MappingWorksheet$ExecutorChunk"/>
           <Class name="hudson.model.queue.WorkUnitContext"/>
           <Class name="hudson.model.ResultTrend"/>
