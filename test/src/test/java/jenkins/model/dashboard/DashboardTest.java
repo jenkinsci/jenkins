@@ -1028,6 +1028,9 @@ class DashboardTest {
             String menu = wc.goTo("contextMenu", "application/json").getWebResponse().getContentAsString();
             assertThat(menu, containsString("\"displayName\":\"Views\""));
             assertThat(menu, containsString("view/all/"));
+            // and links to the build queue
+            assertThat(menu, containsString("\"displayName\":\"Build Queue\""));
+            assertThat(menu, containsString("computer/queue/"));
         }
     }
 
