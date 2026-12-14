@@ -33,10 +33,10 @@ THE SOFTWARE.
       </j:if>
     </d:tag>
 
-    <!-- Icons from implementations of RunInvolvement that have one, with their label as the tooltip -->
+    <!-- Icons from implementations of RunInvolvement that have one, with their label as the tooltip, which focusing them also shows -->
     <d:tag name="markers">
       <j:forEach var="marker" items="${attrs.match.markers()}">
-        <span class="app-dashboard-marker" tooltip="${marker.label()}">
+        <span class="app-dashboard-marker" tooltip="${marker.label()}" tabindex="0">
           <l:icon src="${marker.icon()}" class="${marker.classes()}" alt="${marker.label()}" />
         </span>
       </j:forEach>

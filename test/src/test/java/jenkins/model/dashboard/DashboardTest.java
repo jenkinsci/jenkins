@@ -25,6 +25,7 @@
 package jenkins.model.dashboard;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
@@ -70,6 +71,7 @@ import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import org.htmlunit.WebRequest;
 import org.htmlunit.WebResponse;
 import org.htmlunit.html.DomElement;
+import org.htmlunit.html.DomNode;
 import org.htmlunit.html.HtmlAnchor;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlTemplate;
@@ -688,6 +690,43 @@ class DashboardTest {
     }
 
     @Test
+    void pluginsCanMarkQueuedBuilds() throws Exception {
+        enableFlag("alice");
+        enableFlag("bob");
+        // Oldest first, so ranking is what moves the marked builds up
+        for (String name : List.of("other", "reviewed", "starred")) {
+            FreeStyleProject p = j.createFreeStyleProject(name);
+            p.setAssignedLabel(j.jenkins.getLabel("no-such-agent"));
+            Cause cause = name.equals("starred") ? new Cause.UserIdCause("alice") : new Cause.UserIdCause("carol");
+            p.scheduleBuild2(0, new CauseAction(cause));
+        }
+        try {
+            try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+                HtmlPage page = wc.goTo("");
+                List<String> labels = sectionLabels(page, "queued");
+                assertThat(labels, hasSize(3));
+                assertThat(labels.subList(0, 2), containsInAnyOrder("reviewed", "starred"));
+                assertThat(labels.get(2), is("other"));
+                // The broken implementation does not stop the others, and the icon is shown next to the built-in label
+                assertThat(involvementLabels(page, "queued"), containsInAnyOrder("Started by you", "You reviewed it"));
+                assertThat(markerLabels(page, "queued"), contains("You starred it"));
+                List<String> markedRows = page.querySelectorAll("[data-section=queued] [page-entry-id]").stream()
+                        .filter(row -> row.querySelector(".app-dashboard-marker") != null)
+                        .map(DomNode::getTextContent)
+                        .toList();
+                assertThat(markedRows, contains(allOf(containsString("starred"), containsString("Started by you"))));
+            }
+            try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
+                HtmlPage page = wc.goTo("");
+                assertThat(involvementLabels(page, "queued"), empty());
+                assertThat(markerLabels(page, "queued"), empty());
+            }
+        } finally {
+            j.jenkins.getQueue().clear();
+        }
+    }
+
+    @Test
     void recentTabHidesBuildsOfJobsTheUserCannotRead() throws Exception {
         enableFlag("bob");
         FreeStyleProject visible = j.createFreeStyleProject("visible");
@@ -1202,19 +1241,33 @@ class DashboardTest {
         }
     }
 
-    @TestExtension("pluginsCanMarkBuildsThatInvolveTheUser")
+    @TestExtension({"pluginsCanMarkBuildsThatInvolveTheUser", "pluginsCanMarkQueuedBuilds"})
     public static final class ReviewerInvolvement extends RunInvolvement {
         @Override
         public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
-            return user.getId().equals("alice") && run.getParent().getName().startsWith("reviewed") ? "You reviewed it" : null;
+            return reviewed(run.getParent().getName(), user);
+        }
+
+        @Override
+        public String getQueuedLabel(@NonNull Queue.Item item, @NonNull User user) {
+            return reviewed(item.task.getName(), user);
+        }
+
+        private static String reviewed(String name, User user) {
+            return user.getId().equals("alice") && name.startsWith("reviewed") ? "You reviewed it" : null;
         }
     }
 
-    @TestExtension("pluginsCanMarkBuildsWithAnIconNextToTheLabel")
+    @TestExtension({"pluginsCanMarkBuildsWithAnIconNextToTheLabel", "pluginsCanMarkQueuedBuilds"})
     public static final class StarInvolvement extends RunInvolvement {
         @Override
         public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
             return run.getParent().getName().startsWith("starred") ? "You starred it" : null;
+        }
+
+        @Override
+        public String getQueuedLabel(@NonNull Queue.Item item, @NonNull User user) {
+            return user.getId().equals("alice") && item.task.getName().startsWith("starred") ? "You starred it" : null;
         }
 
         @Override
@@ -1227,10 +1280,15 @@ class DashboardTest {
      * Has the same ordinal as {@link ReviewerInvolvement} and sorts before it by class name, so it shows that
      * a failing implementation does not stop the others.
      */
-    @TestExtension("pluginsCanMarkBuildsThatInvolveTheUser")
+    @TestExtension({"pluginsCanMarkBuildsThatInvolveTheUser", "pluginsCanMarkQueuedBuilds"})
     public static final class BrokenInvolvement extends RunInvolvement {
         @Override
         public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
+            throw new IllegalStateException("broken");
+        }
+
+        @Override
+        public String getQueuedLabel(@NonNull Queue.Item item, @NonNull User user) {
             throw new IllegalStateException("broken");
         }
     }
