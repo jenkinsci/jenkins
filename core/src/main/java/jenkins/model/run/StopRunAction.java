@@ -58,7 +58,7 @@ public class StopRunAction extends TransientActionFactory<Run> {
             @Override
             public Event getEvent() {
                 return ConfirmationEvent.of(
-                        Messages.StopRunAction_confirm(target.getFullDisplayName()),
+                        Messages.StopRunAction_confirm(target.getDisplayName()),
                         null, "stop"
                 ).withButtonText(Messages.StopRunAction_confirmOk(), Messages.StopRunAction_confirmCancel());
             }
