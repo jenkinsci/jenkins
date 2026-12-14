@@ -1,10 +1,13 @@
 import behaviorShim from "@/util/behavior-shim";
+import { BUILD_SCHEDULED_EVENT } from "@/components/build-scheduled";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const RING_ATTRIBUTE = "data-build-progress-ring";
 const STROKE_WIDTH = 50;
 const CENTER = 256;
 const POLL_INTERVAL = 5000;
+const FAST_POLL_INTERVAL = 1000;
+const FAST_POLL_DURATION = 10000;
 
 const lastProgress = new Map();
 
@@ -81,6 +84,8 @@ function applyProgress(element) {
     return;
   }
 
+  element.lastProgress = percentage;
+
   const key = element.dataset.buildProgressKey;
   const previous = key ? lastProgress.get(key) : undefined;
   if (key) {
@@ -110,16 +115,56 @@ function replaceIcon(element, responseText) {
   behaviorShim.applySubtree(nextIcon, true);
 }
 
+function updateFromStatus(element, responseText, building, progress) {
+  if (responseText !== element.lastStatusResponse) {
+    element.lastStatusResponse = responseText;
+    replaceIcon(element, responseText);
+  }
+
+  const icon = element.querySelector("svg");
+  const percentage = parseProgress(progress);
+  if (!icon || !building || percentage === undefined) {
+    icon?.querySelector(`[${RING_ATTRIBUTE}]`)?.remove();
+    element.lastProgress = undefined;
+    return;
+  }
+
+  const previous = element.lastProgress;
+  element.lastProgress = percentage;
+
+  const existingRing = icon.querySelector(`[${RING_ATTRIBUTE}]`);
+  if (existingRing) {
+    setRingProgress(existingRing, getIconRadius(icon), percentage);
+    return;
+  }
+
+  const { ring, radius } = renderRing(icon, previous ?? percentage);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => setRingProgress(ring, radius, percentage));
+  });
+}
+
 function pollProgress(element) {
   const url = element.dataset.buildProgressUrl;
+  let pollTimeout;
+  let fastPollUntil = 0;
+
+  function schedule() {
+    clearTimeout(pollTimeout);
+    const interval =
+      Date.now() < fastPollUntil ? FAST_POLL_INTERVAL : POLL_INTERVAL;
+    pollTimeout = setTimeout(poll, interval);
+  }
 
   function poll() {
     if (!element.isConnected) {
+      document.removeEventListener(BUILD_SCHEDULED_EVENT, onBuildScheduled);
       return;
     }
 
+    schedule();
+
     if (document.hidden) {
-      setTimeout(poll, POLL_INTERVAL);
       return;
     }
 
@@ -128,30 +173,28 @@ function pollProgress(element) {
         return;
       }
 
-      if (rsp.headers.get("X-Building") !== "true") {
-        delete element.dataset.buildProgress;
-        delete element.dataset.buildProgressUrl;
-        rsp.text().then((responseText) => replaceIcon(element, responseText));
-        return;
-      }
-
-      const icon = element.querySelector("svg");
-      const ring = icon?.querySelector(`[${RING_ATTRIBUTE}]`);
-      const percentage = parseProgress(rsp.headers.get("X-Progress"));
-      if (ring && percentage !== undefined) {
-        setRingProgress(ring, getIconRadius(icon), percentage);
-      }
-
-      setTimeout(poll, POLL_INTERVAL);
+      const building = rsp.headers.get("X-Building") === "true";
+      const progress = rsp.headers.get("X-Progress");
+      rsp
+        .text()
+        .then((responseText) =>
+          updateFromStatus(element, responseText, building, progress),
+        );
     });
   }
 
-  setTimeout(poll, POLL_INTERVAL);
+  function onBuildScheduled() {
+    fastPollUntil = Date.now() + FAST_POLL_DURATION;
+    poll();
+  }
+
+  document.addEventListener(BUILD_SCHEDULED_EVENT, onBuildScheduled);
+  schedule();
 }
 
 function init() {
   behaviorShim.specify(
-    "[data-build-progress]",
+    "[data-build-progress], [data-build-progress-url]",
     "build-progress",
     0,
     (element) => {
