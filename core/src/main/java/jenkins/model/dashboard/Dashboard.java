@@ -48,6 +48,7 @@ import jenkins.model.menu.action.BaseUrlAction;
 import jenkins.model.menu.event.DropdownEvent;
 import jenkins.model.menu.event.Event;
 import jenkins.model.menu.event.LinkEvent;
+import jenkins.model.queue.QueueOverview;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
@@ -301,6 +302,9 @@ public final class Dashboard extends Actionable {
         List<Action> actions = new ArrayList<>(primaryView.getAppBarActions());
         // View URLs are relative to the root URL, wherever the menu is opened
         actions.add(new BaseUrlAction(new ViewsAction(getViewGroup()), ""));
+        if (isRoot()) {
+            actions.add(new BaseUrlAction(new QueueOverview.LinkAction(), ""));
+        }
         actions.sort(Comparator.comparingInt((Action a) -> a.getGroup().getOrder())
                 .thenComparing(a -> Objects.requireNonNullElse(a.getDisplayName(), "")));
         return actions;
