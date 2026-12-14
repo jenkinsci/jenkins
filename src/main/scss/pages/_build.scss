@@ -424,3 +424,35 @@
     }
   }
 }
+
+.app-console {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--section-padding);
+  align-items: start;
+
+  @media (width >= 1000px) {
+    &:has(.app-console__side-panel:not(:empty)) {
+      grid-template-columns: minmax(0, 1fr) 20rem;
+    }
+  }
+}
+
+.app-console__output {
+  min-width: 0;
+}
+
+.app-console__side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-padding);
+  min-width: 0;
+
+  @media (width < 1000px) {
+    order: -1;
+  }
+
+  &:empty {
+    display: none;
+  }
+}
