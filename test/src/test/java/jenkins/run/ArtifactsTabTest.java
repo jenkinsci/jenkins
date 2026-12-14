@@ -424,6 +424,20 @@ class ArtifactsTabTest {
         }
     }
 
+    @Test
+    void newJobPageLeavesArtifactsToTheBuild() throws Exception {
+        buildWithArtifacts(List.of("app.jar"));
+        User.getById("dave", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-job-page.flag", "true")));
+
+        // the server renders the list, and HtmlUnit can't run every script of the new job page
+        try (JenkinsRule.WebClient wc = j.createWebClient().withJavaScriptEnabled(false)) {
+            assertThat(wc.login("bob").goTo("job/p/").getWebResponse().getContentAsString(), containsString("Last Successful Artifacts"));
+        }
+        try (JenkinsRule.WebClient wc = j.createWebClient().withJavaScriptEnabled(false)) {
+            assertThat(wc.login("dave").goTo("job/p/").getWebResponse().getContentAsString(), not(containsString("Last Successful Artifacts")));
+        }
+    }
+
     private FreeStyleBuild buildWithArtifacts(List<String> files) throws Exception {
         FreeStyleProject p = j.createFreeStyleProject("p");
         p.getBuildersList().add(new TestBuilder() {
