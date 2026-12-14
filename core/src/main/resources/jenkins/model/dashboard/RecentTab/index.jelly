@@ -25,7 +25,7 @@ THE SOFTWARE.
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:st="jelly:stapler">
   <l:dashboard-subpage>
-    <!-- Rows are added by script, so scripts in a decorator's entry view don't run; it loads them from here -->
+    <!-- Scripts in a decorator's entry view don't run for the rows a refresh adds, so it loads them from here -->
     <j:forEach var="entryDecorator" items="${it.entryDecoratorTypes}">
       <st:include from="${entryDecorator}" it="${entryDecorator}" page="entryResources.jelly" optional="true" />
     </j:forEach>
