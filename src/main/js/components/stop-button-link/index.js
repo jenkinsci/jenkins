@@ -12,9 +12,11 @@ function registerStopButton(link) {
       });
     };
     if (question != null) {
-      dialog.confirm(question).then(() => {
-        execute();
-      });
+      dialog
+        .confirm(question, { cancelText: dialog.translations.no })
+        .then(() => {
+          execute();
+        });
     } else {
       execute();
     }
@@ -23,7 +25,7 @@ function registerStopButton(link) {
 
 function init() {
   behaviorShim.specify(
-    ".stop-button-link",
+    ".stop-button-link, .jenkins-stop-button",
     "stop-button-link",
     0,
     (element) => {
