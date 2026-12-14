@@ -50,6 +50,8 @@ import java.util.logging.Logger;
 import jenkins.model.Jenkins;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.kohsuke.stapler.Stapler;
+import org.kohsuke.stapler.StaplerRequest2;
 
 /**
  * A view that the current user pinned to the root {@link Dashboard}, so that the views they use are one click away
@@ -229,9 +231,13 @@ public final class ViewTab extends ItemListTab {
      * leaving out "All" views, which list the same items as {@link AllTab}.
      */
     static @NonNull List<ViewDescriptor> viewTypes(@NonNull ViewGroup owner) {
+        // isInstantiable() can look at the view group the request is for, as ProxyView's does, so it is only asked
+        // when that is the owner: the dashboard's requests are for Jenkins, also when creating a view of the user's
+        StaplerRequest2 request = Stapler.getCurrentRequest2();
+        boolean requestIsForOwner = request != null && request.findAncestorObject(ViewGroup.class) == owner;
         return DescriptorVisibilityFilter.apply(owner, View.all()).stream()
                 .filter(d -> !(d instanceof AllView.DescriptorImpl))
-                .filter(d -> d.isApplicableIn(owner) && d.isInstantiable())
+                .filter(d -> d.isApplicableIn(owner) && (!requestIsForOwner || d.isInstantiable()))
                 .filter(d -> owner.getACL().hasCreatePermission2(Jenkins.getAuthentication2(), owner, d))
                 .sorted(Comparator.comparing(d -> d.clazz != ListView.class))
                 .toList();

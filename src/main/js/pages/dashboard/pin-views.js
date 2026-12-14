@@ -1,4 +1,7 @@
-import Sortable from "sortablejs/modular/sortable.core.esm.js";
+import Sortable, { AutoScroll } from "sortablejs/modular/sortable.core.esm.js";
+
+// Scrolls a long list while dragging a view to its edge
+Sortable.mount(new AutoScroll());
 
 /**
  * Opens the dialog in which the user chooses the views to pin to the dashboard as tabs, drags them into order, and
@@ -16,6 +19,8 @@ export function initPinViews(button) {
 
     const list = content.querySelector(".app-dashboard-pin-views__list");
     new Sortable(list, {
+      scroll: true,
+      forceFallback: true,
       animation: 150,
       handle: ".app-dashboard-pin-views__handle",
       ghostClass: "app-dashboard-pin-views__item--ghost",
@@ -29,6 +34,10 @@ export function initPinViews(button) {
     content.querySelectorAll("form").forEach((form) => {
       form.addEventListener("submit", () => crumb.appendToForm(form));
     });
+
+    if (create) {
+      initViewTypes(create);
+    }
 
     const newButton = content.querySelector(".app-dashboard-pin-views__new");
     const backButton = content.querySelector(".app-dashboard-pin-views__back");
@@ -113,5 +122,27 @@ function initKeyboardReordering(list, status, message) {
       .replace("{0}", name)
       .replace("{1}", items.indexOf(item) + 1)
       .replace("{2}", items.length);
+  });
+}
+
+/**
+ * Shows the types of view for whoever the new view is for, everyone or the user only, as each has its own. The other
+ * list is disabled, so that it is not sent.
+ */
+function initViewTypes(form) {
+  form.querySelectorAll("input[name=personal]").forEach((radio) => {
+    radio.addEventListener("change", () => {
+      form
+        .querySelectorAll(".app-dashboard-pin-views__types")
+        .forEach((types) => {
+          const hidden = types.dataset.personal !== radio.value;
+          types.classList[hidden ? "add" : "remove"]("jenkins-hidden");
+          types.disabled = hidden;
+          // Both lists share a name, so checking a type in one clears the other
+          if (!hidden && !types.querySelector("input:checked")) {
+            types.querySelector("input").checked = true;
+          }
+        });
+    });
   });
 }

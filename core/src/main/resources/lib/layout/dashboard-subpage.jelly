@@ -60,8 +60,12 @@ THE SOFTWARE.
           </div>
           <!-- Outside the tabs, so that it stays in view when they scroll -->
           <j:set var="viewChoices" value="${dashboard.viewChoices}" />
-          <j:set var="viewTypes" value="${dashboard.viewTypes}" />
-          <j:if test="${!empty(viewChoices) or !empty(viewTypes)}">
+          <!-- The types of view the user can create for everyone, and for themselves -->
+          <j:set var="sharedTypes" value="${dashboard.getViewTypes(false)}" />
+          <j:set var="personalTypes" value="${dashboard.getViewTypes(true)}" />
+          <j:set var="canShare" value="${!empty(sharedTypes)}" />
+          <j:set var="canKeep" value="${!empty(personalTypes)}" />
+          <j:if test="${!empty(viewChoices) or canShare or canKeep}">
             <button type="button" id="dashboard-pin-views"
                     class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views-button"
                     tooltip="${%Customize views}" aria-label="${%Customize views}">
@@ -71,7 +75,7 @@ THE SOFTWARE.
                       data-new-title="${%New view}"
                       data-moved="${%movedView}">
               <div class="app-dashboard-pin-views">
-                <j:if test="${!empty(viewTypes)}">
+                <j:if test="${canShare or canKeep}">
                   <!-- Moved into the dialog's title bar by the script -->
                   <button type="button" class="jenkins-button jenkins-dialog__title__button app-dashboard-pin-views__back jenkins-hidden"
                           tooltip="${%Back}" aria-label="${%Back}">
@@ -126,7 +130,7 @@ THE SOFTWARE.
                   </div>
                 </form>
 
-                <j:if test="${!empty(viewTypes)}">
+                <j:if test="${canShare or canKeep}">
                   <form method="post" class="no-json app-dashboard-pin-views__create jenkins-hidden"
                         action="${rootURL}/descriptorByName/jenkins.model.dashboard.DashboardUserProperty/createView">
                     <div class="app-dashboard-pin-views__body">
@@ -135,8 +139,6 @@ THE SOFTWARE.
                         <input class="jenkins-input" id="dashboard-new-view-name" name="name" required="required"
                                autocomplete="off" />
                       </div>
-                      <j:set var="canShare" value="${dashboard.canCreateSharedView}" />
-                      <j:set var="canKeep" value="${dashboard.canCreatePersonalView}" />
                       <j:if test="${canShare and canKeep}">
                         <div class="jenkins-form-item">
                           <div class="jenkins-form-label">${%Who sees it}</div>
@@ -147,12 +149,25 @@ THE SOFTWARE.
                       <j:if test="${!canShare}">
                         <input type="hidden" name="personal" value="true" />
                       </j:if>
-                      <div class="jenkins-form-item">
-                        <div class="jenkins-form-label">${%Type}</div>
-                        <j:forEach var="type" items="${viewTypes}" varStatus="status">
-                          <f:radio name="mode" value="${type.id}" title="${type.displayName}" checked="${status.first}" />
-                        </j:forEach>
-                      </div>
+                      <!-- Each with its own types, the one for everyone shown first; a disabled list is not sent -->
+                      <j:if test="${canShare}">
+                        <fieldset class="jenkins-form-item app-dashboard-pin-views__types" data-personal="false">
+                          <legend class="jenkins-form-label">${%Type}</legend>
+                          <j:forEach var="type" items="${sharedTypes}" varStatus="status">
+                            <f:radio name="mode" value="${type.id}" title="${type.displayName}" checked="${status.first}" />
+                          </j:forEach>
+                        </fieldset>
+                      </j:if>
+                      <j:if test="${canKeep}">
+                        <fieldset class="jenkins-form-item app-dashboard-pin-views__types ${canShare ? 'jenkins-hidden' : ''}"
+                                  data-personal="true" disabled="${canShare ? 'true' : null}">
+                          <legend class="jenkins-form-label">${%Type}</legend>
+                          <j:forEach var="type" items="${personalTypes}" varStatus="status">
+                            <f:radio name="mode" value="${type.id}" title="${type.displayName}"
+                                     checked="${!canShare and status.first}" />
+                          </j:forEach>
+                        </fieldset>
+                      </j:if>
                     </div>
                     <div class="jenkins-bottom-app-bar__shadow jenkins-bottom-app-bar__shadow--borderless" />
                     <div class="bottom-sticker">

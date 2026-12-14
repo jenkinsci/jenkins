@@ -545,6 +545,17 @@ div.listview-jobs {
     color: var(--text-color-secondary);
   }
 
+  &__types {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+
+    legend {
+      padding: 0;
+    }
+  }
+
   // In the dialog's title bar, before the title
   &__back {
     margin-right: -0.5rem;

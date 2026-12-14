@@ -341,42 +341,15 @@ public final class Dashboard extends Actionable {
     }
 
     /**
-     * The group the current user can create a view in from the root dashboard for everyone, or for themselves only,
-     * if they can create any type of view there, otherwise {@code null}.
+     * The types of view the current user can create from the root dashboard, for everyone or, if {@code personal},
+     * for themselves only, as each has its own: empty if they cannot create views there.
      */
-    private static @CheckForNull ModifiableViewGroup viewGroupForNewViews(boolean personal) {
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<ViewDescriptor> getViewTypes(boolean personal) {
         User user = User.current();
-        ModifiableViewGroup group = user == null ? null : personal ? user.getProperty(MyViewsProperty.class) : Jenkins.get();
-        return group != null && group.hasPermission(View.CREATE) && !ViewTab.viewTypes(group).isEmpty() ? group : null;
-    }
-
-    /**
-     * Whether the current user can create a view for everyone from the dashboard.
-     */
-    @Restricted(NoExternalUse.class)
-    public boolean isCanCreateSharedView() {
-        return isRoot() && viewGroupForNewViews(false) != null;
-    }
-
-    /**
-     * Whether the current user can create a view of their own from the dashboard.
-     */
-    @Restricted(NoExternalUse.class)
-    public boolean isCanCreatePersonalView() {
-        return isRoot() && viewGroupForNewViews(true) != null;
-    }
-
-    /**
-     * The types of view the current user can create from the dashboard: those they can create for everyone, or else
-     * for themselves.
-     */
-    @Restricted(NoExternalUse.class)
-    public @NonNull List<ViewDescriptor> getViewTypes() {
-        ModifiableViewGroup group = viewGroupForNewViews(false);
-        if (group == null) {
-            group = viewGroupForNewViews(true);
-        }
-        return isRoot() && group != null ? ViewTab.viewTypes(group) : List.of();
+        ModifiableViewGroup group = !isRoot() || user == null ? null
+                : personal ? user.getProperty(MyViewsProperty.class) : Jenkins.get();
+        return group != null && group.hasPermission(View.CREATE) ? ViewTab.viewTypes(group) : List.of();
     }
 
     /**

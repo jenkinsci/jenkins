@@ -29,6 +29,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
@@ -39,6 +40,7 @@ import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.ListView;
 import hudson.model.MyViewsProperty;
+import hudson.model.ProxyView;
 import hudson.model.User;
 import hudson.model.View;
 import hudson.security.ACL;
@@ -53,6 +55,7 @@ import org.htmlunit.WebResponse;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.HtmlCheckBoxInput;
 import org.htmlunit.html.HtmlElement;
+import org.htmlunit.html.HtmlFieldSet;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlRadioButtonInput;
@@ -312,6 +315,44 @@ class ViewTabTest {
                     is(403));
             assertThat(j.jenkins.getView("Bobs"), nullValue());
         }
+    }
+
+    @Test
+    void theTypesOfViewDependOnWhoTheViewIsFor() throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("");
+            ((HtmlElement) page.querySelector("#dashboard-pin-views")).click();
+            wc.waitForBackgroundJavaScript(2_000);
+            ((HtmlElement) page.querySelector("dialog .app-dashboard-pin-views__new")).click();
+            HtmlForm create = (HtmlForm) page.querySelector("dialog .app-dashboard-pin-views__create");
+            HtmlFieldSet shared = create.querySelector(".app-dashboard-pin-views__types[data-personal=false]");
+            HtmlFieldSet personal = create.querySelector(".app-dashboard-pin-views__types[data-personal=true]");
+            // A proxy view only makes sense among the user's own views
+            assertThat(typesIn(shared), not(hasItem("hudson.model.ProxyView")));
+            assertThat(typesIn(personal), hasItem("hudson.model.ProxyView"));
+            assertThat(personal.isDisabled(), is(true));
+
+            ((HtmlRadioButtonInput) create.querySelector("input[name=personal][value=true]")).click();
+            assertThat(shared.isDisabled(), is(true));
+            assertThat(shared.getAttribute("class"), containsString("jenkins-hidden"));
+            assertThat(personal.isDisabled(), is(false));
+            assertThat(personal.getAttribute("class"), not(containsString("jenkins-hidden")));
+            assertThat(((HtmlRadioButtonInput) personal.querySelector("input[name=mode]")).isChecked(), is(true));
+
+            create.getInputByName("name").setValue("Proxy");
+            ((HtmlRadioButtonInput) personal.querySelector("input[value='hudson.model.ProxyView']")).setChecked(true);
+            HtmlPage configure = ((HtmlElement) create.querySelector("button[type=submit]")).click();
+            assertThat(configure.getUrl().getPath(), is(j.contextPath + "/user/alice/my-views/view/Proxy/configure"));
+        }
+        assertThat(User.getById("alice", false).getProperty(MyViewsProperty.class).getView("Proxy"),
+                instanceOf(ProxyView.class));
+        assertThat(pinned("alice"), contains("my-views/Proxy"));
+    }
+
+    private static List<String> typesIn(HtmlFieldSet types) {
+        return types.querySelectorAll("input[name=mode]").stream()
+                .map(n -> ((DomElement) n).getAttribute("value"))
+                .toList();
     }
 
     @Test
