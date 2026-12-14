@@ -12,11 +12,9 @@ function registerStopButton(link) {
       });
     };
     if (question != null) {
-      dialog
-        .confirm(question, { cancelText: dialog.translations.no })
-        .then(() => {
-          execute();
-        });
+      dialog.confirm(question, { type: "destructive" }).then(() => {
+        execute();
+      });
     } else {
       execute();
     }
