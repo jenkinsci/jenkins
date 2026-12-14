@@ -1,6 +1,6 @@
 /**
- * Keeps the dashboard's tabs on one row: shows the current tab, fades the edges that have more tabs beyond them,
- * and lets a mouse wheel scroll them sideways.
+ * Keeps the dashboard's tabs on one row: fades the edges that have more tabs beyond them, and lets a mouse wheel
+ * scroll them sideways. The tabs component scrolls the current tab into view.
  */
 export function initTabs(tabs) {
   const update = () => {
@@ -14,12 +14,6 @@ export function initTabs(tabs) {
       end > 1 && tabs.scrollLeft < end - 1,
     );
   };
-
-  const current = tabs.querySelector("[aria-current=page]");
-  if (current && tabs.scrollWidth > tabs.clientWidth) {
-    tabs.scrollLeft =
-      current.offsetLeft - (tabs.clientWidth - current.offsetWidth) / 2;
-  }
 
   tabs.addEventListener("scroll", update, { passive: true });
   tabs.addEventListener(

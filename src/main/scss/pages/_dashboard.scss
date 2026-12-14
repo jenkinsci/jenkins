@@ -511,10 +511,6 @@ div.listview-jobs {
     --fade-end: 1;
   }
 
-  &:hover::before {
-    inset: 0;
-  }
-
   & > * {
     flex-shrink: 0;
     white-space: nowrap;
