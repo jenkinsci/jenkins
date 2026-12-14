@@ -34,7 +34,7 @@ THE SOFTWARE.
         <t:jobListItem job="${item}" relativeTo="${page.group()}"
                        expandable="${it.isExpandable(item)}">
           <j:forEach var="marker" items="${it.markers(item)}">
-            <span class="app-dashboard-marker" tooltip="${marker.label()}">
+            <span class="app-dashboard-marker" tooltip="${marker.label()}" tabindex="0">
               <l:icon src="${marker.icon()}" class="${marker.classes()}" alt="${marker.label()}" />
             </span>
           </j:forEach>
