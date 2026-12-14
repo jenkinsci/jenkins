@@ -129,7 +129,7 @@ class FolderDashboardTest {
             assertThat(tabLinks(page), contains(j.contextPath + "/job/team/", j.contextPath + "/job/team/all/"));
             // The refresh endpoint is the folder's
             assertThat(((DomElement) page.querySelector("#dashboard-recent")).getAttribute("data-rows-url"),
-                    is(j.contextPath + "/job/team/defaultTab/rows"));
+                    is(j.contextPath + "/job/team/recent/rows"));
 
             HtmlPage all = wc.goTo("job/team/all/");
             assertThat(currentTab(all), is("All"));
