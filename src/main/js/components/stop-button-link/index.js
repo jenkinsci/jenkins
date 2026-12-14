@@ -23,7 +23,7 @@ function registerStopButton(link) {
 
 function init() {
   behaviorShim.specify(
-    ".stop-button-link, .jenkins-stop-button",
+    ".stop-button-link, [data-type='stop-button']",
     "stop-button-link",
     0,
     (element) => {
