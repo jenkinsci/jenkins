@@ -202,7 +202,6 @@ import org.kohsuke.stapler.export.Exported;
 import org.kohsuke.stapler.export.ExportedBean;
 import org.kohsuke.stapler.export.Flavor;
 import org.kohsuke.stapler.export.ModelBuilder;
-import org.kohsuke.stapler.export.TreePruner;
 import org.springframework.security.access.AccessDeniedException;
 
 /**
@@ -2846,7 +2845,7 @@ public class Functions {
         StringWriter writer = new StringWriter();
         try {
             APP_BAR_MODEL_BUILDER.get(AppBarActions.class)
-                    .writeTo(appBarActions, new TreePruner.ByDepth(1), Flavor.JSON.createDataWriter(appBarActions, writer));
+                    .writeTo(appBarActions, Flavor.JSON.createDataWriter(appBarActions, writer));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
