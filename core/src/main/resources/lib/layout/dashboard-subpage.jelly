@@ -68,7 +68,8 @@ THE SOFTWARE.
               <l:icon src="symbol-add" />
             </button>
             <template id="dashboard-pin-views-template" data-title="${%Customize views}"
-                      data-new-title="${%New view}">
+                      data-new-title="${%New view}"
+                      data-moved="${%movedView}">
               <div class="app-dashboard-pin-views">
                 <j:if test="${!empty(viewTypes)}">
                   <!-- Moved into the dialog's title bar by the script -->
@@ -88,7 +89,11 @@ THE SOFTWARE.
                     <ol class="app-dashboard-pin-views__list">
                       <j:forEach var="choice" items="${viewChoices}" varStatus="status">
                         <li class="app-dashboard-pin-views__item">
-                          <span class="app-dashboard-pin-views__handle" tooltip="${%Drag to reorder}" />
+                          <!-- Dragged, or moved with the arrow keys when focused -->
+                          <button type="button" class="app-dashboard-pin-views__handle" tooltip="${%Drag to reorder}"
+                                  aria-label="${%moveView(choice.view().displayName)}">
+                            <span class="app-dashboard-pin-views__grip" />
+                          </button>
                           <span class="jenkins-checkbox">
                             <input type="checkbox" name="view" value="${choice.key()}" id="pin-view-${status.index}"
                                    checked="${choice.pinned() ? 'true' : null}" />
@@ -100,7 +105,7 @@ THE SOFTWARE.
                             </label>
                           </span>
                           <j:if test="${choice.configurable()}">
-                            <a href="${rootURL}/${choice.view().url}configure?from=dashboard"
+                            <a href="${rootURL}/${choice.view().viewUrl}configure?from=dashboard"
                                class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views__edit"
                                tooltip="${%Edit view}" aria-label="${%Edit view} ${choice.view().displayName}">
                               <l:icon src="symbol-settings" />
@@ -109,6 +114,8 @@ THE SOFTWARE.
                         </li>
                       </j:forEach>
                     </ol>
+                    <!-- Read out when a view is moved with the keyboard -->
+                    <p class="jenkins-visually-hidden app-dashboard-pin-views__status" aria-live="polite" />
                   </div>
                   <!-- Stays in view at the bottom of a long list -->
                   <div class="jenkins-bottom-app-bar__shadow jenkins-bottom-app-bar__shadow--borderless" />

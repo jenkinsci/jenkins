@@ -14,11 +14,17 @@ export function initPinViews(button) {
     const pinned = content.querySelector(".app-dashboard-pin-views__pinned");
     const create = content.querySelector(".app-dashboard-pin-views__create");
 
-    new Sortable(content.querySelector(".app-dashboard-pin-views__list"), {
+    const list = content.querySelector(".app-dashboard-pin-views__list");
+    new Sortable(list, {
       animation: 150,
       handle: ".app-dashboard-pin-views__handle",
       ghostClass: "app-dashboard-pin-views__item--ghost",
     });
+    initKeyboardReordering(
+      list,
+      content.querySelector(".app-dashboard-pin-views__status"),
+      template.dataset.moved,
+    );
 
     content.querySelectorAll("form").forEach((form) => {
       form.addEventListener("submit", () => crumb.appendToForm(form));
@@ -79,5 +85,33 @@ export function initPinViews(button) {
         newButton.focus();
       });
     }
+  });
+}
+
+/**
+ * Moves a view up or down the list with the arrow keys when its handle has focus, as an alternative to dragging,
+ * and announces its new place.
+ */
+function initKeyboardReordering(list, status, message) {
+  list.addEventListener("keydown", (event) => {
+    const handle = event.target.closest(".app-dashboard-pin-views__handle");
+    if (!handle || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) {
+      return;
+    }
+    event.preventDefault();
+    const item = handle.closest(".app-dashboard-pin-views__item");
+    if (event.key === "ArrowUp" && item.previousElementSibling) {
+      item.previousElementSibling.before(item);
+    } else if (event.key === "ArrowDown" && item.nextElementSibling) {
+      item.nextElementSibling.after(item);
+    }
+    handle.focus();
+
+    const items = Array.from(list.children);
+    const name = item.querySelector("label").firstChild.textContent.trim();
+    status.textContent = message
+      .replace("{0}", name)
+      .replace("{1}", items.indexOf(item) + 1)
+      .replace("{2}", items.length);
   });
 }

@@ -33,7 +33,7 @@ THE SOFTWARE.
         </j:if>
       </div>
       <j:if test="${it.configurable}">
-        <a href="${rootURL}/${it.view.url}configure?from=dashboard" class="jenkins-button jenkins-button--tertiary">
+        <a href="${rootURL}/${it.view.viewUrl}configure?from=dashboard" class="jenkins-button jenkins-button--tertiary">
           <l:icon src="symbol-settings" />
           ${%Edit view}
         </a>

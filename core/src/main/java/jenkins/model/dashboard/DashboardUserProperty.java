@@ -43,7 +43,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
 import net.sf.json.JSONObject;
@@ -117,9 +116,9 @@ public class DashboardUserProperty extends UserProperty {
 
     @DataBoundSetter
     public void setPinnedViews(@CheckForNull List<String> pinnedViews) {
+        // Not trimmed, as view names can start or end with spaces
         List<String> keys = pinnedViews == null ? List.of() : new ArrayList<>(new LinkedHashSet<>(pinnedViews.stream()
-                .map(Util::fixEmptyAndTrim)
-                .filter(Objects::nonNull)
+                .filter(key -> key != null && !key.isBlank())
                 .toList()));
         this.pinnedViews = keys.isEmpty() ? null : keys;
     }
@@ -248,16 +247,20 @@ public class DashboardUserProperty extends UserProperty {
             owner.checkPermission(View.CREATE);
             name = Util.fixEmptyAndTrim(name);
             Jenkins.checkGoodName(name);
-            if (owner.getView(name) != null) {
-                throw new Failure(hudson.model.Messages.Hudson_ViewAlreadyExists(name));
-            }
             ViewDescriptor descriptor = ViewTab.viewTypes(owner).stream()
                     .filter(d -> d.getId().equals(mode))
                     .findFirst()
                     .orElseThrow(() -> new Failure(Messages.DashboardUserProperty_UnknownViewType()));
-            View view = descriptor.newInstance(req, new JSONObject().element("name", name));
             owner.getACL().checkCreatePermission(owner, descriptor);
-            owner.addView(view);
+            View view;
+            // The lock that Jenkins and MyViewsProperty hold to create views, so that two views cannot get one name
+            synchronized (owner) {
+                if (owner.getView(name) != null) {
+                    throw new Failure(hudson.model.Messages.Hudson_ViewAlreadyExists(name));
+                }
+                view = descriptor.newInstance(req, new JSONObject().element("name", name));
+                owner.addView(view);
+            }
 
             DashboardUserProperty property = user.getProperty(DashboardUserProperty.class);
             if (property == null) {
@@ -268,8 +271,9 @@ public class DashboardUserProperty extends UserProperty {
             property.setPinnedViews(pinned);
             user.addProperty(property);
 
-            rsp.sendRedirect2(req.getContextPath() + '/' + view.getUrl() + view.getPostConstructLandingPage()
-                    + (ViewTab.isListed(view) ? "?from=dashboard" : ""));
+            // A view the dashboard lists is configured from there, and goes back to it
+            rsp.sendRedirect2(req.getContextPath() + '/' + view.getViewUrl()
+                    + (ViewTab.isListed(view) ? "configure?from=dashboard" : view.getPostConstructLandingPage()));
         }
 
         public ListBoxModel doFillItemsPerPageItems() {

@@ -153,13 +153,25 @@ class ViewTabTest {
                     .map(HtmlCheckBoxInput.class::cast).toList();
             assertThat(boxes.stream().map(HtmlCheckBoxInput::getValueAttribute).toList(),
                     contains("Team A", "team-b", "my-views/mine"));
-            boxes.get(1).setChecked(true);
-            boxes.get(2).setChecked(true);
+            boxes.forEach(box -> box.setChecked(true));
+
+            // Views move with the arrow keys, as well as by dragging
+            HtmlElement handle = form.querySelector(".app-dashboard-pin-views__handle");
+            handle.focus();
+            page.executeJavaScript("document.activeElement.dispatchEvent("
+                    + "new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}))");
+            assertThat(form.querySelectorAll("input[name=view]").stream()
+                    .map(n -> ((DomElement) n).getAttribute("value")).toList(),
+                    contains("team-b", "Team A", "my-views/mine"));
+            assertThat(form.querySelector(".app-dashboard-pin-views__status").getTextContent(),
+                    is("Team A, position 2 of 3"));
+            assertThat(page.getFocusedElement().getAttribute("class"), containsString("app-dashboard-pin-views__handle"));
+
             HtmlPage after = ((HtmlElement) form.querySelector("button[type=submit]")).click();
             assertThat(tabLinks(after), contains(j.contextPath + "/", j.contextPath + "/all/",
-                    j.contextPath + "/view-team-b/", j.contextPath + "/my-view-mine/"));
+                    j.contextPath + "/view-team-b/", j.contextPath + "/view-Team%20A/", j.contextPath + "/my-view-mine/"));
         }
-        assertThat(pinned("alice"), contains("team-b", "my-views/mine"));
+        assertThat(pinned("alice"), contains("team-b", "Team A", "my-views/mine"));
     }
 
     @Test
@@ -232,6 +244,12 @@ class ViewTabTest {
                     j.contextPath + "/view/Monitor/", j.contextPath + "/view-Team%20A/"));
             wc.assertFails("view-Monitor/", 404);
 
+            // Even as the primary view, whose URL is otherwise that of Jenkins
+            j.jenkins.setPrimaryView(j.jenkins.getView("Monitor"));
+            assertThat(tabLinks(wc.goTo("all/")), contains(j.contextPath + "/", j.contextPath + "/all/",
+                    j.contextPath + "/view/Monitor/", j.contextPath + "/view-Team%20A/"));
+            j.jenkins.setPrimaryView(j.jenkins.getView("all"));
+
             // Nor can the dashboard open on it
             HtmlForm form = wc.goTo("user/alice/preferences/").getFormByName("config");
             wc.waitForBackgroundJavaScript(10_000);
@@ -272,10 +290,15 @@ class ViewTabTest {
             assertThat(currentTab(back), is("Operations"));
             assertThat(pinned("alice"), contains("Operations"));
 
+            // My View has no landing page of its own, but is configured from the dashboard too
+            assertThat(post(wc, "createView", "name=Mine+three&mode=hudson.model.MyView&personal=false")
+                    .getWebRequest().getUrl().toString(), endsWith("/view/Mine%20three/configure?from=dashboard"));
+            assertThat(pinned("alice"), contains("Operations", "Mine three"));
+
             // A view of the user's own
             post(wc, "createView", "name=Mine+too&mode=hudson.model.ListView&personal=true");
             assertThat(User.getById("alice", false).getProperty(MyViewsProperty.class).getView("Mine too"), notNullValue());
-            assertThat(pinned("alice"), contains("Operations", "my-views/Mine too"));
+            assertThat(pinned("alice"), contains("Operations", "Mine three", "my-views/Mine too"));
 
             // Configuring a view without coming from the dashboard goes back to the view, as before
             HtmlPage viewPage = j.submit(wc.goTo("view/Operations/configure").getFormByName("viewConfig"));
@@ -288,6 +311,54 @@ class ViewTabTest {
             assertThat(post(wc, "createView", "name=Bobs&mode=hudson.model.ListView&personal=false").getStatusCode(),
                     is(403));
             assertThat(j.jenkins.getView("Bobs"), nullValue());
+        }
+    }
+
+    @Test
+    void viewNamesAreKeptExactly() throws Exception {
+        j.jenkins.addView(new ListView(" Team C "));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            post(wc, "view=+Team+C+");
+            assertThat(pinned("alice"), contains(" Team C "));
+            assertThat(tabLinks(wc.goTo("")), contains(j.contextPath + "/", j.contextPath + "/all/",
+                    j.contextPath + "/view-%20Team%20C%20/"));
+        }
+    }
+
+    @Test
+    void thePrimaryViewIsEditedOnItsOwnPage() throws Exception {
+        j.jenkins.setPrimaryView(j.jenkins.getView("Team A"));
+        pin("alice", "Team A");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("view-Team%20A/");
+            assertThat(((DomElement) page.querySelector(".app-dashboard-view-header a")).getAttribute("href"),
+                    is(j.contextPath + "/view/Team%20A/configure?from=dashboard"));
+            ((HtmlElement) page.querySelector("#dashboard-pin-views")).click();
+            wc.waitForBackgroundJavaScript(2_000);
+            assertThat(((DomElement) page.querySelector("dialog .app-dashboard-pin-views__edit")).getAttribute("href"),
+                    is(j.contextPath + "/view/Team%20A/configure?from=dashboard"));
+        }
+    }
+
+    @Test
+    void renamingAPinnedViewKeepsItPinnedAndTheTabToOpenOn() throws Exception {
+        MockFolder folder = j.createFolder("folder");
+        ListView inFolder = new ListView("Team A", folder);
+        folder.addView(inFolder);
+        pin("alice", "team-b", "Team A");
+        User.getById("alice", false).getProperty(DashboardUserProperty.class).setDefaultTab("view-Team%20A");
+        try (ACLContext ignored = ACL.as(User.getById("alice", false))) {
+            // A view of the same name elsewhere is a different view
+            inFolder.rename("Folder team");
+            assertThat(pinned("alice"), contains("team-b", "Team A"));
+
+            j.jenkins.getView("Team A").rename("Team Alpha");
+        }
+        assertThat(pinned("alice"), contains("team-b", "Team Alpha"));
+        assertThat(User.getById("alice", false).getProperty(DashboardUserProperty.class).getDefaultTab(),
+                is("view-Team%20Alpha"));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(currentTab(wc.goTo("")), is("Team Alpha"));
         }
     }
 

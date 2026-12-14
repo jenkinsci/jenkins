@@ -105,7 +105,11 @@ public final class ViewTab extends ItemListTab {
      */
     @Override
     public String getUrlName() {
-        return (personal ? "my-view-" : "view-") + Util.rawEncode(view.getViewName());
+        return urlNameOf(view.getViewName(), personal);
+    }
+
+    private static @NonNull String urlNameOf(@NonNull String viewName, boolean personal) {
+        return (personal ? "my-view-" : "view-") + Util.rawEncode(viewName);
     }
 
     /**
@@ -126,7 +130,7 @@ public final class ViewTab extends ItemListTab {
      * @return {@code null} if the dashboard lists the view
      */
     public @CheckForNull String getExternalUrl() {
-        return isListed() ? null : view.getUrl();
+        return isListed() ? null : view.getViewUrl();
     }
 
     @NonNull
@@ -163,13 +167,6 @@ public final class ViewTab extends ItemListTab {
     }
 
     /**
-     * Whether a view is one of a user's own views, rather than one of Jenkins.
-     */
-    static boolean isPersonal(@NonNull View view) {
-        return view.getOwner() instanceof MyViewsProperty;
-    }
-
-    /**
      * The page to go back to after configuring a view from the dashboard, relative to the root URL: the view's tab,
      * if the current user pinned it and the dashboard lists it, otherwise the dashboard itself, or else the view's
      * own page, if the dashboard does not list it.
@@ -177,7 +174,7 @@ public final class ViewTab extends ItemListTab {
     @Restricted(NoExternalUse.class)
     public static @NonNull String dashboardUrlOf(@NonNull View view) {
         if (!isListed(view)) {
-            return view.getUrl();
+            return view.getViewUrl();
         }
         Dashboard dashboard = Dashboard.of(Jenkins.get());
         if (dashboard != null) {
@@ -191,7 +188,8 @@ public final class ViewTab extends ItemListTab {
     }
 
     /**
-     * Keeps a renamed view pinned for the user who renamed it.
+     * Keeps a renamed view pinned, and the tab to open on, for the user who renamed it. Only for the views that can
+     * be pinned: those of Jenkins, and the user's own.
      */
     @Restricted(NoExternalUse.class)
     public static void onRenamed(@NonNull View view, @NonNull String oldName) {
@@ -200,7 +198,14 @@ public final class ViewTab extends ItemListTab {
         if (preferences == null) {
             return;
         }
-        boolean personal = isPersonal(view);
+        boolean personal;
+        if (view.getOwner() == Jenkins.get()) {
+            personal = false;
+        } else if (view.getOwner() == user.getProperty(MyViewsProperty.class)) {
+            personal = true;
+        } else {
+            return;
+        }
         String oldKey = personal ? MY_VIEWS_PREFIX + oldName : oldName;
         List<String> pinned = new ArrayList<>(preferences.getPinnedViews());
         int index = pinned.indexOf(oldKey);
@@ -209,6 +214,9 @@ public final class ViewTab extends ItemListTab {
         }
         pinned.set(index, keyOf(view, personal));
         preferences.setPinnedViews(pinned);
+        if (urlNameOf(oldName, personal).equals(preferences.getDefaultTab())) {
+            preferences.setDefaultTab(urlNameOf(view.getViewName(), personal));
+        }
         try {
             user.save();
         } catch (IOException e) {

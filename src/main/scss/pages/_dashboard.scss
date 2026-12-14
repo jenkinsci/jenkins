@@ -602,18 +602,34 @@ div.listview-jobs {
   }
 
   &__handle {
+    display: flex;
     flex-shrink: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0.375rem;
+    background: none;
+    color: var(--text-color-secondary);
+    cursor: grab;
+
+    &:hover,
+    &:focus-visible {
+      color: var(--text-color);
+    }
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring--keyboard);
+    }
+  }
+
+  // Apart from the handle, whose focus ring the mask would hide
+  &__grip {
     width: 1.25rem;
     height: 1.5rem;
-    cursor: grab;
-    background-color: var(--text-color-secondary);
+    background-color: currentColor;
     mask-image: url("../images/svgs/mask-reorderable-list__handle.svg");
     mask-position: center;
     mask-repeat: no-repeat;
-
-    &:hover {
-      background-color: var(--text-color);
-    }
   }
 
   &__personal {
