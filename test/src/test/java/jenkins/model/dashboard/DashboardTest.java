@@ -794,6 +794,30 @@ class DashboardTest {
     }
 
     @Test
+    void jobsOfInterestAddAFewBuildsInTotalAcrossImplementations() throws Exception {
+        enableFlag("alice");
+        // Too old to be among the finished candidates on their own
+        for (int i = 0; i < 4; i++) {
+            j.buildAndAssertSuccess(j.createFreeStyleProject("quiet-" + i));
+        }
+        j.buildAndAssertSuccess(j.createFreeStyleProject("recent-0"));
+        j.buildAndAssertSuccess(j.createFreeStyleProject("recent-1"));
+        int candidates = RecentTab.FINISHED_CANDIDATES;
+        int jobsOfInterest = RecentTab.JOBS_OF_INTEREST;
+        RecentTab.FINISHED_CANDIDATES = 2;
+        RecentTab.JOBS_OF_INTEREST = 3;
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            // Each implementation names two jobs, and only the first three are added, leaving the recent builds listed
+            assertThat(sectionLabels(wc.goTo(""), "finished"), contains(
+                    startsWith("recent-1"), startsWith("recent-0"),
+                    startsWith("quiet-2"), startsWith("quiet-1"), startsWith("quiet-0")));
+        } finally {
+            RecentTab.FINISHED_CANDIDATES = candidates;
+            RecentTab.JOBS_OF_INTEREST = jobsOfInterest;
+        }
+    }
+
+    @Test
     void jobsOfInterestAreHiddenWhenTheUserCannotSeeThem() throws Exception {
         enableFlag("alice");
         FreeStyleProject quiet = j.createFreeStyleProject("quiet");
@@ -1460,6 +1484,41 @@ class DashboardTest {
         @Override
         public Collection<String> getJobsOfInterest(@NonNull User user) {
             return List.of("QUIET", "/quiet", "quiet");
+        }
+    }
+
+    /**
+     * Names the first two of four quiet jobs, and sorts by class name before {@link SecondWatcherInvolvement}, which
+     * has the same ordinal.
+     */
+    @TestExtension("jobsOfInterestAddAFewBuildsInTotalAcrossImplementations")
+    public static final class FirstWatcherInvolvement extends RunInvolvement {
+        @Override
+        public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
+            return null;
+        }
+
+        @NonNull
+        @Override
+        public Collection<String> getJobsOfInterest(@NonNull User user) {
+            return List.of("quiet-0", "quiet-1");
+        }
+    }
+
+    /**
+     * Names the last two of four quiet jobs.
+     */
+    @TestExtension("jobsOfInterestAddAFewBuildsInTotalAcrossImplementations")
+    public static final class SecondWatcherInvolvement extends RunInvolvement {
+        @Override
+        public String getLabel(@NonNull Run<?, ?> run, @NonNull User user) {
+            return null;
+        }
+
+        @NonNull
+        @Override
+        public Collection<String> getJobsOfInterest(@NonNull User user) {
+            return List.of("quiet-2", "quiet-3");
         }
     }
 
