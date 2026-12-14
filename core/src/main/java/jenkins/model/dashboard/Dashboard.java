@@ -26,11 +26,16 @@ package jenkins.model.dashboard;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.Util;
 import hudson.model.Action;
 import hudson.model.Actionable;
 import hudson.model.Item;
 import hudson.model.ItemGroup;
+import hudson.model.ModifiableViewGroup;
+import hudson.model.MyViewsProperty;
+import hudson.model.User;
 import hudson.model.View;
+import hudson.model.ViewDescriptor;
 import hudson.model.ViewGroup;
 import hudson.search.Search;
 import hudson.search.SearchIndexBuilder;
@@ -247,7 +252,7 @@ public final class Dashboard extends Actionable {
         if (UNNAMED_TAB.equals(preferred)) {
             chosen = getUnnamedTab(tabs);
         } else if (preferred != null) {
-            chosen = tabs.stream().filter(t -> preferred.equals(t.getUrlName())).findFirst().orElse(null);
+            chosen = tabs.stream().filter(t -> preferred.equals(t.getUrlName()) && isShownHere(t)).findFirst().orElse(null);
         }
         return chosen != null ? chosen : getDefaultTabWithoutPreference(tabs);
     }
@@ -277,13 +282,24 @@ public final class Dashboard extends Actionable {
     }
 
     /**
+     * Whether a tab shows on the dashboard's own page, rather than linking to a page of its own, as a
+     * {@link ViewTab} of a view that the dashboard does not list does.
+     */
+    static boolean isShownHere(@NonNull Tab tab) {
+        return !(tab instanceof ViewTab view) || view.isListed();
+    }
+
+    /**
      * The URL of a tab, relative to the root URL: the URL of the dashboard for the default tab, otherwise below it,
-     * at {@code defaultTab/} for a tab without a URL name.
+     * at {@code defaultTab/} for a tab without a URL name, or the page of its own that a tab links to.
      *
      * @param defaultTab the tab from {@link #getDefaultTab()}, which callers listing every tab look up once
      */
     @Restricted(NoExternalUse.class)
     public @NonNull String getTabUrl(@NonNull Tab tab, @CheckForNull Tab defaultTab) {
+        if (tab instanceof ViewTab view && view.getExternalUrl() != null) {
+            return view.getExternalUrl();
+        }
         boolean isDefault = defaultTab != null && defaultTab.getClass() == tab.getClass()
                 && Objects.equals(defaultTab.getUrlName(), tab.getUrlName());
         if (isDefault) {
@@ -316,8 +332,57 @@ public final class Dashboard extends Actionable {
     }
 
     /**
+     * The views the current user can pin to the root dashboard as tabs, those they pinned first, or an empty list
+     * if they cannot pin views here: on another item group's dashboard, or when they are anonymous.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<ViewTab.Choice> getViewChoices() {
+        return isRoot() && User.current() != null ? ViewTab.choicesForCurrentUser() : List.of();
+    }
+
+    /**
+     * The group the current user can create a view in from the root dashboard for everyone, or for themselves only,
+     * if they can create any type of view there, otherwise {@code null}.
+     */
+    private static @CheckForNull ModifiableViewGroup viewGroupForNewViews(boolean personal) {
+        User user = User.current();
+        ModifiableViewGroup group = user == null ? null : personal ? user.getProperty(MyViewsProperty.class) : Jenkins.get();
+        return group != null && group.hasPermission(View.CREATE) && !ViewTab.viewTypes(group).isEmpty() ? group : null;
+    }
+
+    /**
+     * Whether the current user can create a view for everyone from the dashboard.
+     */
+    @Restricted(NoExternalUse.class)
+    public boolean isCanCreateSharedView() {
+        return isRoot() && viewGroupForNewViews(false) != null;
+    }
+
+    /**
+     * Whether the current user can create a view of their own from the dashboard.
+     */
+    @Restricted(NoExternalUse.class)
+    public boolean isCanCreatePersonalView() {
+        return isRoot() && viewGroupForNewViews(true) != null;
+    }
+
+    /**
+     * The types of view the current user can create from the dashboard: those they can create for everyone, or else
+     * for themselves.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<ViewDescriptor> getViewTypes() {
+        ModifiableViewGroup group = viewGroupForNewViews(false);
+        if (group == null) {
+            group = viewGroupForNewViews(true);
+        }
+        return isRoot() && group != null ? ViewTab.viewTypes(group) : List.of();
+    }
+
+    /**
      * Finds the tab for a URL token: a tab's URL name, or {@code defaultTab} for the first tab without a URL name,
-     * or else {@link #getDefaultTab()}.
+     * or else {@link #getDefaultTab()}. The token is decoded, so it also matches a URL name that is encoded, such as
+     * that of a {@link ViewTab}.
      */
     @Restricted(NoExternalUse.class)
     public @CheckForNull Tab getTab(@NonNull String token) {
@@ -325,8 +390,9 @@ public final class Dashboard extends Actionable {
             Tab unnamed = getUnnamedTab(getDashboardTabs());
             return unnamed != null ? unnamed : getDefaultTab();
         }
+        String encoded = Util.rawEncode(token);
         for (Tab tab : getDashboardTabs()) {
-            if (token.equals(tab.getUrlName())) {
+            if ((token.equals(tab.getUrlName()) || encoded.equals(tab.getUrlName())) && isShownHere(tab)) {
                 return tab;
             }
         }
