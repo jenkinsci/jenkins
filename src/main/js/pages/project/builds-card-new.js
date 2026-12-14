@@ -2,6 +2,7 @@ import debounce from "lodash/debounce";
 import BehaviorShim from "@/util/behavior-shim";
 import { observeBuildColumns } from "@/pages/project/build-columns";
 import { updateEntries } from "@/pages/project/build-entries";
+import { BUILD_SCHEDULED_EVENT } from "@/components/build-scheduled";
 
 const STATUS_ITEM_CLASS = "jenkins-search__filter-item";
 const MUTED_STATUS_ITEM_CLASS = `${STATUS_ITEM_CLASS}--muted`;
@@ -37,6 +38,9 @@ BehaviorShim.specify(
     // Refresh variables
     let buildRefreshTimeout;
     const updateBuildsRefreshInterval = 5000;
+    const fastBuildsRefreshInterval = 1000;
+    const fastRefreshDuration = 10000;
+    let fastRefreshUntil = 0;
 
     // Status filter state. Empty means "show everything".
     let selectedStatuses = new Set();
@@ -169,10 +173,11 @@ BehaviorShim.specify(
 
     function createRefreshTimeout() {
       cancelRefreshTimeout();
-      buildRefreshTimeout = window.setTimeout(
-        () => load(),
-        updateBuildsRefreshInterval,
-      );
+      const interval =
+        Date.now() < fastRefreshUntil
+          ? fastBuildsRefreshInterval
+          : updateBuildsRefreshInterval;
+      buildRefreshTimeout = window.setTimeout(() => load(), interval);
     }
 
     function cancelRefreshTimeout() {
@@ -307,6 +312,11 @@ BehaviorShim.specify(
     load();
 
     window.addEventListener("focus", function () {
+      load();
+    });
+
+    document.addEventListener(BUILD_SCHEDULED_EVENT, function () {
+      fastRefreshUntil = Date.now() + fastRefreshDuration;
       load();
     });
   },
