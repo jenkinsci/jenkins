@@ -202,7 +202,7 @@ class ViewTest {
 
         HtmlPage privateViewsPage = privateViewsLink.click();
         // the page refreshes its queue and executors in the background, and an XPath can't be read while it does
-        wc.waitForBackgroundJavaScript(10000);
+        assertEquals(0, wc.waitForBackgroundJavaScript(10000), "the page should finish refreshing");
 
         Text viewLabel = privateViewsPage.getFirstByXPath("//div[@class='tabBar']//div[@class='tab active']/a/text()");
         assertTrue(viewLabel.getTextContent().contains(Hudson_ViewName()), "'All' view should be selected");
