@@ -12,10 +12,10 @@
   align-items: center;
   justify-content: center;
   margin: 0;
-  padding: 0.5rem 1rem;
+  padding: 0.4375rem 0.9375rem;
   font-size: var(--font-size-sm);
   color: var(--text-color) !important;
-  min-height: 2.375rem;
+  min-height: var(--control-height);
   white-space: nowrap;
   gap: 1ch;
   box-shadow:

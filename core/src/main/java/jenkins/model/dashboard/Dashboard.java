@@ -48,6 +48,7 @@ import jenkins.model.menu.action.BaseUrlAction;
 import jenkins.model.menu.event.DropdownEvent;
 import jenkins.model.menu.event.Event;
 import jenkins.model.menu.event.LinkEvent;
+import jenkins.model.queue.QueueOverview;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
@@ -228,16 +229,67 @@ public final class Dashboard extends Actionable {
     }
 
     /**
-     * The tab shown at the URL of the dashboard: the first one without a URL name, or else the first tab.
-     * It is also reachable at {@code defaultTab/}, so that the endpoints of a tab without a URL name have a URL.
+     * The URL token of the first tab without a URL name, which also names it in the user's preferences.
+     */
+    static final String UNNAMED_TAB = "defaultTab";
+
+    /**
+     * The tab shown at the URL of the dashboard: the one the current user chose in their
+     * {@link DashboardUserProperty preferences}, if it is shown here, otherwise the first one without a URL name,
+     * or else the first tab.
      */
     @Restricted(NoExternalUse.class)
     public @CheckForNull Tab getDefaultTab() {
         List<Tab> tabs = getDashboardTabs();
+        DashboardUserProperty preferences = DashboardUserProperty.forCurrentUser();
+        String preferred = preferences == null ? null : preferences.getDefaultTab();
+        Tab chosen = null;
+        if (UNNAMED_TAB.equals(preferred)) {
+            chosen = getUnnamedTab(tabs);
+        } else if (preferred != null) {
+            chosen = tabs.stream().filter(t -> preferred.equals(t.getUrlName())).findFirst().orElse(null);
+        }
+        return chosen != null ? chosen : getDefaultTabWithoutPreference(tabs);
+    }
+
+    /**
+     * The tab shown at the URL of the dashboard to a user who did not choose one: the first one without a URL name,
+     * or else the first tab.
+     */
+    @CheckForNull
+    Tab getDefaultTabWithoutPreference() {
+        return getDefaultTabWithoutPreference(getDashboardTabs());
+    }
+
+    private static @CheckForNull Tab getDefaultTabWithoutPreference(@NonNull List<Tab> tabs) {
         return tabs.stream()
-                .filter(t -> t.getUrlName() == null)
+                .filter(t -> t.getClass() == RecentTab.class || t.getUrlName() == null)
                 .findFirst()
                 .orElse(tabs.isEmpty() ? null : tabs.get(0));
+    }
+
+    /**
+     * The first tab without a URL name, reachable at {@code defaultTab/} whichever tab the user chose to open on,
+     * so that it and its endpoints have a URL. Later tabs without a URL name are not reachable.
+     */
+    static @CheckForNull Tab getUnnamedTab(@NonNull List<Tab> tabs) {
+        return tabs.stream().filter(t -> t.getUrlName() == null).findFirst().orElse(null);
+    }
+
+    /**
+     * The URL of a tab, relative to the root URL: the URL of the dashboard for the default tab, otherwise below it,
+     * at {@code defaultTab/} for a tab without a URL name.
+     *
+     * @param defaultTab the tab from {@link #getDefaultTab()}, which callers listing every tab look up once
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull String getTabUrl(@NonNull Tab tab, @CheckForNull Tab defaultTab) {
+        boolean isDefault = defaultTab != null && defaultTab.getClass() == tab.getClass()
+                && Objects.equals(defaultTab.getUrlName(), tab.getUrlName());
+        if (isDefault) {
+            return getUrl();
+        }
+        return getUrl() + (tab.getUrlName() == null ? UNNAMED_TAB : tab.getUrlName()) + '/';
     }
 
     /**
@@ -250,6 +302,9 @@ public final class Dashboard extends Actionable {
         List<Action> actions = new ArrayList<>(primaryView.getAppBarActions());
         // View URLs are relative to the root URL, wherever the menu is opened
         actions.add(new BaseUrlAction(new ViewsAction(getViewGroup()), ""));
+        if (isRoot()) {
+            actions.add(new BaseUrlAction(new QueueOverview.LinkAction(), ""));
+        }
         actions.sort(Comparator.comparingInt((Action a) -> a.getGroup().getOrder())
                 .thenComparing(a -> Objects.requireNonNullElse(a.getDisplayName(), "")));
         return actions;
@@ -261,12 +316,14 @@ public final class Dashboard extends Actionable {
     }
 
     /**
-     * Finds the tab for a URL token: a tab's URL name, or {@code defaultTab} for {@link #getDefaultTab()}.
+     * Finds the tab for a URL token: a tab's URL name, or {@code defaultTab} for the first tab without a URL name,
+     * or else {@link #getDefaultTab()}.
      */
     @Restricted(NoExternalUse.class)
     public @CheckForNull Tab getTab(@NonNull String token) {
-        if ("defaultTab".equals(token)) {
-            return getDefaultTab();
+        if (UNNAMED_TAB.equals(token)) {
+            Tab unnamed = getUnnamedTab(getDashboardTabs());
+            return unnamed != null ? unnamed : getDefaultTab();
         }
         for (Tab tab : getDashboardTabs()) {
             if (token.equals(tab.getUrlName())) {
