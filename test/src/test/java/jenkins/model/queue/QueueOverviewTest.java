@@ -94,11 +94,14 @@ class QueueOverviewTest {
     }
 
     @AfterEach
-    void tearDown() {
+    void tearDown() throws Exception {
         QueueOverview.REFRESH_MILLIS = 1000;
         QueueOverview.MAX_QUEUE_ITEMS = 1000;
         QueueOverview.reset();
         Blocking.release();
+        // Builds still running would write to JENKINS_HOME while it is deleted
+        j.jenkins.getQueue().clear();
+        j.waitUntilNoActivity();
     }
 
     @Test

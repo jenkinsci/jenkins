@@ -71,12 +71,17 @@ THE SOFTWARE.
       </j:choose>
     </j:forEach>
 
-    <l:card title="${%Legacy}">
-      <div>
-        <st:include page="jobpropertysummaries.jelly" />
+    <j:set var="legacy">
+      <st:include page="jobpropertysummaries.jelly" />
 
-        <st:include page="main.jelly" />
-      </div>
-    </l:card>
+      <st:include page="main.jelly" />
+    </j:set>
+    <j:if test="${!h.isEmptyMarkup(legacy)}">
+      <l:card title="${%Legacy}">
+        <div>
+          <j:out value="${legacy}" />
+        </div>
+      </l:card>
+    </j:if>
   </l:job-subpage>
 </j:jelly>

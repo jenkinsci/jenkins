@@ -2916,4 +2916,41 @@ public class Functions {
     public static String getActionEventType(Action action) {
         return action.getEvent().getClass().getSimpleName();
     }
+
+    private static final Pattern HTML_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
+    /**
+     * Elements that show something, or make something show up, even when they have no text.
+     */
+    private static final Pattern CONTENT_ELEMENT = Pattern.compile(
+            "<(?:script|iframe|canvas|textarea|video|audio|object|embed|img|svg|input|select|button|hr)\\b",
+            Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Whether rendered markup shows nothing, so the container around it can be left out.
+     * Markup is empty when, leaving out comments, it has no text outside tags and none of the elements that show
+     * something without text, such as {@code <img>}, {@code <svg>}, {@code <input>} or {@code <script>}.
+     * Empty wrappers such as {@code <div style="float:right"></div>} or {@code <table></table>} are empty.
+     */
+    @Restricted(NoExternalUse.class)
+    public static boolean isEmptyMarkup(@CheckForNull String html) {
+        if (html == null) {
+            return true;
+        }
+        String markup = html.contains("<!--") ? HTML_COMMENT.matcher(html).replaceAll("") : html;
+        if (CONTENT_ELEMENT.matcher(markup).find()) {
+            return false;
+        }
+        boolean inTag = false;
+        for (int i = 0; i < markup.length(); i++) {
+            char c = markup.charAt(i);
+            if (inTag) {
+                inTag = c != '>';
+            } else if (c == '<') {
+                inTag = true;
+            } else if (!Character.isWhitespace(c)) {
+                return false;
+            }
+        }
+        return true;
+    }
 }

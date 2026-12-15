@@ -4429,7 +4429,11 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     }
 
     public Slave.JnlpJar doJnlpJars(StaplerRequest2 req) {
-        return new Slave.JnlpJar(req.getRestOfPath().substring(1));
+        String path = req.getRestOfPath();
+        if (path.length() <= 1) {
+            throw HttpResponses.notFound();
+        }
+        return new Slave.JnlpJar(path.substring(1));
     }
 
     /**
