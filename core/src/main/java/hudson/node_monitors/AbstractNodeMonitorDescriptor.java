@@ -30,7 +30,7 @@ import hudson.model.Computer;
 import hudson.model.ComputerSet;
 import hudson.model.Descriptor;
 import hudson.slaves.OfflineCause;
-import hudson.triggers.SafeTimerTask;
+import hudson.util.FormValidation;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.Date;
@@ -41,8 +41,10 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
 import jenkins.util.SystemProperties;
-import jenkins.util.Timer;
 import net.jcip.annotations.GuardedBy;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.kohsuke.stapler.QueryParameter;
 
 /**
  * Convenient base class for common {@link NodeMonitor} implementation
@@ -55,6 +57,12 @@ import net.jcip.annotations.GuardedBy;
  */
 public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMonitor> {
     private static long PERIOD = TimeUnit.MINUTES.toMillis(SystemProperties.getInteger(AbstractNodeMonitorDescriptor.class.getName() + ".periodMinutes", 60));
+
+    /**
+     * Default interval between two monitoring runs, used unless the user configured
+     * {@link NodeMonitor#getIntervalMinutes()}.
+     */
+    private transient long defaultInterval = PERIOD;
 
     /**
      * @deprecated as of 1.522
@@ -79,6 +87,63 @@ public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMo
         return true;
     }
 
+    /**
+     * Indicates if this monitor should be run periodically.
+     * <p>
+     * Monitors that observe values which can change while an agent stays connected (disk space, clock difference,
+     * response time, ...) should be run periodically. Monitors that observe values which are fixed for the lifetime
+     * of the agent process (architecture, Java version, remoting version, ...) do not need periodic runs, they are
+     * only run when an agent connects. Such monitors should override this method and return {@code false}.
+     * <p>
+     * Defaults to {@code true} so plugins that do not override this method behave as before.
+     * If this returns {@code false} the interval cannot be configured and {@link NodeMonitor#getIntervalMillis()}
+     * returns a negative value.
+     *
+     * @return true if this monitor should be run periodically, false if it should only be run when an agent connects
+     * @since TODO
+     */
+    public boolean isPeriodic() {
+        return true;
+    }
+
+    /**
+     * The interval in milliseconds between two runs of this monitor if the user did not configure one.
+     * Only relevant if {@link #isPeriodic()} is {@code true}.
+     *
+     * @since TODO
+     */
+    public long getDefaultInterval() {
+        return defaultInterval;
+    }
+
+    /**
+     * The default interval in minutes, rounded up to a full minute.
+     *
+     * @see #getDefaultInterval()
+     * @since TODO
+     */
+    public int getDefaultIntervalMinutes() {
+        return (int) Math.max(1, TimeUnit.MILLISECONDS.toMinutes(getDefaultInterval() + TimeUnit.MINUTES.toMillis(1) - 1));
+    }
+
+    @Restricted(NoExternalUse.class)
+    public FormValidation doCheckIntervalMinutes(@QueryParameter String value) {
+        if (!Jenkins.get().hasPermission(Jenkins.MANAGE)) {
+            return FormValidation.ok();
+        }
+        if (Util.fixEmptyAndTrim(value) == null) {
+            return FormValidation.ok();
+        }
+        try {
+            if (Integer.parseInt(value.trim()) < NodeMonitor.MIN_INTERVAL_MINUTES) {
+                return FormValidation.error(Messages.AbstractNodeMonitorDescriptor_IntervalTooSmall(NodeMonitor.MIN_INTERVAL_MINUTES));
+            }
+        } catch (NumberFormatException e) {
+            return FormValidation.error(Messages.AbstractNodeMonitorDescriptor_IntervalNotANumber());
+        }
+        return FormValidation.ok();
+    }
+
     @Override
     public String getConfigPage() {
         return getViewPage(clazz, "configure.jelly");
@@ -90,7 +155,7 @@ public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMo
      */
     @Deprecated
     protected AbstractNodeMonitorDescriptor(long interval) {
-        schedule(interval);
+        this.defaultInterval = interval;
     }
 
     /**
@@ -110,17 +175,7 @@ public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMo
     protected AbstractNodeMonitorDescriptor(Class<? extends NodeMonitor> clazz, long interval) {
         super(clazz);
 
-        schedule(interval);
-    }
-
-    private void schedule(long interval) {
-        Timer.get()
-            .scheduleAtFixedRate(new SafeTimerTask() {
-                @Override
-                public void doRun() {
-                    triggerUpdate();
-                }
-            }, interval, interval, TimeUnit.MILLISECONDS);
+        this.defaultInterval = interval;
     }
 
     /**

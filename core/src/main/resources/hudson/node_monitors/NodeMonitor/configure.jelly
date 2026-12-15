@@ -18,6 +18,11 @@
           <f:checkbox name="ignored" checked="false" />
         </f:invisibleEntry>
       </j:if>
+      <j:if test="${descriptor.periodic}">
+        <f:entry title="${%Interval in minutes}" field="intervalMinutes">
+          <f:number min="1" step="1" clazz="positive-number" placeholder="${descriptor.defaultIntervalMinutes}"/>
+        </f:entry>
+      </j:if>
       <st:include page="config.jelly" class="${descriptor.clazz}" optional="true"/>
     </div>
   </div>
