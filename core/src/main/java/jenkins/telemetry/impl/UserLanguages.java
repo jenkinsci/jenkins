@@ -88,6 +88,13 @@ public class UserLanguages extends Telemetry {
         return payload;
     }
 
+    static void recordRequest(String language) {
+        if (!requestsByLanguage.containsKey(language)) {
+            requestsByLanguage.put(language, new AtomicLong(0));
+        }
+        requestsByLanguage.get(language).incrementAndGet();
+    }
+
     @Extension
     public static final class AcceptLanguageFilter implements HttpServletFilter {
 
@@ -96,10 +103,7 @@ public class UserLanguages extends Telemetry {
             if (!Telemetry.isDisabled()) {
                 String language = req.getHeader("Accept-Language");
                 if (language != null) {
-                    if (!requestsByLanguage.containsKey(language)) {
-                        requestsByLanguage.put(language, new AtomicLong(0));
-                    }
-                    requestsByLanguage.get(language).incrementAndGet();
+                    recordRequest(language);
                 }
             }
             return false;
