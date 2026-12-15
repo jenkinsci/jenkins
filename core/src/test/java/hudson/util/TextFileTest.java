@@ -44,8 +44,10 @@ class TextFileTest {
         Files.writeString(f.toPath(), content, StandardCharsets.UTF_8);
 
         TextFile t = new TextFile(f);
+        assertEquals("", t.head(0));
         assertEquals(content, t.head(content.length()));
         assertEquals("Héllo", t.head(5));
+        assertEquals("Héllo wörld 🚀", t.head(14));
     }
 
     @Test

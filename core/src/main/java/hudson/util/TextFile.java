@@ -108,7 +108,8 @@ public class TextFile {
     }
 
     /**
-     * Reads the first N characters or until we hit EOF.
+     * Reads the first N characters or until we hit EOF. Bytes from the file are decoded into
+     * characters using the {@link StandardCharsets#UTF_8 UTF-8} {@link Charset charset}.
      */
     public @NonNull String head(int numChars) throws IOException {
         char[] buf = new char[numChars];
