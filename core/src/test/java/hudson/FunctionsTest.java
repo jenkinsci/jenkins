@@ -945,4 +945,22 @@ class FunctionsTest {
             return ConfirmationEvent.of("Cancel?", description, "stop");
         }
     }
+
+    @Test
+    void isEmptyMarkup() {
+        assertTrue(Functions.isEmptyMarkup(null));
+        assertTrue(Functions.isEmptyMarkup(""));
+        assertTrue(Functions.isEmptyMarkup("  \n\t "));
+        assertTrue(Functions.isEmptyMarkup("<!-- nothing -->"));
+        assertTrue(Functions.isEmptyMarkup("<div style=\"float:right\">\n</div>\n<table style=\"margin-top: 1em\">\n  \n</table>"));
+        assertTrue(Functions.isEmptyMarkup("<div><table><tbody></tbody></table><span/></div><br>"));
+        assertTrue(Functions.isEmptyMarkup("<div class=\"x\" title=\"only an attribute\"><!-- <img src=\"x.png\"> --></div>"));
+
+        assertFalse(Functions.isEmptyMarkup("text"));
+        assertFalse(Functions.isEmptyMarkup("<div><table><tr><td>text</td></tr></table></div>"));
+        assertFalse(Functions.isEmptyMarkup("<div><img src=\"x.png\"></div>"));
+        assertFalse(Functions.isEmptyMarkup("<div><svg><path d=\"M0\"/></svg></div>"));
+        assertFalse(Functions.isEmptyMarkup("<tbody class=\"artifact-list\"></tbody><script src=\"artifactList.js\"></script>"));
+        assertFalse(Functions.isEmptyMarkup("<p>\u00a0</p>"));
+    }
 }

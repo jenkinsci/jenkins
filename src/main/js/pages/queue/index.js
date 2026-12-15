@@ -668,7 +668,7 @@ export function initQueueOverview(root, options = {}) {
           : state.agentFilter;
       group.querySelectorAll("[data-filter]").forEach((button) => {
         const selected = button.dataset.filter === current;
-        button.classList.toggle("jenkins-button--tertiary", !selected);
+        button.classList.toggle("jenkins-tabs__tab--selected", selected);
         if (selected) {
           button.setAttribute("aria-current", "true");
         } else {
