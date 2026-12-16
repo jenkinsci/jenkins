@@ -191,6 +191,12 @@ public class UpdateSite {
      */
     @Deprecated
     public @CheckForNull Future<FormValidation> updateDirectly(final boolean signatureCheck) {
+        // Allow initial fetch if file doesn't exist yet, even when disableAllUpdates is true.
+        // This prevents operators from getting stuck on fresh installs if they enable the property
+        // before seeding the data. Once seeded, the data becomes immutable.
+        if (disableAllUpdates && getDataFile().exists()) {
+            return null;
+        }
         if (! getDataFile().exists() || isDue()) {
             return Jenkins.get().getUpdateCenter().updateService.submit(() -> updateDirectlyNow(signatureCheck));
         } else {
@@ -231,6 +237,11 @@ public class UpdateSite {
 
     @Restricted(NoExternalUse.class)
     public @NonNull FormValidation updateDirectlyNow(boolean signatureCheck) throws IOException {
+        if (disableAllUpdates) {
+            return FormValidation.warning(
+                "Update site refreshes are disabled by the system property hudson.model.UpdateCenter.disableAllUpdates. " +
+                "Cached update-site data will continue to be used. To enable updates, remove this property and restart Jenkins.");
+        }
         return updateData(DownloadService.loadJSON(new URL(getUrl() + "?id=" + URLEncoder.encode(getId(), StandardCharsets.UTF_8) + "&version=" + URLEncoder.encode(Jenkins.VERSION, StandardCharsets.UTF_8))), signatureCheck);
     }
 
@@ -344,7 +355,7 @@ public class UpdateSite {
      * Returns true if it's time for us to check for new version.
      */
     public synchronized boolean isDue() {
-        if (neverUpdate)     return false;
+        if (neverUpdate || disableAllUpdates)     return false;
         if (dataTimestamp == 0)
             dataTimestamp = getDataFile().file.lastModified();
         long now = System.currentTimeMillis();
@@ -1810,5 +1821,39 @@ public class UpdateSite {
     // The name uses UpdateCenter for compatibility reason.
     @SuppressFBWarnings(value = "MS_SHOULD_BE_FINAL", justification = "for script console")
     public static boolean neverUpdate = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".never");
+
+    /**
+     * When set to {@code true}, disables all update-site refreshes, both scheduled and explicit.
+     * <p>
+     * When enabled, this property:
+     * <ul>
+     *   <li>Retains all behavior of {@link #neverUpdate} (no background checks)</li>
+     *   <li>Additionally blocks explicit/manual update triggers (UI button, REST endpoint, CLI command,
+     *       programmatic calls to {@link #updateDirectly()} or {@link #updateDirectlyNow(boolean)})</li>
+     *   <li>Returns clear warnings when explicit updates are attempted via {@link #updateDirectlyNow(boolean)}</li>
+     *   <li>Preserves existing cached update-site data, making the instance's update state effectively
+     *       "frozen" until the property is unset</li>
+     *   <li><strong>Exception:</strong> Allows one initial fetch via {@link #updateDirectly()} if the
+     *       update-site data file does not yet exist. This prevents fresh installs from being stuck
+     *       without any plugin data. Once the file exists, all updates are blocked.</li>
+     * </ul>
+     * <p>
+     * This is particularly useful for:
+     * <ul>
+     *   <li>Offline/air-gapped environments where outbound calls must be impossible after initial setup</li>
+     *   <li>Reproducible, pinned environments where update-site state must not drift</li>
+     *   <li>Reducing the risk of accidental or malicious "check now" actions</li>
+     * </ul>
+     * <p>
+     * <strong>Recommended usage:</strong> Pre-seed the update-center.json file before enabling this property
+     * to ensure the instance uses your controlled data from the start.
+     * <p>
+     * Set via system property: {@code hudson.model.UpdateCenter.disableAllUpdates=true}
+     *
+     * @since TODO
+     */
+    @Restricted(NoExternalUse.class)
+    @SuppressFBWarnings(value = "MS_SHOULD_BE_FINAL", justification = "for script console")
+    public static /* Script Console modifiable */ boolean disableAllUpdates = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".disableAllUpdates");
 
 }

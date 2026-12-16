@@ -342,4 +342,165 @@ public class UpdateSiteTest {
         assertThat(message, containsString("Path does not chain with any of the trust anchors"));
     }
 
+    @Test
+    void disableAllUpdatesBlocksAllRefreshPathsAndPreservesCachedData() throws Exception {
+        // Track HTTP requests to verify none are made when property is enabled
+        final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger(0);
+
+        // Create a test server that counts requests
+        Server testServer = new Server();
+        ServerConnector connector = new ServerConnector(testServer);
+        testServer.addConnector(connector);
+        testServer.setHandler(new Handler.Abstract() {
+            @Override
+            public boolean handle(Request request, Response response, Callback callback) throws IOException {
+                requestCount.incrementAndGet();
+                String target = request.getHttpURI().getPath();
+                if (target.startsWith(RELATIVE_BASE)) {
+                    target = target.substring(RELATIVE_BASE.length());
+                }
+                String responseBody = getResource(target);
+                if (responseBody != null) {
+                    response.getHeaders().add(HttpHeader.CONTENT_TYPE, "text/plain; charset=utf-8");
+                    response.setStatus(HttpStatus.OK_200);
+                    Content.Sink.write(response, true, responseBody, callback);
+                    return true;
+                }
+                return false;
+            }
+        });
+        testServer.start();
+        URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
+
+        try {
+            // Create two sites: one with cached data, one without
+            URL cachedUrl = new URL(testUrl, "update-center.json");
+            URL uncachedUrl = new URL(testUrl, "update-center.json");
+
+            UpdateSite cachedSite = new UpdateSite("cached-site", cachedUrl.toString());
+            UpdateSite uncachedSite = new UpdateSite("uncached-site", uncachedUrl.toString());
+
+            // Seed the cache for cachedSite before enabling disableAllUpdates
+            requestCount.set(0);
+            overrideUpdateSite(cachedSite);
+            assertEquals(FormValidation.ok(), cachedSite.updateDirectly(false).get());
+            assertNotNull(cachedSite.getPlugin("AdaptivePlugin"), "Cached site should have plugin data");
+            int initialRequests = requestCount.get();
+            assertTrue(initialRequests > 0, "Should have made HTTP requests to seed the cache");
+
+            // Store the original property value to restore later
+            boolean originalValue = UpdateSite.disableAllUpdates;
+
+            try {
+                // Enable disableAllUpdates
+                UpdateSite.disableAllUpdates = true;
+
+                // Reset request counter
+                requestCount.set(0);
+
+                // Test 1: Scheduled updates via isDue() should return false
+                assertFalse(cachedSite.isDue(), "isDue() should return false when disableAllUpdates is enabled");
+                assertFalse(uncachedSite.isDue(), "isDue() should return false for uncached site too");
+
+                // Test 2: updateDirectly() should return null (no update scheduled)
+                assertNull(uncachedSite.updateDirectly(false),
+                    "updateDirectly() should return null when disableAllUpdates is enabled");
+                assertNull(cachedSite.updateDirectly(false),
+                    "updateDirectly() should return null for cached site too");
+
+                // Test 3: updateDirectlyNow() should return a warning
+                FormValidation validation = cachedSite.updateDirectlyNow(false);
+                assertEquals(FormValidation.Kind.WARNING, validation.kind,
+                    "updateDirectlyNow() should return WARNING when disableAllUpdates is enabled");
+                String warningMessage = validation.getMessage();
+                assertNotNull(warningMessage, "Warning message should not be null");
+                assertThat("Warning message should mention the property name",
+                    warningMessage, containsString("hudson.model.UpdateCenter.disableAllUpdates"));
+                assertThat("Warning message should explain updates are disabled",
+                    warningMessage, containsString("disabled"));
+                assertThat("Warning message should explain how to re-enable updates",
+                    warningMessage, containsString("remove this property"));
+
+                // Test 4: updateAllSites() should complete without errors but make no HTTP requests
+                overrideUpdateSite(cachedSite, uncachedSite);
+                List<FormValidation> results = j.jenkins.getUpdateCenter().updateAllSites();
+                // Both sites should return null from updateDirectly(), so results list should be empty
+                assertTrue(results.isEmpty(),
+                    "updateAllSites() should return empty list when disableAllUpdates is enabled");
+
+                // Test 5: Verify NO HTTP requests were made
+                assertEquals(0, requestCount.get(),
+                    "No HTTP requests should be made when disableAllUpdates is enabled");
+
+                // Test 6: Cached data should still be accessible
+                assertNotNull(cachedSite.getPlugin("AdaptivePlugin"),
+                    "Cached plugin data should remain accessible when disableAllUpdates is enabled");
+                UpdateSite.Data cachedData = cachedSite.getData();
+                assertNotNull(cachedData, "Cached update-site data should remain accessible");
+
+                // Test 7: Verify uncached site has no data (and didn't fetch any)
+                assertNull(uncachedSite.getData(),
+                    "Uncached site should have no data and should not have fetched any");
+
+            } finally {
+                // Restore the original property value
+                UpdateSite.disableAllUpdates = originalValue;
+            }
+
+        } finally {
+            testServer.stop();
+        }
+    }
+
+    @Test
+    void disableAllUpdatesAllowsInitialFetchOnFreshInstall() throws Exception {
+        URL url = new URL(baseUrl, "update-center.json");
+        UpdateSite freshSite = new UpdateSite("fresh-install", url.toString());
+        overrideUpdateSite(freshSite);
+
+        // Ensure the data file doesn't exist (simulate fresh install)
+        File dataFile = freshSite.getDataFile().file;
+        if (dataFile.exists()) {
+            dataFile.delete();
+        }
+        assertFalse(dataFile.exists(), "Data file should not exist for fresh install test");
+
+        boolean originalValue = UpdateSite.disableAllUpdates;
+
+        try {
+            // Enable disableAllUpdates BEFORE any data exists (fresh install scenario)
+            UpdateSite.disableAllUpdates = true;
+
+            // Test: updateDirectly() should ALLOW the first fetch even when disableAllUpdates is true
+            Future<FormValidation> firstFetch = freshSite.updateDirectly(false);
+            assertNotNull(firstFetch,
+                "updateDirectly() should allow initial fetch when file doesn't exist, even with disableAllUpdates enabled");
+
+            // Wait for the fetch to complete
+            FormValidation result = firstFetch.get();
+            assertEquals(FormValidation.Kind.OK, result.kind,
+                "Initial fetch should succeed");
+
+            // Verify the data file now exists
+            assertTrue(dataFile.exists(),
+                "Data file should exist after initial fetch");
+
+            // Test: NOW that the file exists, subsequent updateDirectly() calls should be blocked
+            Future<FormValidation> secondFetch = freshSite.updateDirectly(false);
+            assertNull(secondFetch,
+                "updateDirectly() should return null after data file exists and disableAllUpdates is enabled");
+
+            // Verify data is accessible
+            assertNotNull(freshSite.getPlugin("AdaptivePlugin"),
+                "Should be able to access plugin data from the initial fetch");
+
+        } finally {
+            UpdateSite.disableAllUpdates = originalValue;
+            // Cleanup
+            if (dataFile.exists()) {
+                dataFile.delete();
+            }
+        }
+    }
+
 }
