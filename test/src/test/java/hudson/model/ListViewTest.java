@@ -198,6 +198,26 @@ class ListViewTest {
         assertTrue(view.jobNamesContains(job));
     }
 
+    @Issue("27622")
+    @Test
+    void renamingAnotherJobKeepsCommaInJobName() throws Exception {
+        ListView view = new ListView("view", j.jenkins);
+        j.jenkins.addView(view);
+        FreeStyleProject job = j.createFreeStyleProject("Debug Job, With Comma");
+        view.add(job);
+        FreeStyleProject other = j.createFreeStyleProject("other");
+
+        other.renameTo("other_renamed");
+
+        assertEquals(Set.of("Debug Job, With Comma"), view.getJobNames());
+        assertTrue(view.contains(job));
+
+        job.renameTo("Renamed Job, With Comma");
+
+        assertEquals(Set.of("Renamed Job, With Comma"), view.getJobNames());
+        assertTrue(view.contains(job));
+    }
+
     @Test
     void renameContainedJob() throws Exception {
         MockFolder folder = j.createFolder("folder");
