@@ -88,12 +88,12 @@ THE SOFTWARE.
                   data-show-text="${%showAll}" data-hide-text="${%Show fewer}" aria-expanded="false" />
         </div>
         <div class="app-queue__section-body" id="queue-items-body">
-        <div class="app-build-tabs app-queue__filters" data-filters="queue" role="group" aria-label="${%Filter the queue}">
-          <a href="?queue=all" class="jenkins-button" data-filter="all">${%All}</a>
-          <a href="?queue=stuck" class="jenkins-button jenkins-button--tertiary" data-filter="stuck">${%Stuck} <span class="jenkins-badge" data-value="stuck" /></a>
-          <a href="?queue=blocked" class="jenkins-button jenkins-button--tertiary" data-filter="blocked">${%Blocked} <span class="jenkins-badge" data-value="blocked" /></a>
-          <a href="?queue=buildable" class="jenkins-button jenkins-button--tertiary" data-filter="buildable">${%Waiting for an executor} <span class="jenkins-badge" data-value="buildable" /></a>
-          <a href="?queue=waiting" class="jenkins-button jenkins-button--tertiary" data-filter="waiting">${%Quiet period} <span class="jenkins-badge" data-value="waiting" /></a>
+        <div class="jenkins-tabs app-queue__filters" data-filters="queue" role="group" aria-label="${%Filter the queue}">
+          <a href="?queue=all" class="jenkins-tabs__tab jenkins-tabs__tab--selected" data-filter="all"><span class="jenkins-tabs__label" data-label="${%All}">${%All}</span></a>
+          <a href="?queue=stuck" class="jenkins-tabs__tab" data-filter="stuck"><span class="jenkins-tabs__label" data-label="${%Stuck}">${%Stuck}</span> <span class="jenkins-badge" data-value="stuck" /></a>
+          <a href="?queue=blocked" class="jenkins-tabs__tab" data-filter="blocked"><span class="jenkins-tabs__label" data-label="${%Blocked}">${%Blocked}</span> <span class="jenkins-badge" data-value="blocked" /></a>
+          <a href="?queue=buildable" class="jenkins-tabs__tab" data-filter="buildable"><span class="jenkins-tabs__label" data-label="${%Waiting for an executor}">${%Waiting for an executor}</span> <span class="jenkins-badge" data-value="buildable" /></a>
+          <a href="?queue=waiting" class="jenkins-tabs__tab" data-filter="waiting"><span class="jenkins-tabs__label" data-label="${%Quiet period}">${%Quiet period}</span> <span class="jenkins-badge" data-value="waiting" /></a>
         </div>
         <p class="app-queue__section-note" id="queue-items-truncated" hidden="true" data-text="${%truncated}" />
         <div class="jenkins-item-list" id="queue-items" hidden="true" />
@@ -114,12 +114,12 @@ THE SOFTWARE.
           <span class="app-queue__section-note" data-value="capacity" data-text="${%capacity}" />
         </div>
         <div class="app-queue__section-body" id="queue-agents-body">
-        <div class="app-build-tabs app-queue__filters" data-filters="agents" role="group" aria-label="${%Filter the agents}">
-          <a href="?agents=all" class="jenkins-button" data-filter="all">${%All}</a>
-          <a href="?agents=busy" class="jenkins-button jenkins-button--tertiary" data-filter="busy">${%Busy}</a>
-          <a href="?agents=idle" class="jenkins-button jenkins-button--tertiary" data-filter="idle">${%Idle}</a>
-          <a href="?agents=stuck" class="jenkins-button jenkins-button--tertiary" data-filter="stuck">${%Likely stuck}</a>
-          <a href="?agents=offline" class="jenkins-button jenkins-button--tertiary" data-filter="offline">${%Offline} <span class="jenkins-badge" data-value="offline" /></a>
+        <div class="jenkins-tabs app-queue__filters" data-filters="agents" role="group" aria-label="${%Filter the agents}">
+          <a href="?agents=all" class="jenkins-tabs__tab jenkins-tabs__tab--selected" data-filter="all"><span class="jenkins-tabs__label" data-label="${%All}">${%All}</span></a>
+          <a href="?agents=busy" class="jenkins-tabs__tab" data-filter="busy"><span class="jenkins-tabs__label" data-label="${%Busy}">${%Busy}</span></a>
+          <a href="?agents=idle" class="jenkins-tabs__tab" data-filter="idle"><span class="jenkins-tabs__label" data-label="${%Idle}">${%Idle}</span></a>
+          <a href="?agents=stuck" class="jenkins-tabs__tab" data-filter="stuck"><span class="jenkins-tabs__label" data-label="${%Likely stuck}">${%Likely stuck}</span></a>
+          <a href="?agents=offline" class="jenkins-tabs__tab" data-filter="offline"><span class="jenkins-tabs__label" data-label="${%Offline}">${%Offline}</span> <span class="jenkins-badge" data-value="offline" /></a>
         </div>
         <div class="app-queue__agents" id="queue-agents" />
         <l:notice title="${%No agents match}" icon="symbol-computer" id="queue-agents-nomatch" clazz="jenkins-!-margin-bottom-0" />
