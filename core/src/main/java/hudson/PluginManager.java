@@ -2126,8 +2126,12 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 this::checkUpdatesServer,
 
                 // the way we know whether this attempt was right or wrong
-                // Treat both OK and WARNING as success to avoid retrying policy warnings
-                (currentAttempt, result) -> result.kind == FormValidation.Kind.OK || result.kind == FormValidation.Kind.WARNING,
+                // Treat OK as success, and also treat disableAllUpdates policy warnings as success
+                // to avoid retrying when updates are intentionally disabled. Other warnings
+                // (e.g., signature verification failures) should still trigger retries.
+                (currentAttempt, result) -> result.kind == FormValidation.Kind.OK ||
+                    (result.kind == FormValidation.Kind.WARNING &&
+                     result.getMessage().contains("disableAllUpdates")),
 
                 // the action name we are trying to perform
                 "check updates server")
@@ -2151,8 +2155,13 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             // Begin the process
             FormValidation result = updateServerRetrier.start();
 
-            // Check how it went - only treat ERROR as failure, not WARNING
-            if (FormValidation.Kind.ERROR.equals(result.kind)) {
+            // Check how it went - treat ERROR as failure, and also treat non-policy WARNING as failure
+            // Policy warnings (disableAllUpdates) are intentional and shouldn't be logged as errors
+            boolean isPolicyWarning = result.kind == FormValidation.Kind.WARNING &&
+                                      result.getMessage().contains("disableAllUpdates");
+
+            if (FormValidation.Kind.ERROR.equals(result.kind) ||
+                (result.kind == FormValidation.Kind.WARNING && !isPolicyWarning)) {
                 LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteError(CHECK_UPDATE_ATTEMPTS, result.getMessage()));
                 if (CHECK_UPDATE_ATTEMPTS > 1 && !Logger.getLogger(Retrier.class.getName()).isLoggable(Level.WARNING)) {
                     LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteChangeLogLevel(Retrier.class.getName()));

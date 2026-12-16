@@ -642,17 +642,23 @@ class PluginManagerCheckUpdateCenterTest {
             assertThat("lastErrorCheckUpdateCenters should be null",
                 j.jenkins.getPluginManager().getLastErrorCheckUpdateCenters(), is((String) null));
 
-            // Verify no SEVERE logging occurred for the update check itself
-            assertThat("Should not log SEVERE for policy warning",
-                logging.getMessages().stream().noneMatch(m ->
-                    m.contains("SEVERE") &&
-                    (m.contains("PluginManager") || m.contains("check updates server"))), is(true));
+            // Verify no SEVERE logging occurred from PluginManager for the update check itself
+            // Check actual LogRecord level and logger name, not message text
+            assertThat("Should not log SEVERE from PluginManager for policy warning",
+                logging.getRecords().stream().noneMatch(r ->
+                    r.getLevel() == Level.SEVERE &&
+                    r.getLoggerName().equals(PluginManager.class.getName())), is(true));
 
             // Verify no retry attempts were made (should succeed on first attempt)
+            // Check Retrier logger for Attempt #2 or #3 messages
             assertThat("Should not have Attempt #2 (no retries)",
-                logging.getMessages().stream().noneMatch(m -> m.contains("Attempt #2")), is(true));
+                logging.getRecords().stream().noneMatch(r ->
+                    r.getLoggerName().equals(Retrier.class.getName()) &&
+                    r.getMessage().contains("Attempt #2")), is(true));
             assertThat("Should not have Attempt #3 (no retries)",
-                logging.getMessages().stream().noneMatch(m -> m.contains("Attempt #3")), is(true));
+                logging.getRecords().stream().noneMatch(r ->
+                    r.getLoggerName().equals(Retrier.class.getName()) &&
+                    r.getMessage().contains("Attempt #3")), is(true));
 
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
