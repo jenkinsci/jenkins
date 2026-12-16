@@ -296,6 +296,106 @@ class PluginManagerCheckUpdateCenterTest {
         }
     }
 
+    /**
+     * Tests that a WARNING from an earlier Downloadable is preserved and returned
+     * even when subsequent Downloadables return OK. This verifies the firstWarning logic.
+     */
+    @Test
+    void warningFromDownloadableSurvivesSubsequentSuccess() throws Exception {
+        boolean oldValueSignatureCheck = DownloadService.signatureCheck;
+        boolean oldValueDisableAllUpdates = UpdateSite.disableAllUpdates;
+        boolean oldValueNeverUpdateSite = UpdateSite.neverUpdate;
+        boolean oldValueNeverUpdateDownload = DownloadService.neverUpdate;
+
+        // Reset test downloadables
+        WarningDownloadable.reset();
+        OkDownloadable.reset();
+
+        try {
+            DownloadService.signatureCheck = false;
+            UpdateSite.neverUpdate = false;
+            DownloadService.neverUpdate = false;
+
+            // Set up one update site that returns OK
+            Jenkins.get().getUpdateCenter().getSites().clear();
+            UpdateSite us = new UpdateSite("test-site", Jenkins.get().getRootUrl() + "multiResultTest/update-center.json");
+            Jenkins.get().getUpdateCenter().getSites().add(us);
+            assertThat(us.updateDirectly(false).get().kind, is(hudson.util.FormValidation.Kind.OK));
+
+            // Don't enable disableAllUpdates - we'll use test Downloadables with different responses
+
+            // Call checkUpdatesServer - WarningDownloadable returns WARNING, OkDownloadable returns OK
+            java.lang.reflect.Method method = PluginManager.class.getDeclaredMethod("checkUpdatesServer");
+            method.setAccessible(true);
+            hudson.util.FormValidation result = (hudson.util.FormValidation) method.invoke(j.jenkins.getPluginManager());
+
+            // Should return the WARNING, not OK
+            assertThat("Should return WARNING even though later Downloadable returned OK",
+                result.kind, is(hudson.util.FormValidation.Kind.WARNING));
+            assertThat("Warning should be from WarningDownloadable",
+                result.getMessage().contains("Test WARNING"), is(true));
+
+            // Verify both were called
+            assertThat("WarningDownloadable should have been called", WarningDownloadable.wasCalled, is(true));
+            assertThat("OkDownloadable should have been called", OkDownloadable.wasCalled, is(true));
+
+        } finally {
+            DownloadService.signatureCheck = oldValueSignatureCheck;
+            UpdateSite.disableAllUpdates = oldValueDisableAllUpdates;
+            UpdateSite.neverUpdate = oldValueNeverUpdateSite;
+            DownloadService.neverUpdate = oldValueNeverUpdateDownload;
+        }
+    }
+
+    /**
+     * Tests that an ERROR from a later Downloadable takes precedence over
+     * a WARNING from an earlier one. The method should return immediately with the ERROR.
+     */
+    @Test
+    void errorTakesPrecedenceOverWarning() throws Exception {
+        boolean oldValueSignatureCheck = DownloadService.signatureCheck;
+        boolean oldValueDisableAllUpdates = UpdateSite.disableAllUpdates;
+        boolean oldValueNeverUpdateSite = UpdateSite.neverUpdate;
+        boolean oldValueNeverUpdateDownload = DownloadService.neverUpdate;
+
+        // Reset test downloadables
+        WarningDownloadable.reset();
+        ErrorDownloadable.reset();
+
+        try {
+            DownloadService.signatureCheck = false;
+            UpdateSite.neverUpdate = false;
+            DownloadService.neverUpdate = false;
+
+            // Set up one update site that returns OK
+            Jenkins.get().getUpdateCenter().getSites().clear();
+            UpdateSite us = new UpdateSite("test-site", Jenkins.get().getRootUrl() + "multiResultTest2/update-center.json");
+            Jenkins.get().getUpdateCenter().getSites().add(us);
+            assertThat(us.updateDirectly(false).get().kind, is(hudson.util.FormValidation.Kind.OK));
+
+            // Call checkUpdatesServer - WarningDownloadable returns WARNING, ErrorDownloadable returns ERROR
+            java.lang.reflect.Method method = PluginManager.class.getDeclaredMethod("checkUpdatesServer");
+            method.setAccessible(true);
+            hudson.util.FormValidation result = (hudson.util.FormValidation) method.invoke(j.jenkins.getPluginManager());
+
+            // Should return ERROR, not WARNING
+            assertThat("Should return ERROR, not WARNING",
+                result.kind, is(hudson.util.FormValidation.Kind.ERROR));
+            assertThat("Error should be from ErrorDownloadable",
+                result.getMessage().contains("Test ERROR"), is(true));
+
+            // Note: The iteration order determines whether WarningDownloadable was called before ERROR.
+            // If ErrorDownloadable comes first, it returns immediately and WarningDownloadable is never called.
+            // The important thing is that ERROR is returned, not which Downloadables were processed.
+
+        } finally {
+            DownloadService.signatureCheck = oldValueSignatureCheck;
+            UpdateSite.disableAllUpdates = oldValueDisableAllUpdates;
+            UpdateSite.neverUpdate = oldValueNeverUpdateSite;
+            DownloadService.neverUpdate = oldValueNeverUpdateDownload;
+        }
+    }
+
     @TestExtension("warningFromUpdateSiteDoesNotBlockToolMetadata")
     public static final class WarningUpdateCenterAction implements RootAction {
 
@@ -348,6 +448,126 @@ class PluginManagerCheckUpdateCenterTest {
         static void reset() {
             CALL_COUNT.set(0);
             wasCalled = false;
+        }
+    }
+
+    /**
+     * Test Downloadable that always returns WARNING.
+     * Used to test precedence logic.
+     */
+    @TestExtension({"warningFromDownloadableSurvivesSubsequentSuccess", "errorTakesPrecedenceOverWarning"})
+    public static class WarningDownloadable extends DownloadService.Downloadable {
+        static volatile boolean wasCalled = false;
+
+        @SuppressWarnings("RedundantModifier")
+        public WarningDownloadable() {
+            super("warning-downloadable");
+        }
+
+        @Override
+        public hudson.util.FormValidation updateNow() throws IOException {
+            wasCalled = true;
+            return hudson.util.FormValidation.warning("Test WARNING from WarningDownloadable");
+        }
+
+        static void reset() {
+            wasCalled = false;
+        }
+    }
+
+    /**
+     * Test Downloadable that always returns OK.
+     * Used to test that WARNING survives subsequent OK results.
+     */
+    @TestExtension("warningFromDownloadableSurvivesSubsequentSuccess")
+    public static class OkDownloadable extends DownloadService.Downloadable {
+        static volatile boolean wasCalled = false;
+
+        @SuppressWarnings("RedundantModifier")
+        public OkDownloadable() {
+            super("ok-downloadable");
+        }
+
+        @Override
+        public hudson.util.FormValidation updateNow() throws IOException {
+            wasCalled = true;
+            return hudson.util.FormValidation.ok();
+        }
+
+        static void reset() {
+            wasCalled = false;
+        }
+    }
+
+    /**
+     * Test Downloadable that always returns ERROR.
+     * Used to test that ERROR takes precedence over WARNING.
+     */
+    @TestExtension("errorTakesPrecedenceOverWarning")
+    public static class ErrorDownloadable extends DownloadService.Downloadable {
+        static volatile boolean wasCalled = false;
+
+        @SuppressWarnings("RedundantModifier")
+        public ErrorDownloadable() {
+            super("error-downloadable");
+        }
+
+        @Override
+        public hudson.util.FormValidation updateNow() throws IOException {
+            wasCalled = true;
+            return hudson.util.FormValidation.error("Test ERROR from ErrorDownloadable");
+        }
+
+        static void reset() {
+            wasCalled = false;
+        }
+    }
+
+    @TestExtension({"warningFromDownloadableSurvivesSubsequentSuccess", "errorTakesPrecedenceOverWarning"})
+    public static final class MultiResultTestAction implements RootAction {
+        @Override
+        public String getIconFileName() {
+            return "gear2.png";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Multi-result test update site";
+        }
+
+        @Override
+        public String getUrlName() {
+            return "multiResultTest";
+        }
+
+        public void doDynamic(StaplerRequest2 request, StaplerResponse2 response) throws ServletException, IOException {
+            response.setContentType("text/json");
+            response.setStatus(200);
+            response.serveFile(request, UpdateSiteTest.extract("update-center.json"));
+        }
+    }
+
+    @TestExtension("errorTakesPrecedenceOverWarning")
+    public static final class MultiResultTest2Action implements RootAction {
+        @Override
+        public String getIconFileName() {
+            return "gear2.png";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Multi-result test 2 update site";
+        }
+
+        @Override
+        public String getUrlName() {
+            return "multiResultTest2";
+        }
+
+        public void doDynamic(StaplerRequest2 request, StaplerResponse2 response) throws ServletException, IOException {
+            response.setContentType("text/json");
+            response.setStatus(200);
+            response.serveFile(request, UpdateSiteTest.extract("update-center.json"));
         }
     }
 
