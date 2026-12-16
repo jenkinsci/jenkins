@@ -297,8 +297,9 @@ public final class Dashboard extends Actionable {
      */
     @Restricted(NoExternalUse.class)
     public @NonNull String getTabUrl(@NonNull Tab tab, @CheckForNull Tab defaultTab) {
-        if (tab instanceof ViewTab view && view.getExternalUrl() != null) {
-            return view.getExternalUrl();
+        String externalUrl = tab instanceof ViewTab view ? view.getExternalUrl() : null;
+        if (externalUrl != null) {
+            return externalUrl;
         }
         boolean isDefault = defaultTab != null && defaultTab.getClass() == tab.getClass()
                 && Objects.equals(defaultTab.getUrlName(), tab.getUrlName());
