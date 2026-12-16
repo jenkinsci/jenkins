@@ -2168,6 +2168,9 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 }
 
                 lastErrorCheckUpdateCenters = Messages.PluginManager_CheckUpdateServerError(result.getMessage());
+            } else if (isPolicyWarning) {
+                // Display policy warning to user without wrapping in error message
+                lastErrorCheckUpdateCenters = result.getMessage();
             } else {
                 lastErrorCheckUpdateCenters = null;
             }

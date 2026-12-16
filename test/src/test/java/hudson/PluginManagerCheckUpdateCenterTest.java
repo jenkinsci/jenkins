@@ -592,8 +592,8 @@ class PluginManagerCheckUpdateCenterTest {
      * the policy warning is treated as a terminal, non-error result:
      * - No SEVERE logging occurs
      * - No retries happen (tool metadata updates still succeed)
-     * - lastErrorCheckUpdateCenters is null
-     * - Page doesn't show "There were errors"
+     * - lastErrorCheckUpdateCenters contains the policy warning message (for user feedback)
+     * - Page doesn't show "There were errors" wrapper (warning is shown directly)
      */
     @Test
     void policyWarningDoesNotTriggerRetriesOrErrorLogging() throws Exception {
@@ -642,13 +642,14 @@ class PluginManagerCheckUpdateCenterTest {
             Page pageAfterClick = PluginManagerUtil.getCheckForUpdatesButton(p).click();
             String page = pageAfterClick.getWebResponse().getContentAsString();
 
-            // Verify no error message is shown on the page
-            assertThat("Page should not show CheckUpdateServerError",
+            // Verify no error message wrapper is shown on the page
+            // (policy warning is shown directly, not wrapped in "There were errors...")
+            assertThat("Page should not show CheckUpdateServerError wrapper",
                 page.contains(Messages.PluginManager_CheckUpdateServerError("")), is(false));
 
-            // Verify lastErrorCheckUpdateCenters is null
-            assertThat("lastErrorCheckUpdateCenters should be null",
-                j.jenkins.getPluginManager().getLastErrorCheckUpdateCenters(), is((String) null));
+            // Verify the policy warning message is shown to the user
+            assertThat("lastErrorCheckUpdateCenters should contain the policy warning message for user feedback",
+                j.jenkins.getPluginManager().getLastErrorCheckUpdateCenters(), is(UpdateSite.DISABLE_ALL_UPDATES_WARNING));
 
             // Verify no SEVERE logging occurred from PluginManager for the update check itself
             // Check actual LogRecord level and logger name, not message text
@@ -832,6 +833,50 @@ class PluginManagerCheckUpdateCenterTest {
             response.setContentType("text/json");
             response.setStatus(200);
             response.serveFile(request, UpdateSiteTest.extract("update-center.json"));
+        }
+    }
+
+    /**
+     * Tests that policy warnings are displayed to users via lastErrorCheckUpdateCenters.
+     * This ensures users get feedback when clicking "refresh plugins" while updates are disabled.
+     */
+    @Test
+    void policyWarningIsDisplayedToUser() throws Exception {
+        boolean oldValueSignatureCheck = DownloadService.signatureCheck;
+        boolean oldValueDisableAllUpdates = UpdateSite.disableAllUpdates;
+        boolean oldValueNeverUpdateDownload = DownloadService.neverUpdate;
+
+        try {
+            // Disable signature check to avoid masking the policy warning with signature failures
+            DownloadService.signatureCheck = false;
+            DownloadService.neverUpdate = false;
+
+            // Enable disableAllUpdates to generate a policy warning
+            UpdateSite.disableAllUpdates = true;
+
+            // Call checkUpdatesServer via reflection to bypass retry logic for simplicity
+            java.lang.reflect.Method method = PluginManager.class.getDeclaredMethod("checkUpdatesServer");
+            method.setAccessible(true);
+            hudson.util.FormValidation result = (hudson.util.FormValidation) method.invoke(j.jenkins.getPluginManager());
+
+            // Verify it returns the policy warning
+            assertThat("Should return WARNING for policy",
+                result.kind, is(hudson.util.FormValidation.Kind.WARNING));
+            assertThat("Should return policy warning message",
+                result.getMessage(), is(UpdateSite.DISABLE_ALL_UPDATES_WARNING));
+
+            // Now call the full doCheckUpdatesServer method to test the UI feedback path
+            j.jenkins.getPluginManager().doCheckUpdatesServer();
+
+            // Verify lastErrorCheckUpdateCenters contains the policy warning message
+            assertThat("lastErrorCheckUpdateCenters should contain policy warning for user feedback",
+                j.jenkins.getPluginManager().getLastErrorCheckUpdateCenters(),
+                is(UpdateSite.DISABLE_ALL_UPDATES_WARNING));
+
+        } finally {
+            DownloadService.signatureCheck = oldValueSignatureCheck;
+            UpdateSite.disableAllUpdates = oldValueDisableAllUpdates;
+            DownloadService.neverUpdate = oldValueNeverUpdateDownload;
         }
     }
 
