@@ -36,6 +36,7 @@ import hudson.model.Saveable;
 import hudson.model.User;
 import hudson.model.listeners.SaveableListener;
 import hudson.security.ACL;
+import hudson.util.ClassLoaderSanityThreadFactory;
 import hudson.util.DaemonThreadFactory;
 import hudson.util.NamingThreadFactory;
 import java.io.File;
@@ -95,7 +96,7 @@ public class ApiTokenStats implements Saveable {
 
     private static ScheduledExecutorService createWriter() {
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1,
-                new NamingThreadFactory(new DaemonThreadFactory(), "ApiTokenStats writer"));
+                new NamingThreadFactory(new ClassLoaderSanityThreadFactory(new DaemonThreadFactory()), "ApiTokenStats writer"));
         executor.setKeepAliveTime(1, TimeUnit.MINUTES);
         executor.allowCoreThreadTimeOut(true);
         executor.setRemoveOnCancelPolicy(true);
@@ -269,7 +270,13 @@ public class ApiTokenStats implements Saveable {
     private void scheduleWrite() {
         if (scheduledSave == null) {
             int generation = ++saveGeneration;
-            scheduledSave = WRITER.schedule(() -> savePendingUses(generation), SAVE_DELAY_SECONDS, TimeUnit.SECONDS);
+            scheduledSave = WRITER.schedule(() -> {
+                try {
+                    savePendingUses(generation);
+                } catch (RuntimeException e) {
+                    LOGGER.log(Level.WARNING, "Failed to save API token usage statistics", e);
+                }
+            }, SAVE_DELAY_SECONDS, TimeUnit.SECONDS);
         }
     }
 
@@ -297,7 +304,7 @@ public class ApiTokenStats implements Saveable {
         }
         if (write()) {
             PENDING_SAVES.remove(this);
-        } else if (!isStopping()) {
+        } else if (SAVE_DELAY_SECONDS > 0 && !isStopping()) {
             scheduleWrite();
         }
     }
@@ -525,7 +532,10 @@ public class ApiTokenStats implements Saveable {
     private synchronized void takeOver(@NonNull List<SingleTokenStats> unwritten) {
         tokenStats = unwritten;
         PENDING_SAVES.add(this);
-        if (SAVE_DELAY_SECONDS > 0) {
+        // checked after registering, as in scheduleSave
+        if (isStopping()) {
+            savePendingUses();
+        } else if (SAVE_DELAY_SECONDS > 0) {
             scheduleWrite();
         }
     }
