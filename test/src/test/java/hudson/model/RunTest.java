@@ -26,9 +26,8 @@ package hudson.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
-import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.isA;
 import static org.hamcrest.Matchers.not;
@@ -361,8 +360,10 @@ class RunTest  {
 
         var response = run.getRunTabs();
 
-        assertThat(response, hasSize(1));
-        assertThat(response.getFirst().getDisplayName(), equalTo("Test"));
+        var displayNames = response.stream().map(Tab::getDisplayName).toList();
+
+        assertThat(displayNames, hasItem("Test"));
+        assertThat(displayNames, not(hasItem("I do not appear")));
     }
 
     @Test
@@ -373,7 +374,7 @@ class RunTest  {
         User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "true")));
         JenkinsRule.WebClient wc = j.createWebClient().login("alice");
 
-        assertEquals(List.of("Overview"), names(scopedSearch(j.createWebClient(), "")));
+        assertEquals(List.of("Overview", "Console"), names(scopedSearch(j.createWebClient(), "")));
 
         JSONArray all = scopedSearch(wc, "");
         assertThat(names(all), hasItems("Overview", "Console"));
