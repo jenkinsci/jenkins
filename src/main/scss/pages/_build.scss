@@ -245,16 +245,14 @@
       border-radius: 100px;
       overflow: hidden;
 
-      .app-build-tabs {
+      .jenkins-tabs {
         overflow-x: auto;
         justify-content: start;
         flex-wrap: nowrap;
         min-width: 0;
+        max-width: 100%;
+        margin: 0;
         padding: 0.25rem;
-
-        &::before {
-          display: none;
-        }
       }
 
       &:empty {
@@ -389,5 +387,37 @@
 
   .jenkins-app-bar {
     margin-block: 0.875rem;
+  }
+}
+
+.app-console {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--section-padding);
+  align-items: start;
+
+  @media (width >= 1000px) {
+    &:has(.app-console__side-panel:not(:empty)) {
+      grid-template-columns: minmax(0, 1fr) 20rem;
+    }
+  }
+}
+
+.app-console__output {
+  min-width: 0;
+}
+
+.app-console__side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-padding);
+  min-width: 0;
+
+  @media (width < 1000px) {
+    order: -1;
+  }
+
+  &:empty {
+    display: none;
   }
 }
