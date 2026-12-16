@@ -308,7 +308,7 @@ class PluginManagerCheckUpdateCenterTest {
         boolean oldValueNeverUpdateDownload = DownloadService.neverUpdate;
 
         // Reset test downloadables
-        WarningDownloadable.reset();
+        AWarningDownloadable.reset();
         OkDownloadable.reset();
 
         try {
@@ -324,7 +324,7 @@ class PluginManagerCheckUpdateCenterTest {
 
             // Don't enable disableAllUpdates - we'll use test Downloadables with different responses
 
-            // Call checkUpdatesServer - WarningDownloadable returns WARNING, OkDownloadable returns OK
+            // Call checkUpdatesServer - AWarningDownloadable returns WARNING, OkDownloadable returns OK
             java.lang.reflect.Method method = PluginManager.class.getDeclaredMethod("checkUpdatesServer");
             method.setAccessible(true);
             hudson.util.FormValidation result = (hudson.util.FormValidation) method.invoke(j.jenkins.getPluginManager());
@@ -332,12 +332,14 @@ class PluginManagerCheckUpdateCenterTest {
             // Should return the WARNING, not OK
             assertThat("Should return WARNING even though later Downloadable returned OK",
                 result.kind, is(hudson.util.FormValidation.Kind.WARNING));
-            assertThat("Warning should be from WarningDownloadable",
+            assertThat("Warning should be from AWarningDownloadable",
                 result.getMessage().contains("Test WARNING"), is(true));
 
-            // Verify both were called
-            assertThat("WarningDownloadable should have been called", WarningDownloadable.wasCalled, is(true));
+            // Verify both were called in the correct order
+            assertThat("AWarningDownloadable should have been called", AWarningDownloadable.wasCalled, is(true));
             assertThat("OkDownloadable should have been called", OkDownloadable.wasCalled, is(true));
+            assertThat("AWarningDownloadable should have been called before OkDownloadable",
+                AWarningDownloadable.callOrder < OkDownloadable.callOrder, is(true));
 
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
@@ -349,7 +351,7 @@ class PluginManagerCheckUpdateCenterTest {
 
     /**
      * Tests that an ERROR from a later Downloadable takes precedence over
-     * a WARNING from an earlier one. The method should return immediately with the ERROR.
+     * a WARNING from an earlier one. The method should continue processing and return the ERROR.
      */
     @Test
     void errorTakesPrecedenceOverWarning() throws Exception {
@@ -359,7 +361,7 @@ class PluginManagerCheckUpdateCenterTest {
         boolean oldValueNeverUpdateDownload = DownloadService.neverUpdate;
 
         // Reset test downloadables
-        WarningDownloadable.reset();
+        AWarningDownloadable.reset();
         ErrorDownloadable.reset();
 
         try {
@@ -373,7 +375,7 @@ class PluginManagerCheckUpdateCenterTest {
             Jenkins.get().getUpdateCenter().getSites().add(us);
             assertThat(us.updateDirectly(false).get().kind, is(hudson.util.FormValidation.Kind.OK));
 
-            // Call checkUpdatesServer - WarningDownloadable returns WARNING, ErrorDownloadable returns ERROR
+            // Call checkUpdatesServer - AWarningDownloadable returns WARNING, ErrorDownloadable returns ERROR
             java.lang.reflect.Method method = PluginManager.class.getDeclaredMethod("checkUpdatesServer");
             method.setAccessible(true);
             hudson.util.FormValidation result = (hudson.util.FormValidation) method.invoke(j.jenkins.getPluginManager());
@@ -384,9 +386,11 @@ class PluginManagerCheckUpdateCenterTest {
             assertThat("Error should be from ErrorDownloadable",
                 result.getMessage().contains("Test ERROR"), is(true));
 
-            // Note: The iteration order determines whether WarningDownloadable was called before ERROR.
-            // If ErrorDownloadable comes first, it returns immediately and WarningDownloadable is never called.
-            // The important thing is that ERROR is returned, not which Downloadables were processed.
+            // Verify both were called in the correct order - AWarningDownloadable first, then ErrorDownloadable
+            assertThat("AWarningDownloadable should have been called", AWarningDownloadable.wasCalled, is(true));
+            assertThat("ErrorDownloadable should have been called", ErrorDownloadable.wasCalled, is(true));
+            assertThat("AWarningDownloadable should have been called before ErrorDownloadable",
+                AWarningDownloadable.callOrder < ErrorDownloadable.callOrder, is(true));
 
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
@@ -454,24 +458,30 @@ class PluginManagerCheckUpdateCenterTest {
     /**
      * Test Downloadable that always returns WARNING.
      * Used to test precedence logic.
+     * Named with 'A' prefix to ensure it runs first when extensions are sorted by class name.
      */
     @TestExtension({"warningFromDownloadableSurvivesSubsequentSuccess", "errorTakesPrecedenceOverWarning"})
-    public static class WarningDownloadable extends DownloadService.Downloadable {
+    public static class AWarningDownloadable extends DownloadService.Downloadable {
         static volatile boolean wasCalled = false;
+        static volatile long callOrder = -1;
+        static final java.util.concurrent.atomic.AtomicLong globalCallCounter = new java.util.concurrent.atomic.AtomicLong(0);
 
         @SuppressWarnings("RedundantModifier")
-        public WarningDownloadable() {
+        public AWarningDownloadable() {
             super("warning-downloadable");
         }
 
         @Override
         public hudson.util.FormValidation updateNow() throws IOException {
             wasCalled = true;
-            return hudson.util.FormValidation.warning("Test WARNING from WarningDownloadable");
+            callOrder = globalCallCounter.getAndIncrement();
+            return hudson.util.FormValidation.warning("Test WARNING from AWarningDownloadable");
         }
 
         static void reset() {
             wasCalled = false;
+            callOrder = -1;
+            globalCallCounter.set(0);
         }
     }
 
@@ -482,6 +492,7 @@ class PluginManagerCheckUpdateCenterTest {
     @TestExtension("warningFromDownloadableSurvivesSubsequentSuccess")
     public static class OkDownloadable extends DownloadService.Downloadable {
         static volatile boolean wasCalled = false;
+        static volatile long callOrder = -1;
 
         @SuppressWarnings("RedundantModifier")
         public OkDownloadable() {
@@ -491,11 +502,13 @@ class PluginManagerCheckUpdateCenterTest {
         @Override
         public hudson.util.FormValidation updateNow() throws IOException {
             wasCalled = true;
+            callOrder = AWarningDownloadable.globalCallCounter.getAndIncrement();
             return hudson.util.FormValidation.ok();
         }
 
         static void reset() {
             wasCalled = false;
+            callOrder = -1;
         }
     }
 
@@ -506,6 +519,7 @@ class PluginManagerCheckUpdateCenterTest {
     @TestExtension("errorTakesPrecedenceOverWarning")
     public static class ErrorDownloadable extends DownloadService.Downloadable {
         static volatile boolean wasCalled = false;
+        static volatile long callOrder = -1;
 
         @SuppressWarnings("RedundantModifier")
         public ErrorDownloadable() {
@@ -515,11 +529,13 @@ class PluginManagerCheckUpdateCenterTest {
         @Override
         public hudson.util.FormValidation updateNow() throws IOException {
             wasCalled = true;
+            callOrder = AWarningDownloadable.globalCallCounter.getAndIncrement();
             return hudson.util.FormValidation.error("Test ERROR from ErrorDownloadable");
         }
 
         static void reset() {
             wasCalled = false;
+            callOrder = -1;
         }
     }
 
