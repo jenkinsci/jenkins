@@ -19,6 +19,10 @@
     margin: 0 0 0.875rem -0.5rem;
     overflow-wrap: anywhere;
 
+    @media (width >= 600px) {
+      margin-top: -0.4375rem;
+    }
+
     a,
     span[aria-current] {
       display: flex;
