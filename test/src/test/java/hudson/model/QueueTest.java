@@ -1635,6 +1635,66 @@ public class QueueTest {
         r.jenkins.removeNode(onlineSlave);
     }
 
+    @Issue("JENKINS-58780")
+    @Test
+    void futureCancelCancelsOwnWaitingItem() {
+        Queue q = r.jenkins.getQueue();
+        TestTask t = new TestTask(new AtomicInteger());
+        Queue.Item first = q.schedule2(t, 1000, new ParametersAction(new StringParameterValue("P", "1"))).getItem();
+        Queue.Item second = q.schedule2(t, 1000, new ParametersAction(new StringParameterValue("P", "2"))).getItem();
+
+        assertTrue(second.getFuture().cancel(true));
+
+        assertTrue(second.getFuture().isCancelled());
+        assertFalse(first.getFuture().isCancelled());
+        assertThat(q.getItem(first.getId()), instanceOf(WaitingItem.class));
+    }
+
+    @Issue("JENKINS-58780")
+    @Test
+    void futureCancelCancelsOwnBlockedItem() {
+        Queue q = r.jenkins.getQueue();
+        TestTask t = new TestTask(new AtomicInteger(), true);
+        Queue.Item first = q.schedule2(t, 0, new ParametersAction(new StringParameterValue("P", "1"))).getItem();
+        Queue.Item second = q.schedule2(t, 0, new ParametersAction(new StringParameterValue("P", "2"))).getItem();
+        q.maintain();
+        assertThat(q.getItem(first.getId()), instanceOf(BlockedItem.class));
+        assertThat(q.getItem(second.getId()), instanceOf(BlockedItem.class));
+
+        assertTrue(second.getFuture().cancel(true));
+
+        assertTrue(second.getFuture().isCancelled());
+        assertFalse(first.getFuture().isCancelled());
+        assertThat(q.getItem(first.getId()), instanceOf(BlockedItem.class));
+    }
+
+    @Issue("JENKINS-32629")
+    @Test
+    void futureCancelDoesNotDeadlockWithQueueCancel() throws Exception {
+        Queue q = r.jenkins.getQueue();
+        Queue.Item item = q.schedule2(new TestTask(new AtomicInteger()), 1000).getItem();
+        QueueTaskFuture<Executable> future = item.getFuture();
+        AtomicBoolean futureCancelResult = new AtomicBoolean(true);
+        Thread canceller = new Thread(() -> futureCancelResult.set(future.cancel(true)), "FutureImpl.cancel");
+
+        ExecutorService queueCanceller = Executors.newSingleThreadExecutor();
+        try {
+            Future<Boolean> queueCancelResult = queueCanceller.submit(() -> Queue.callWithLock(() -> {
+                canceller.start();
+                await().until(() -> canceller.getState() == Thread.State.WAITING);
+                return q.cancel(item);
+            }));
+            assertTrue(queueCancelResult.get(30, TimeUnit.SECONDS));
+            canceller.join(TimeUnit.SECONDS.toMillis(30));
+            assertFalse(canceller.isAlive());
+        } finally {
+            queueCanceller.shutdownNow();
+        }
+
+        assertFalse(futureCancelResult.get(), "item was already cancelled through the queue");
+        assertTrue(future.isCancelled());
+    }
+
     private static class Cancelled extends CauseOfBlockage {
         @Override
         public String getShortDescription() {
