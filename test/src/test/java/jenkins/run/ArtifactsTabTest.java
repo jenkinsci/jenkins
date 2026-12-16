@@ -152,6 +152,18 @@ class ArtifactsTabTest {
     }
 
     @Test
+    void downloadIsHiddenUntilItLeadsToTheFolder() throws Exception {
+        buildWithArtifacts(FILES);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            // the page as served, before its scripts list the folder
+            wc.getOptions().setJavaScriptEnabled(false);
+            assertThat(wc.goTo("job/p/1/artifact/").getElementById("artifacts-zip").hasAttribute("hidden"), is(false));
+            assertThat(wc.goTo("job/p/1/artifact/reports/").getElementById("artifacts-zip").hasAttribute("hidden"), is(true));
+        }
+    }
+
+    @Test
     void noTabWithoutArtifacts() throws Exception {
         FreeStyleProject p = j.createFreeStyleProject("p");
         FreeStyleBuild build = j.buildAndAssertSuccess(p);

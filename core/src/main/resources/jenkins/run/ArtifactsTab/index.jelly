@@ -32,7 +32,9 @@ THE SOFTWARE.
     <l:app-bar title="${it.displayName}">
       <l:search-bar id="artifacts-search" ariaLabel="${%Search artifacts}"
                     value="${request2.getParameter('q')}" />
+      <!-- downloads the build, so on a folder's page it is hidden until it leads to the folder -->
       <a class="jenkins-button" id="artifacts-zip" href="${artifactsUrl}*zip*/archive.zip"
+         hidden="${path.isEmpty() ? null : 'hidden'}"
          data-all-text="${%Download all}" data-folder-text="${%Download folder}">
         <l:icon src="symbol-download" />
         <span>${%Download all}</span>

@@ -51,7 +51,11 @@
     mask-position: center;
     mask-repeat: no-repeat;
     mask-image: url("../../../images/svgs/mask-breadcrumbs__separator.svg");
-    background: color-mix(in sRGB, var(--text-color-secondary) 30%, transparent);
+    background: color-mix(
+      in sRGB,
+      var(--text-color-secondary) 30%,
+      transparent
+    );
     margin-inline: -0.125rem;
 
     @media (prefers-contrast: more) {
