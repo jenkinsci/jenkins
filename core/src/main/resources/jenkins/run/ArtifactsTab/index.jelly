@@ -30,7 +30,7 @@ THE SOFTWARE.
     <j:set var="artifactsUrl" value="${rootURL}/${it.object.url}artifact/" />
 
     <l:app-bar title="${it.displayName}">
-      <l:search-bar id="artifacts-search" placeholder="${%Search artifacts}" ariaLabel="${%Search artifacts}"
+      <l:search-bar id="artifacts-search" ariaLabel="${%Search artifacts}"
                     value="${request2.getParameter('q')}" />
       <a class="jenkins-button" id="artifacts-zip" href="${artifactsUrl}*zip*/archive.zip"
          data-all-text="${%Download all}" data-folder-text="${%Download folder}">
