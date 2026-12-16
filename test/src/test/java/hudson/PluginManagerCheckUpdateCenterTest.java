@@ -241,12 +241,25 @@ class PluginManagerCheckUpdateCenterTest {
         boolean oldValueNeverUpdateSite = UpdateSite.neverUpdate;
         boolean oldValueNeverUpdateDownload = DownloadService.neverUpdate;
 
+        // Reset the recorder before starting
+        TestDownloadableRecorder.reset();
+
         try {
             // Disable signature check for test data
             DownloadService.signatureCheck = false;
             // Ensure neverUpdate is off so normal updates can proceed
             UpdateSite.neverUpdate = false;
             DownloadService.neverUpdate = false;
+
+            // Verify our test Downloadable is registered
+            boolean found = false;
+            for (DownloadService.Downloadable d : DownloadService.Downloadable.all()) {
+                if (d instanceof TestDownloadableRecorder) {
+                    found = true;
+                    break;
+                }
+            }
+            assertThat("TestDownloadableRecorder should be registered via @TestExtension", found, is(true));
 
             // Set up a working update site using the existing test extension
             Jenkins.get().getUpdateCenter().getSites().clear();
@@ -260,17 +273,20 @@ class PluginManagerCheckUpdateCenterTest {
             UpdateSite.disableAllUpdates = true;
 
             // Directly call the PluginManager's check updates method via reflection
-            // This is more reliable than clicking the UI button
             java.lang.reflect.Method method = PluginManager.class.getDeclaredMethod("checkUpdatesServer");
             method.setAccessible(true);
             hudson.util.FormValidation result = (hudson.util.FormValidation) method.invoke(j.jenkins.getPluginManager());
 
-            // The key assertion: method returns WARNING (from update site), not ERROR
-            // If the old code were still in place, it would have returned immediately
-            // with ERROR after the first site's WARNING. The fact that we get WARNING
-            // back proves the method completed both loops without early return.
+            // Verify the method returned WARNING from the update site
             assertThat("Should return WARNING from update site", result.kind, is(hudson.util.FormValidation.Kind.WARNING));
             assertThat("Warning should mention disableAllUpdates", result.getMessage().contains("disableAllUpdates"), is(true));
+
+            // CRITICAL: Verify that Downloadable.updateNow() was actually called
+            // This definitively proves the method continued past the update site WARNING
+            assertThat("Downloadable.updateNow() must be called at least once, proving continuation past WARNING",
+                TestDownloadableRecorder.CALL_COUNT.get() >= 1, is(true));
+            assertThat("Downloadable must have been called",
+                TestDownloadableRecorder.wasCalled, is(true));
 
         } finally {
             DownloadService.signatureCheck = oldValueSignatureCheck;
@@ -303,6 +319,35 @@ class PluginManagerCheckUpdateCenterTest {
             staplerResponse.setContentType("text/json");
             staplerResponse.setStatus(200);
             staplerResponse.serveFile(staplerRequest,  UpdateSiteTest.extract("update-center.json"));
+        }
+    }
+
+    /**
+     * Test Downloadable that records when updateNow() is called.
+     * This definitively proves that PluginManager.checkUpdatesServer() continues
+     * past update site warnings to process tool metadata.
+     */
+    @TestExtension("warningFromUpdateSiteDoesNotBlockToolMetadata")
+    public static class TestDownloadableRecorder extends DownloadService.Downloadable {
+        static final java.util.concurrent.atomic.AtomicInteger CALL_COUNT = new java.util.concurrent.atomic.AtomicInteger(0);
+        static volatile boolean wasCalled = false;
+
+        @SuppressWarnings("RedundantModifier") // TestExtension requires public constructor
+        public TestDownloadableRecorder() {
+            super("test-downloadable-recorder");
+        }
+
+        @Override
+        public hudson.util.FormValidation updateNow() throws IOException {
+            CALL_COUNT.incrementAndGet();
+            wasCalled = true;
+            // Return OK immediately without calling super to avoid complex update site logic
+            return hudson.util.FormValidation.ok();
+        }
+
+        static void reset() {
+            CALL_COUNT.set(0);
+            wasCalled = false;
         }
     }
 
