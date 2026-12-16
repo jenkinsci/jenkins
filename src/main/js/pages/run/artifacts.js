@@ -578,7 +578,7 @@ export function initArtifacts(root, options = {}) {
       }
     });
     elements.path.innerHTML = crumbs.join(
-      '<span class="app-artifacts__separator" aria-hidden="true">/</span>',
+      '<span class="app-artifacts__separator" aria-hidden="true"></span>',
     );
   }
 

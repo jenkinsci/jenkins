@@ -1,3 +1,5 @@
+@use "../../../scss/abstracts/mixins";
+
 #artifacts-zip[hidden] {
   display: none;
 }
@@ -14,26 +16,47 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.375rem;
-    margin-bottom: 0.875rem;
-    font-weight: var(--font-bold-weight);
+    margin: 0 0 0.875rem -0.5rem;
     overflow-wrap: anywhere;
 
+    a,
+    span[aria-current] {
+      display: flex;
+      align-items: center;
+      min-height: 1.75rem;
+      padding: 0.25rem 0.5rem;
+      font-weight: var(--font-bold-weight);
+    }
+
     a {
+      @include mixins.item($border: false);
+
+      --item-background: transparent;
+
       color: var(--text-color-secondary);
-      text-decoration: none;
+      font-weight: var(--font-bold-weight);
 
       &:hover,
       &:focus-visible {
         color: var(--text-color);
-        text-decoration: underline;
       }
     }
   }
 
   &__separator {
-    color: var(--text-color-secondary);
-    font-weight: normal;
+    width: 1rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    mask-size: contain;
+    mask-position: center;
+    mask-repeat: no-repeat;
+    mask-image: url("../../../images/svgs/mask-breadcrumbs__separator.svg");
+    background: color-mix(in sRGB, var(--text-color-secondary) 30%, transparent);
+    margin-inline: -0.125rem;
+
+    @media (prefers-contrast: more) {
+      background: var(--text-color);
+    }
   }
 
   &__note {
