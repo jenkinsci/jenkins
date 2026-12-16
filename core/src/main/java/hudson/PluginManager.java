@@ -2131,7 +2131,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 // (e.g., signature verification failures) should still trigger retries.
                 (currentAttempt, result) -> result.kind == FormValidation.Kind.OK ||
                     (result.kind == FormValidation.Kind.WARNING &&
-                     result.getMessage().contains("disableAllUpdates")),
+                     UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(result.getMessage())),
 
                 // the action name we are trying to perform
                 "check updates server")
@@ -2158,7 +2158,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             // Check how it went - treat ERROR as failure, and also treat non-policy WARNING as failure
             // Policy warnings (disableAllUpdates) are intentional and shouldn't be logged as errors
             boolean isPolicyWarning = result.kind == FormValidation.Kind.WARNING &&
-                                      result.getMessage().contains("disableAllUpdates");
+                                      UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(result.getMessage());
 
             if (FormValidation.Kind.ERROR.equals(result.kind) ||
                 (result.kind == FormValidation.Kind.WARNING && !isPolicyWarning)) {
@@ -2196,7 +2196,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             }
             if (v.kind == FormValidation.Kind.WARNING) {
                 // Distinguish between policy warnings and actual failures
-                if (v.getMessage().contains("disableAllUpdates")) {
+                if (UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(v.getMessage())) {
                     // Policy warning - remember it but don't let it mask real failures
                     if (policyWarning == null) {
                         policyWarning = v;

@@ -239,9 +239,7 @@ public class UpdateSite {
         // Block ALL updates when disableAllUpdates is enabled, regardless of cache state.
         // Operators must pre-seed the cache before enabling this property.
         if (disableAllUpdates) {
-            return FormValidation.warning(
-                "Update site refreshes disabled via hudson.model.UpdateCenter.disableAllUpdates. " +
-                "Remove property and restart to enable.");
+            return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
         }
         return updateData(DownloadService.loadJSON(new URL(getUrl() + "?id=" + URLEncoder.encode(getId(), StandardCharsets.UTF_8) + "&version=" + URLEncoder.encode(Jenkins.VERSION, StandardCharsets.UTF_8))), signatureCheck);
     }
@@ -1855,5 +1853,14 @@ public class UpdateSite {
     @Restricted(NoExternalUse.class)
     @SuppressFBWarnings(value = "MS_SHOULD_BE_FINAL", justification = "for script console")
     public static /* Script Console modifiable */ boolean disableAllUpdates = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".disableAllUpdates");
+
+    /**
+     * The warning message returned when {@link #disableAllUpdates} is true.
+     * This constant is used by PluginManager to distinguish policy warnings from actual failures.
+     *
+     * @since TODO
+     */
+    @Restricted(NoExternalUse.class)
+    public static final String DISABLE_ALL_UPDATES_WARNING = "Update site refreshes disabled via hudson.model.UpdateCenter.disableAllUpdates. Remove property and restart to enable.";
 
 }
