@@ -2176,21 +2176,30 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     }
 
     private FormValidation checkUpdatesServer() throws Exception {
+        FormValidation firstWarning = null;
         for (UpdateSite site : Jenkins.get().getUpdateCenter().getSites()) {
             FormValidation v = site.updateDirectlyNow();
-            if (v.kind != FormValidation.Kind.OK) {
-                // Stop with an error
+            if (v.kind == FormValidation.Kind.ERROR) {
+                // Stop immediately on error
                 return v;
+            }
+            if (v.kind == FormValidation.Kind.WARNING && firstWarning == null) {
+                // Remember first warning but continue to tool installer updates
+                firstWarning = v;
             }
         }
         for (DownloadService.Downloadable d : DownloadService.Downloadable.all()) {
             FormValidation v = d.updateNow();
-            if (v.kind != FormValidation.Kind.OK) {
-                // Stop with an error
+            if (v.kind == FormValidation.Kind.ERROR) {
+                // Stop immediately on error
                 return v;
             }
+            if (v.kind == FormValidation.Kind.WARNING && firstWarning == null) {
+                // Remember first warning
+                firstWarning = v;
+            }
         }
-        return FormValidation.ok();
+        return firstWarning != null ? firstWarning : FormValidation.ok();
     }
 
     /**

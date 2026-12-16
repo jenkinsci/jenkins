@@ -40,6 +40,7 @@ import hudson.util.PersistedList;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -53,6 +54,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
@@ -448,6 +450,163 @@ public class UpdateSiteTest {
             } finally {
                 // Restore the original property value
                 UpdateSite.disableAllUpdates = originalValue;
+            }
+
+        } finally {
+            testServer.stop();
+        }
+    }
+
+    @Test
+    void disableAllUpdatesBlocksExpiredCacheRefresh() throws Exception {
+        // Track HTTP requests
+        final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger(0);
+
+        Server testServer = new Server();
+        ServerConnector connector = new ServerConnector(testServer);
+        testServer.addConnector(connector);
+        testServer.setHandler(new Handler.Abstract() {
+            @Override
+            public boolean handle(Request request, Response response, Callback callback) throws IOException {
+                requestCount.incrementAndGet();
+                String target = request.getHttpURI().getPath();
+                if (target.startsWith(RELATIVE_BASE)) {
+                    target = target.substring(RELATIVE_BASE.length());
+                }
+                String responseBody = getResource(target);
+                if (responseBody != null) {
+                    response.getHeaders().add(HttpHeader.CONTENT_TYPE, "text/plain; charset=utf-8");
+                    response.setStatus(HttpStatus.OK_200);
+                    Content.Sink.write(response, true, responseBody, callback);
+                    return true;
+                }
+                return false;
+            }
+        });
+        testServer.start();
+        URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
+
+        try {
+            URL siteUrl = new URL(testUrl, "update-center.json");
+            UpdateSite site = new UpdateSite("test-expired-cache", siteUrl.toString());
+
+            // Seed the cache first
+            overrideUpdateSite(site);
+            assertEquals(FormValidation.ok(), site.updateDirectly(false).get());
+            assertNotNull(site.getPlugin("AdaptivePlugin"), "Site should have plugin data");
+
+            // Make the cache appear stale by backdating its timestamp via reflection
+            Field dataTimestampField = UpdateSite.class.getDeclaredField("dataTimestamp");
+            dataTimestampField.setAccessible(true);
+            long staleCacheTime = System.currentTimeMillis() - (2 * TimeUnit.DAYS.toMillis(1));
+            dataTimestampField.setLong(site, staleCacheTime);
+
+            // Also backdate lastAttempt so retry window doesn't prevent the refresh
+            Field lastAttemptField = UpdateSite.class.getDeclaredField("lastAttempt");
+            lastAttemptField.setAccessible(true);
+            lastAttemptField.setLong(site, staleCacheTime);
+
+            boolean originalDisableValue = UpdateSite.disableAllUpdates;
+            boolean originalNeverValue = UpdateSite.neverUpdate;
+
+            try {
+                // Test 1: Verify isDue() respects the stale cache when flags are off
+                UpdateSite.disableAllUpdates = false;
+                UpdateSite.neverUpdate = false;
+
+                assertTrue(site.isDue(), "isDue() should return true for stale cache when both flags are off");
+
+                // Reset state - isDue() modifies lastAttempt
+                dataTimestampField.setLong(site, staleCacheTime);
+                lastAttemptField.setLong(site, staleCacheTime);
+
+                // Test 2: With disableAllUpdates ON, stale cache should NOT trigger scheduled refresh
+                UpdateSite.disableAllUpdates = true;
+                UpdateSite.neverUpdate = false;
+                requestCount.set(0);
+
+                assertFalse(site.isDue(), "isDue() should return false when disableAllUpdates is enabled, even for stale cache");
+                assertNull(site.updateDirectly(false), "updateDirectly() should return null when disableAllUpdates is enabled");
+                assertEquals(0, requestCount.get(), "No HTTP requests should be made for stale cache when disableAllUpdates is enabled");
+
+            } finally {
+                UpdateSite.disableAllUpdates = originalDisableValue;
+                UpdateSite.neverUpdate = originalNeverValue;
+            }
+
+        } finally {
+            testServer.stop();
+        }
+    }
+
+    @Test
+    void disableAllUpdatesBlocksMissingCacheInitialFetch() throws Exception {
+        // Track HTTP requests
+        final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger(0);
+
+        Server testServer = new Server();
+        ServerConnector connector = new ServerConnector(testServer);
+        testServer.addConnector(connector);
+        testServer.setHandler(new Handler.Abstract() {
+            @Override
+            public boolean handle(Request request, Response response, Callback callback) throws IOException {
+                requestCount.incrementAndGet();
+                String target = request.getHttpURI().getPath();
+                if (target.startsWith(RELATIVE_BASE)) {
+                    target = target.substring(RELATIVE_BASE.length());
+                }
+                String responseBody = getResource(target);
+                if (responseBody != null) {
+                    response.getHeaders().add(HttpHeader.CONTENT_TYPE, "text/plain; charset=utf-8");
+                    response.setStatus(HttpStatus.OK_200);
+                    Content.Sink.write(response, true, responseBody, callback);
+                    return true;
+                }
+                return false;
+            }
+        });
+        testServer.start();
+        URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
+
+        try {
+            URL siteUrl = new URL(testUrl, "update-center.json");
+            UpdateSite site = new UpdateSite("test-missing-cache", siteUrl.toString());
+            overrideUpdateSite(site);
+
+            // Ensure cache does NOT exist
+            File cacheFile = new File(j.jenkins.getRootDir(), "updates/" + site.getId() + ".json");
+            assertFalse(cacheFile.exists(), "Cache file should not exist for this test");
+
+            boolean originalDisableValue = UpdateSite.disableAllUpdates;
+            boolean originalNeverValue = UpdateSite.neverUpdate;
+
+            try {
+                // Test 1: With disableAllUpdates OFF, missing cache should trigger fetch
+                UpdateSite.disableAllUpdates = false;
+                UpdateSite.neverUpdate = false;
+                requestCount.set(0);
+
+                assertNotNull(site.updateDirectly(false), "updateDirectly() should schedule fetch for missing cache");
+                assertTrue(requestCount.get() > 0 || !site.updateDirectly(false).isDone(),
+                    "Should attempt fetch when cache is missing and flag is off");
+
+                // Clear any cached data
+                cacheFile.delete();
+
+                // Test 2: With disableAllUpdates ON, missing cache should still be blocked
+                UpdateSite.disableAllUpdates = true;
+                UpdateSite.neverUpdate = false;
+                requestCount.set(0);
+
+                assertNull(site.updateDirectly(false), "updateDirectly() should return null when disableAllUpdates is enabled, even for missing cache");
+                FormValidation validation = site.updateDirectlyNow(false);
+                assertEquals(FormValidation.Kind.WARNING, validation.kind,
+                    "updateDirectlyNow() should return WARNING when disableAllUpdates is enabled, even for missing cache");
+                assertEquals(0, requestCount.get(), "No HTTP requests should be made for missing cache when disableAllUpdates is enabled");
+
+            } finally {
+                UpdateSite.disableAllUpdates = originalDisableValue;
+                UpdateSite.neverUpdate = originalNeverValue;
             }
 
         } finally {
