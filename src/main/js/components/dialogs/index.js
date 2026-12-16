@@ -60,6 +60,13 @@ Dialog.prototype.init = function () {
     if (this.options.content != null) {
       content.appendChild(this.options.content);
     }
+    if (this.options.titleActions && this.options.titleActions.length > 0) {
+      const actions = createElementFromHtml(
+        `<div class='jenkins-dialog__title__actions'></div>`,
+      );
+      this.options.titleActions.forEach((action) => actions.append(action));
+      title.append(actions);
+    }
     if (this.options.hideCloseButton !== true) {
       const closeButton = createElementFromHtml(`
           <button class="jenkins-dialog__title__button jenkins-dialog__title__close-button jenkins-button">

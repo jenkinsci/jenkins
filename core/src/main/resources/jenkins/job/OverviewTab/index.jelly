@@ -23,10 +23,14 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:dd="/lib/layout/dropdowns">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:dd="/lib/layout/dropdowns" xmlns:p="/lib/hudson/project">
   <l:job-subpage>
     <j:set var="tab" value="${it}" />
     <j:set var="it" value="${it.object}" />
+
+    <j:if test="${tab.disabled}">
+      <p:makeDisabled banner="true" />
+    </j:if>
 
     <l:app-bar title="${%Builds}">
       <l:details-bar it="${it}">

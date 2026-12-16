@@ -34,8 +34,10 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.io.Serializable;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.LinkOption;
 import java.nio.file.OpenOption;
@@ -48,9 +50,11 @@ import java.util.Comparator;
 import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.StringTokenizer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import jenkins.agents.ControllerToAgentCallable;
 import jenkins.model.Jenkins;
@@ -372,6 +376,18 @@ public final class DirectoryBrowserSupport implements HttpResponse {
             LOGGER.fine("Serving " + baseFile + " with lastModified=" + lastModified + ", length=" + length);
 
         if (view) {
+            if (isBinaryType(baseFile.getName())) {
+                // shown as text it would be unreadable, so serve the file itself: the URL without its *view* segment,
+                // however that segment is encoded
+                Matcher suffix = LAST_SEGMENT.matcher(req.getRequestURL());
+                if (suffix.find()) {
+                    rsp.sendRedirect2(suffix.replaceFirst(""));
+                } else {
+                    rsp.sendError(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE);
+                }
+                return;
+            }
+
             InputStream in;
             try {
                 in = baseFile.open(getOpenOptions());
@@ -380,7 +396,22 @@ public final class DirectoryBrowserSupport implements HttpResponse {
                 return;
             }
 
-            // for binary files, provide the file name for download
+            PushbackInputStream head = new PushbackInputStream(in, SNIFF_BYTES);
+            boolean binary;
+            try {
+                binary = isBinaryContent(head);
+            } catch (IOException | RuntimeException e) {
+                head.close();
+                throw e;
+            }
+            in = head;
+            if (binary) {
+                // content of a type the name doesn't tell, which could be anything: downloaded, never shown
+                rsp.setHeader("Content-Disposition", attachment(baseFile.getName()));
+                rsp.serveFile(req, in, lastModified, -1, length, "mime-type:application/octet-stream");
+                return;
+            }
+
             rsp.setHeader("Content-Disposition", "inline; filename=" + baseFile.getName());
 
             // pseudo file name to let the Stapler set text/plain; ensure charset for non-ASCII text
@@ -432,6 +463,59 @@ public final class DirectoryBrowserSupport implements HttpResponse {
             return true;
         }
         return FilePath.isIgnoreTmpDirs(openOptions) && TMPDIR_PATTERN.matcher(base).matches();
+    }
+
+    private static final int SNIFF_BYTES = 8000;
+
+    private static final Pattern LAST_SEGMENT = Pattern.compile("/[^/]+/?$");
+
+    private static final Set<String> TEXT_APPLICATION_TYPES = Set.of(
+            "application/json", "application/xml", "application/javascript", "application/x-javascript",
+            "application/ecmascript", "application/x-sh", "application/x-csh", "application/yaml",
+            "application/x-yaml", "application/toml", "application/sql", "application/x-tex", "application/x-latex",
+            "application/xml-dtd", "application/rtf", "application/x-tcl");
+
+    /**
+     * Whether the servlet container knows the file's type by its name, and the type isn't text.
+     * Files of unknown types aren't binary by this test.
+     */
+    @Restricted(NoExternalUse.class)
+    public static boolean isBinaryType(String fileName) {
+        String type = Jenkins.get().getServletContext().getMimeType(fileName);
+        if (type == null) {
+            return false;
+        }
+        type = type.toLowerCase(Locale.ROOT);
+        return !(type.startsWith("text/") || type.endsWith("+xml") || type.endsWith("+json") || TEXT_APPLICATION_TYPES.contains(type));
+    }
+
+    /**
+     * A {@code Content-Disposition} header that downloads a file under its own name, whatever characters it has.
+     */
+    static String attachment(String fileName) {
+        StringBuilder ascii = new StringBuilder();
+        for (char c : fileName.toCharArray()) {
+            // the plain name for old clients: printable ASCII without the quote and backslash
+            ascii.append(c < 0x20 || c > 0x7e || c == '"' || c == '\\' ? '_' : c);
+        }
+        String encoded = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20").replace("*", "%2A");
+        return "attachment; filename=\"" + ascii + "\"; filename*=UTF-8''" + encoded;
+    }
+
+    /**
+     * Whether the start of the content has a NUL byte, which text files don't, as git decides.
+     * What was read is pushed back.
+     */
+    private static boolean isBinaryContent(PushbackInputStream in) throws IOException {
+        byte[] buffer = new byte[SNIFF_BYTES];
+        int read = in.readNBytes(buffer, 0, buffer.length);
+        in.unread(buffer, 0, read);
+        for (int i = 0; i < read; i++) {
+            if (buffer[i] == 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String getPath(StaplerRequest2 req) {
