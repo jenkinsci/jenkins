@@ -43,6 +43,7 @@ import hudson.model.User;
 import hudson.model.View;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
+import hudson.security.HudsonPrivateSecurityRealm;
 import java.util.List;
 import java.util.Map;
 import jenkins.model.Jenkins;
@@ -55,7 +56,6 @@ import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlSelect;
-import org.htmlunit.html.HtmlTextArea;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -63,19 +63,18 @@ import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockFolder;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.kohsuke.stapler.DataBoundConstructor;
 import org.springframework.security.core.Authentication;
 
 @WithJenkins
-class PinnedByDefaultViewPropertyTest {
+public class PinnedByDefaultViewPropertyTest {
 
     private JenkinsRule j;
 
     @BeforeEach
     void setUp(JenkinsRule rule) throws Exception {
         j = rule;
-        JenkinsRule.DummySecurityRealm realm = j.createDummySecurityRealm();
-        realm.addGroups("alice", "Team A, leads");
-        j.jenkins.setSecurityRealm(realm);
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
         j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
                 .grant(Jenkins.READ, Item.READ, View.READ).everywhere().to("alice", "bob")
                 .grant(View.CONFIGURE, View.CREATE).everywhere().to("alice", "carol")
@@ -140,19 +139,6 @@ class PinnedByDefaultViewPropertyTest {
     }
 
     @Test
-    void viewsArePinnedForTheMembersOfGroups() throws Exception {
-        pinByDefault("one", new GroupsViewAudience("ops\n Team A, leads \n"));
-        pinByDefault("two", new GroupsViewAudience("authenticated"));
-        pinByDefault("three", new GroupsViewAudience(""));
-        assertThat(tabs("alice"), contains("one", "two"));
-        assertThat(tabs("bob"), contains("two"));
-        try (ACLContext ignored = ACL.as2(Jenkins.ANONYMOUS2)) {
-            assertThat(PinnedByDefaultViewProperty.isPinnedFor(j.jenkins.getView("two"), Jenkins.getAuthentication2()),
-                    is(false));
-        }
-    }
-
-    @Test
     void viewsThatTheUserCannotSeeAreNotPinned() throws Exception {
         pinByDefault("one", new EveryoneViewAudience());
         j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
@@ -164,9 +150,48 @@ class PinnedByDefaultViewPropertyTest {
 
     @Test
     void pluginsCanDecideWhoAViewIsPinnedFor() throws Exception {
-        pinByDefault("one", new NameAudience());
+        pinByDefault("one", new NameAudience("bob"));
         assertThat(tabs("alice"), empty());
         assertThat(tabs("bob"), contains("one"));
+    }
+
+    @Test
+    void anAdministratorChoosingSomeonesDefaultTabIsOfferedTheViewsPinnedForThem() throws Exception {
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.READ, Item.READ, View.READ).everywhere().to("alice", "bob")
+                .grant(Jenkins.ADMINISTER).everywhere().to("admin"));
+        User.getById("admin", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-dashboard-page.flag", "true")));
+        pinByDefault("one", new NameAudience("bob"));
+        pinByDefault("two", new NameAudience("admin"));
+        pinByDefault("three", new EveryoneViewAudience());
+        choose("bob", List.of(), List.of("three"));
+        assertThat(tabs("admin"), contains("three", "two"));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            HtmlForm form = wc.goTo("user/bob/preferences/").getFormByName("config");
+            wc.waitForBackgroundJavaScript(10_000);
+            HtmlSelect defaultTab = form.getSelectByName("_.defaultTab");
+            assertThat(defaultTab.getOptions().stream().map(o -> o.getText()).toList(),
+                    contains("Default (Recent)", "Recent", "All", "one"));
+        }
+    }
+
+    @Test
+    void someoneTheSecurityRealmCannotFindHasTheViewsPinnedForAnyone() throws Exception {
+        HudsonPrivateSecurityRealm realm = new HudsonPrivateSecurityRealm(false, false, null);
+        realm.createAccount("admin", "a-long-enough-password");
+        j.jenkins.setSecurityRealm(realm);
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.ADMINISTER).everywhere().to("admin"));
+        User gone = User.getById("gone", true);
+        pinByDefault("one", new NameAudience("gone"));
+        pinByDefault("two", new EveryoneViewAudience());
+        // Not as the administrator asking
+        pinByDefault("three", new NameAudience("admin"));
+        try (ACLContext ignored = ACL.as2(User.getById("admin", false).impersonate2())) {
+            assertThat(ViewTab.pinnedFor(Dashboard.of(j.jenkins), gone).stream().map(ViewTab::getDisplayName).toList(),
+                    contains("two"));
+        }
     }
 
     @Test
@@ -181,15 +206,14 @@ class PinnedByDefaultViewPropertyTest {
             form = wc.goTo("view/one/configure").getFormByName("viewConfig");
             wc.waitForBackgroundJavaScript(10_000);
             HtmlSelect select = form.querySelector("select.dropdownList");
-            select.setSelectedAttribute(select.getOptionByText("Members of groups"), true);
+            select.setSelectedAttribute(select.getOptionByText("By name"), true);
             wc.waitForBackgroundJavaScript(10_000);
-            ((HtmlTextArea) form.querySelector("textarea[name='_.groups']")).setText("ops\nteam");
+            form.getInputByName("_.name").setValue("bob");
             j.submit(form);
-            assertThat(((GroupsViewAudience) property("one").getAudience()).getGroups().lines().toList(),
-                    contains("ops", "team"));
+            assertThat(((NameAudience) property("one").getAudience()).getName(), is("bob"));
 
             j.jenkins.reload();
-            assertThat(property("one").getAudience(), instanceOf(GroupsViewAudience.class));
+            assertThat(property("one").getAudience(), instanceOf(NameAudience.class));
 
             form = wc.goTo("view/one/configure").getFormByName("viewConfig");
             wc.waitForBackgroundJavaScript(10_000);
@@ -240,13 +264,35 @@ class PinnedByDefaultViewPropertyTest {
      * Pins a view by default for one user, as a plugin could for the users with a role.
      */
     public static class NameAudience extends ViewAudience {
-        @Override
-        public boolean includes(@NonNull Authentication authentication) {
-            return "bob".equals(authentication.getName());
+        private final String name;
+
+        @DataBoundConstructor
+        public NameAudience(String name) {
+            this.name = name;
         }
 
-        @TestExtension("pluginsCanDecideWhoAViewIsPinnedFor")
-        public static class DescriptorImpl extends ViewAudienceDescriptor {}
+        public String getName() {
+            return name;
+        }
+
+        @Override
+        public boolean includes(@NonNull Authentication authentication) {
+            return name.equals(authentication.getName());
+        }
+
+        @TestExtension({
+                "pluginsCanDecideWhoAViewIsPinnedFor",
+                "configuredOnTheView",
+                "anAdministratorChoosingSomeonesDefaultTabIsOfferedTheViewsPinnedForThem",
+                "someoneTheSecurityRealmCannotFindHasTheViewsPinnedForAnyone"
+        })
+        public static class DescriptorImpl extends ViewAudienceDescriptor {
+            @NonNull
+            @Override
+            public String getDisplayName() {
+                return "By name";
+            }
+        }
     }
 
     private void pinByDefault(String view, ViewAudience audience) throws Exception {

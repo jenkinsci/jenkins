@@ -32,8 +32,8 @@ import org.kohsuke.accmod.restrictions.Beta;
 import org.springframework.security.core.Authentication;
 
 /**
- * Who a view is pinned for by default on the experimental {@link Dashboard}, such as everyone or the members of a
- * group. Plugins can add their own, for example for the users with a role.
+ * Who a view is pinned for by default on the experimental {@link Dashboard}, such as everyone. Plugins can
+ * add their own, for example for the members of a group or the users with a role.
  *
  * <p>This only decides who starts out with the view as a tab: they can unpin it, and it does not let anyone see a
  * view, or items, that they have no permission for.
