@@ -30,7 +30,9 @@ import hudson.model.Queue;
 import hudson.model.Queue.Executable;
 import hudson.model.Queue.Task;
 import hudson.remoting.AsyncFutureImpl;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -61,6 +63,11 @@ public final class FutureImpl extends AsyncFutureImpl<Executable> implements Que
     }
 
     @Override
+    public String toString() {
+        return super.toString() + '[' + task + ']';
+    }
+
+    @Override
     public Future<Executable> getStartCondition() {
         return start;
     }
@@ -74,17 +81,26 @@ public final class FutureImpl extends AsyncFutureImpl<Executable> implements Que
     public boolean cancel(boolean mayInterruptIfRunning) {
         Queue q = Jenkins.get().getQueue();
         // Queue#lock must be taken before this monitor
-        return Queue.callWithLock(() -> {
+        List<Executor> running = new ArrayList<>();
+        boolean cancelled = Queue.callWithLock(() -> {
             synchronized (this) {
-                if (!executors.isEmpty()) {
-                    if (mayInterruptIfRunning)
-                        for (Executor e : executors)
-                            e.interrupt();
-                    return mayInterruptIfRunning;
+                if (executors.isEmpty()) {
+                    return q.cancel(this);
                 }
-                return q.cancel(this);
+                running.addAll(executors);
+                return false;
             }
         });
+        if (running.isEmpty()) {
+            return cancelled;
+        }
+        // Interrupt outside the locks
+        if (mayInterruptIfRunning) {
+            for (Executor e : running) {
+                e.interrupt();
+            }
+        }
+        return mayInterruptIfRunning;
     }
 
     @Override

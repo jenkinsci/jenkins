@@ -65,6 +65,7 @@ import hudson.model.Queue.Executable;
 import hudson.model.Queue.WaitingItem;
 import hudson.model.listeners.SaveableListener;
 import hudson.model.queue.CauseOfBlockage;
+import hudson.model.queue.FutureImpl;
 import hudson.model.queue.QueueTaskDispatcher;
 import hudson.model.queue.QueueTaskFuture;
 import hudson.model.queue.ScheduleResult;
@@ -91,6 +92,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
+import java.lang.management.MonitorInfo;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.time.Duration;
@@ -1682,6 +1684,9 @@ public class QueueTest {
             Future<Boolean> queueCancelResult = queueCanceller.submit(() -> Queue.callWithLock(() -> {
                 canceller.start();
                 await().until(() -> canceller.getState() == Thread.State.WAITING);
+                MonitorInfo[] monitors = ManagementFactory.getThreadMXBean().getThreadInfo(new long[] {canceller.threadId()}, true, false)[0].getLockedMonitors();
+                assertFalse(Arrays.stream(monitors).anyMatch(m -> m.getClassName().equals(FutureImpl.class.getName())),
+                        "Future canceller must not hold its monitor while waiting for Queue#lock");
                 return q.cancel(item);
             }));
             assertTrue(queueCancelResult.get(30, TimeUnit.SECONDS));
