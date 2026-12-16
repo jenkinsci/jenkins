@@ -42,9 +42,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
@@ -52,10 +54,13 @@ import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest2;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
 /**
  * A view that the current user pinned to the root {@link Dashboard}, so that the views they use are one click away
- * without every user seeing every view. Pinned views are kept in {@link DashboardUserProperty}.
+ * without every user seeing every view, or that is {@linkplain PinnedByDefaultViewProperty pinned for them by default}.
+ * Their choices are kept in {@link DashboardUserProperty}.
  *
  * <p>A view that only lists items, such as a {@link ListView}, is listed on the dashboard like {@link AllTab}. Any
  * other view, such as one from a plugin with a page of its own, links to that page instead, as listing its items
@@ -190,8 +195,8 @@ public final class ViewTab extends ItemListTab {
     }
 
     /**
-     * Keeps a renamed view pinned, and the tab to open on, for the user who renamed it. Only for the views that can
-     * be pinned: those of Jenkins, and the user's own.
+     * Keeps a renamed view pinned, or unpinned, and the tab to open on, for the user who renamed it. Only for the
+     * views that can be pinned: those of Jenkins, and the user's own.
      */
     @Restricted(NoExternalUse.class)
     public static void onRenamed(@NonNull View view, @NonNull String oldName) {
@@ -209,20 +214,18 @@ public final class ViewTab extends ItemListTab {
             return;
         }
         String oldKey = personal ? MY_VIEWS_PREFIX + oldName : oldName;
-        List<String> pinned = new ArrayList<>(preferences.getPinnedViews());
-        int index = pinned.indexOf(oldKey);
-        if (index < 0) {
-            return;
-        }
-        pinned.set(index, keyOf(view, personal));
-        preferences.setPinnedViews(pinned);
+        boolean changed = preferences.renameView(oldKey, keyOf(view, personal));
         if (urlNameOf(oldName, personal).equals(preferences.getDefaultTab())) {
             preferences.setDefaultTab(urlNameOf(view.getViewName(), personal));
+            changed = true;
+        }
+        if (!changed) {
+            return;
         }
         try {
             user.save();
         } catch (IOException e) {
-            LOGGER.log(Level.WARNING, "Failed to keep the renamed view " + view.getViewName() + " pinned", e);
+            LOGGER.log(Level.WARNING, "Failed to update the preferences for the renamed view " + view.getViewName(), e);
         }
     }
 
@@ -246,7 +249,7 @@ public final class ViewTab extends ItemListTab {
     private static final Logger LOGGER = Logger.getLogger(ViewTab.class.getName());
 
     /**
-     * The tabs of the views the current user pinned, in their order, leaving out those that no longer exist or that
+     * The tabs of the views pinned for the current user, in order, leaving out those that no longer exist or that
      * they cannot see. Only the root dashboard has them, as the keys name views of Jenkins and of the user.
      */
     static @NonNull List<ViewTab> pinnedFor(@NonNull Dashboard dashboard) {
@@ -254,23 +257,34 @@ public final class ViewTab extends ItemListTab {
     }
 
     /**
-     * The tabs of the views a user pinned, in their order, leaving out those that no longer exist or that the current
+     * The tabs of the views pinned for a user, in order, leaving out those that no longer exist or that the current
      * user cannot see.
      */
     static @NonNull List<ViewTab> pinnedFor(@NonNull Dashboard dashboard, @CheckForNull User user) {
-        DashboardUserProperty preferences = user == null ? null : user.getProperty(DashboardUserProperty.class);
-        if (!dashboard.isRoot() || preferences == null) {
+        if (!dashboard.isRoot()) {
             return List.of();
         }
-        Map<String, Choice> choices = choices(user);
-        List<ViewTab> tabs = new ArrayList<>();
-        for (String key : preferences.getPinnedViews()) {
-            Choice choice = choices.get(key);
-            if (choice != null) {
-                tabs.add(new ViewTab(dashboard, choice.view(), choice.personal()));
-            }
+        return pinned(choices(user), user).stream()
+                .map(choice -> new ViewTab(dashboard, choice.view(), choice.personal()))
+                .toList();
+    }
+
+    /**
+     * The views pinned for a user: those they pinned, in their order, then those pinned for them by default that they
+     * did not unpin, in their usual order.
+     */
+    private static @NonNull List<Choice> pinned(@NonNull Map<String, Choice> choices, @CheckForNull User user) {
+        DashboardUserProperty preferences = user == null ? null : user.getProperty(DashboardUserProperty.class);
+        Set<String> keys = new LinkedHashSet<>();
+        if (preferences != null) {
+            keys.addAll(preferences.getPinnedViews());
         }
-        return tabs;
+        choices.forEach((key, choice) -> {
+            if (choice.byDefault() && (preferences == null || !preferences.getUnpinnedViews().contains(key))) {
+                keys.add(key);
+            }
+        });
+        return keys.stream().map(choices::get).filter(Objects::nonNull).toList();
     }
 
     /**
@@ -279,36 +293,55 @@ public final class ViewTab extends ItemListTab {
      */
     private static @NonNull Map<String, Choice> choices(@CheckForNull User user) {
         Map<String, Choice> choices = new LinkedHashMap<>();
-        add(choices, Jenkins.get().getViews(), false);
+        Authentication authentication = authenticationOf(user);
+        add(choices, Jenkins.get().getViews(), false, authentication);
         MyViewsProperty myViews = user == null ? null : user.getProperty(MyViewsProperty.class);
         if (myViews != null) {
-            add(choices, myViews.getViews(), true);
+            add(choices, myViews.getViews(), true, authentication);
         }
         return choices;
     }
 
-    private static void add(Map<String, Choice> choices, Collection<View> views, boolean personal) {
+    /**
+     * Who a user is, to tell which views are pinned for them by default: the current authentication for the current
+     * user, and anonymous when there is no user or they can no longer be found.
+     */
+    private static @NonNull Authentication authenticationOf(@CheckForNull User user) {
+        if (user == null) {
+            return Jenkins.ANONYMOUS2;
+        }
+        if (user.equals(User.current())) {
+            return Jenkins.getAuthentication2();
+        }
+        try {
+            return user.impersonate2();
+        } catch (UsernameNotFoundException e) {
+            LOGGER.log(Level.FINE, "Could not find " + user.getId() + " to tell which views are pinned for them", e);
+            return Jenkins.ANONYMOUS2;
+        }
+    }
+
+    private static void add(
+            Map<String, Choice> choices, Collection<View> views, boolean personal, Authentication authentication) {
         for (View view : views) {
             if (!(view instanceof AllView) && view.hasPermission(View.READ)) {
-                choices.put(keyOf(view, personal), new Choice(view, personal, false));
+                choices.put(keyOf(view, personal), new Choice(view, personal, false,
+                        !personal && PinnedByDefaultViewProperty.isPinnedFor(view, authentication)));
             }
         }
     }
 
     /**
-     * The views the current user can pin, for them to choose from: those they pinned first, in their order, then
-     * the others.
+     * The views the current user can pin, for them to choose from: those that are pinned first, in the order of their
+     * tabs, then the others.
      */
     static @NonNull List<Choice> choicesForCurrentUser() {
-        Map<String, Choice> choices = choices(User.current());
-        DashboardUserProperty preferences = DashboardUserProperty.forCurrentUser();
+        User user = User.current();
+        Map<String, Choice> choices = choices(user);
         List<Choice> result = new ArrayList<>();
-        if (preferences != null) {
-            preferences.getPinnedViews().stream()
-                    .map(choices::remove)
-                    .filter(Objects::nonNull)
-                    .map(c -> new Choice(c.view(), c.personal(), true))
-                    .forEach(result::add);
+        for (Choice choice : pinned(choices, user)) {
+            choices.remove(choice.key());
+            result.add(new Choice(choice.view(), choice.personal(), true, choice.byDefault()));
         }
         result.addAll(choices.values());
         return result;
@@ -317,10 +350,11 @@ public final class ViewTab extends ItemListTab {
     /**
      * A view that the current user can pin.
      *
-     * @param pinned whether they pinned it
+     * @param pinned whether it is pinned for them
+     * @param byDefault whether it is pinned for them by default, until they unpin it
      */
     @Restricted(NoExternalUse.class)
-    public record Choice(@NonNull View view, boolean personal, boolean pinned) {
+    public record Choice(@NonNull View view, boolean personal, boolean pinned, boolean byDefault) {
 
         public @NonNull String key() {
             return keyOf(view, personal);

@@ -94,10 +94,17 @@ THE SOFTWARE.
                             <label for="pin-view-${status.index}">
                               ${choice.view().displayName}
                               <j:if test="${choice.personal()}">
-                                <span class="app-dashboard-pin-views__personal">${%Only you}</span>
+                                <span class="app-dashboard-pin-views__note">${%Only you}</span>
+                              </j:if>
+                              <j:if test="${choice.byDefault()}">
+                                <span class="app-dashboard-pin-views__note">${%Pinned by default}</span>
                               </j:if>
                             </label>
                           </span>
+                          <j:if test="${choice.byDefault()}">
+                            <!-- Tells unpinning a view from not having been offered it -->
+                            <input type="hidden" name="byDefault" value="${choice.key()}" />
+                          </j:if>
                           <j:if test="${choice.configurable()}">
                             <a href="${rootURL}/${choice.view().viewUrl}configure?from=dashboard"
                                class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views__edit"

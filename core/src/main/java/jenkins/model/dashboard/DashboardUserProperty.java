@@ -41,6 +41,7 @@ import hudson.model.userproperty.UserPropertyCategory;
 import hudson.util.ListBoxModel;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import jenkins.model.Jenkins;
@@ -91,6 +92,12 @@ public class DashboardUserProperty extends UserProperty {
      */
     private List<String> pinnedViews;
 
+    /**
+     * The keys of the views the user unpinned although they are {@linkplain PinnedByDefaultViewProperty pinned by
+     * default}.
+     */
+    private List<String> unpinnedViews;
+
     @DataBoundConstructor
     public DashboardUserProperty() {}
 
@@ -118,21 +125,68 @@ public class DashboardUserProperty extends UserProperty {
 
     @DataBoundSetter
     public void setPinnedViews(@CheckForNull List<String> pinnedViews) {
-        // Not trimmed, as view names can start or end with spaces
-        List<String> keys = pinnedViews == null ? List.of() : new ArrayList<>(new LinkedHashSet<>(pinnedViews.stream()
-                .filter(key -> key != null && !key.isBlank())
-                .toList()));
-        this.pinnedViews = keys.isEmpty() ? null : keys;
+        this.pinnedViews = cleanKeys(pinnedViews);
     }
 
     /**
-     * Keeps the pinned views, which the preferences form does not include.
+     * The views that are not shown as tabs although they are pinned by default, unless the user also pinned them.
+     */
+    public @NonNull List<String> getUnpinnedViews() {
+        return unpinnedViews == null ? List.of() : List.copyOf(unpinnedViews);
+    }
+
+    @DataBoundSetter
+    public void setUnpinnedViews(@CheckForNull List<String> unpinnedViews) {
+        this.unpinnedViews = cleanKeys(unpinnedViews);
+    }
+
+    private static @CheckForNull List<String> cleanKeys(@CheckForNull List<String> views) {
+        // Not trimmed, as view names can start or end with spaces
+        List<String> keys = views == null ? List.of() : new ArrayList<>(new LinkedHashSet<>(views.stream()
+                .filter(key -> key != null && !key.isBlank())
+                .toList()));
+        return keys.isEmpty() ? null : keys;
+    }
+
+    /**
+     * Replaces the pinned views with those the user chose.
+     *
+     * @param chosen the views to pin, in order
+     * @param offeredByDefault the views that the user was shown as pinned by default, so that leaving one out unpins
+     *     it, unlike one that became pinned by default since
+     */
+    private void choose(@NonNull List<String> chosen, @NonNull List<String> offeredByDefault) {
+        List<String> unpinned = new ArrayList<>(getUnpinnedViews());
+        unpinned.addAll(offeredByDefault);
+        unpinned.removeAll(chosen);
+        setUnpinnedViews(unpinned);
+        setPinnedViews(chosen);
+    }
+
+    /**
+     * Keeps the user's choice for a view that was renamed.
+     *
+     * @return whether they had made one
+     */
+    boolean renameView(@NonNull String oldKey, @NonNull String newKey) {
+        List<String> pinned = new ArrayList<>(getPinnedViews());
+        List<String> unpinned = new ArrayList<>(getUnpinnedViews());
+        boolean changed = Collections.replaceAll(pinned, oldKey, newKey)
+                | Collections.replaceAll(unpinned, oldKey, newKey);
+        setPinnedViews(pinned);
+        setUnpinnedViews(unpinned);
+        return changed;
+    }
+
+    /**
+     * Keeps the pinned and unpinned views, which the preferences form does not include.
      */
     @Override
     public UserProperty reconfigure(StaplerRequest2 req, JSONObject form) throws Descriptor.FormException {
         UserProperty property = super.reconfigure(req, form);
         if (property instanceof DashboardUserProperty dashboard) {
             dashboard.pinnedViews = pinnedViews;
+            dashboard.unpinnedViews = unpinnedViews;
         }
         return property;
     }
@@ -224,7 +278,8 @@ public class DashboardUserProperty extends UserProperty {
 
         /**
          * Replaces the views the current user pinned to the root dashboard with the {@code view} parameters, in
-         * order, then goes back to the dashboard.
+         * order, then goes back to the dashboard. The {@code byDefault} parameters are the views it offered as pinned
+         * by default: those not among the {@code view} parameters stay unpinned.
          */
         @RequirePOST
         public void doPinViews(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
@@ -233,17 +288,19 @@ public class DashboardUserProperty extends UserProperty {
                 rsp.sendError(StaplerResponse2.SC_FORBIDDEN);
                 return;
             }
-            String[] views = req.getParameterValues("view");
             DashboardUserProperty property = user.getProperty(DashboardUserProperty.class);
             if (property == null) {
                 property = new DashboardUserProperty();
-                property.setPinnedViews(views == null ? null : List.of(views));
-                user.addProperty(property);
-            } else {
-                property.setPinnedViews(views == null ? null : List.of(views));
-                user.save();
             }
+            property.choose(keys(req, "view"), keys(req, "byDefault"));
+            // Also saves the user
+            user.addProperty(property);
             rsp.sendRedirect2(req.getContextPath() + '/');
+        }
+
+        private static @NonNull List<String> keys(@NonNull StaplerRequest2 req, @NonNull String parameter) {
+            String[] values = req.getParameterValues(parameter);
+            return values == null ? List.of() : List.of(values);
         }
 
         /**
