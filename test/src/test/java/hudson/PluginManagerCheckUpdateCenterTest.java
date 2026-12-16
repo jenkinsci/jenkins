@@ -624,6 +624,14 @@ class PluginManagerCheckUpdateCenterTest {
             // Enable disableAllUpdates to make updateDirectlyNow return WARNING
             UpdateSite.disableAllUpdates = true;
 
+            // Verify that UpdateSite.updateDirectlyNow() actually returns the policy warning
+            // This confirms the test is checking the right scenario, not relying on cached data
+            hudson.util.FormValidation directResult = us.updateDirectlyNow();
+            assertThat("UpdateSite should return policy WARNING when disableAllUpdates=true",
+                directResult.kind, is(hudson.util.FormValidation.Kind.WARNING));
+            assertThat("UpdateSite should return the policy warning message",
+                directResult.getMessage(), is(UpdateSite.DISABLE_ALL_UPDATES_WARNING));
+
             // Enable retries to test they don't happen
             PluginManager.CHECK_UPDATE_ATTEMPTS = 3;
 
@@ -728,6 +736,13 @@ class PluginManagerCheckUpdateCenterTest {
 
             // Enable disableAllUpdates to make UpdateSite return policy warning
             UpdateSite.disableAllUpdates = true;
+
+            // Verify that UpdateSite.updateDirectlyNow() actually returns the policy warning
+            hudson.util.FormValidation siteResult = us.updateDirectlyNow();
+            assertThat("UpdateSite should return policy WARNING when disableAllUpdates=true",
+                siteResult.kind, is(hudson.util.FormValidation.Kind.WARNING));
+            assertThat("UpdateSite should return the policy warning message",
+                siteResult.getMessage(), is(UpdateSite.DISABLE_ALL_UPDATES_WARNING));
 
             // Enable retries to test they happen for non-policy warnings
             PluginManager.CHECK_UPDATE_ATTEMPTS = 3;
