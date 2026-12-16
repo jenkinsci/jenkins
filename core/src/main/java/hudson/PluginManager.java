@@ -2187,15 +2187,24 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
 
     private FormValidation checkUpdatesServer() throws Exception {
         FormValidation firstWarning = null;
+        FormValidation policyWarning = null;
         for (UpdateSite site : Jenkins.get().getUpdateCenter().getSites()) {
             FormValidation v = site.updateDirectlyNow();
             if (v.kind == FormValidation.Kind.ERROR) {
                 // Stop immediately on error
                 return v;
             }
-            if (v.kind == FormValidation.Kind.WARNING && firstWarning == null) {
-                // Remember first warning but continue to tool installer updates
-                firstWarning = v;
+            if (v.kind == FormValidation.Kind.WARNING) {
+                // Distinguish between policy warnings and actual failures
+                if (v.getMessage().contains("disableAllUpdates")) {
+                    // Policy warning - remember it but don't let it mask real failures
+                    if (policyWarning == null) {
+                        policyWarning = v;
+                    }
+                } else if (firstWarning == null) {
+                    // Non-policy warning (real failure) - remember it
+                    firstWarning = v;
+                }
             }
         }
         for (DownloadService.Downloadable d : DownloadService.Downloadable.all()) {
@@ -2205,11 +2214,15 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 return v;
             }
             if (v.kind == FormValidation.Kind.WARNING && firstWarning == null) {
-                // Remember first warning
+                // Remember first non-policy warning (tool metadata warnings are never policy warnings)
                 firstWarning = v;
             }
         }
-        return firstWarning != null ? firstWarning : FormValidation.ok();
+        // Prioritize non-policy warnings (real failures) over policy warnings
+        if (firstWarning != null) {
+            return firstWarning;
+        }
+        return policyWarning != null ? policyWarning : FormValidation.ok();
     }
 
     /**

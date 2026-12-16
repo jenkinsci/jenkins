@@ -693,4 +693,131 @@ class PluginManagerCheckUpdateCenterTest {
         }
     }
 
+    /**
+     * Tests that non-policy warnings from tool metadata are not masked by policy warnings.
+     * When disableAllUpdates=true AND a Downloadable returns a non-policy warning,
+     * the non-policy warning should take precedence and trigger retries/error logging.
+     */
+    @Test
+    void nonPolicyWarningNotMaskedByPolicyWarning() throws Exception {
+        boolean oldValueSignatureCheck = DownloadService.signatureCheck;
+        boolean oldValueDisableAllUpdates = UpdateSite.disableAllUpdates;
+        boolean oldValueNeverUpdateSite = UpdateSite.neverUpdate;
+        boolean oldValueNeverUpdateDownload = DownloadService.neverUpdate;
+        int oldCheckUpdateAttempts = PluginManager.CHECK_UPDATE_ATTEMPTS;
+
+        // Reset test downloadable
+        ToolMetadataWarningDownloadable.reset();
+
+        // Capture log messages
+        logging.record(PluginManager.class, Level.INFO);
+        logging.record(Retrier.class, Level.INFO).capture(50);
+
+        try {
+            DownloadService.signatureCheck = false;
+            UpdateSite.neverUpdate = false;
+            DownloadService.neverUpdate = false;
+
+            // Set up a working update site
+            Jenkins.get().getUpdateCenter().getSites().clear();
+            UpdateSite us = new UpdateSite("test-site", Jenkins.get().getRootUrl() + "policyWithToolWarningTest/update-center.json");
+            Jenkins.get().getUpdateCenter().getSites().add(us);
+
+            // Seed the cache
+            assertThat(us.updateDirectly(false).get().kind, is(hudson.util.FormValidation.Kind.OK));
+
+            // Enable disableAllUpdates to make UpdateSite return policy warning
+            UpdateSite.disableAllUpdates = true;
+
+            // Enable retries to test they happen for non-policy warnings
+            PluginManager.CHECK_UPDATE_ATTEMPTS = 3;
+
+            // Click the check for updates button via the UI
+            // - UpdateSite returns policy WARNING "disableAllUpdates..."
+            // - ToolMetadataWarningDownloadable returns non-policy WARNING
+            // - Non-policy warning should take precedence
+            JenkinsRule.WebClient wc = j.createWebClient();
+            wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+            HtmlPage p = wc.goTo("pluginManager");
+            Page pageAfterClick = PluginManagerUtil.getCheckForUpdatesButton(p).click();
+            String page = pageAfterClick.getWebResponse().getContentAsString();
+
+            // Verify error message is shown on the page (non-policy warnings are failures)
+            // The page should contain the error message text
+            assertThat("Page should show error for non-policy warning",
+                page.contains("tool installer metadata issue"), is(true));
+
+            // Verify lastErrorCheckUpdateCenters is set
+            assertThat("lastErrorCheckUpdateCenters should be set for non-policy warning",
+                j.jenkins.getPluginManager().getLastErrorCheckUpdateCenters() != null, is(true));
+
+            // Verify SEVERE logging occurred (non-policy warnings are treated as failures)
+            assertThat("Should log SEVERE from PluginManager for non-policy warning",
+                logging.getRecords().stream().anyMatch(r ->
+                    r.getLevel() == Level.SEVERE &&
+                    r.getLoggerName().equals(PluginManager.class.getName())), is(true));
+
+            // Verify retries occurred
+            assertThat("Should have retries for non-policy warning",
+                logging.getRecords().stream().anyMatch(r ->
+                    r.getLoggerName().equals(Retrier.class.getName()) &&
+                    r.getMessage().contains("Attempt #2")), is(true));
+
+        } finally {
+            DownloadService.signatureCheck = oldValueSignatureCheck;
+            UpdateSite.disableAllUpdates = oldValueDisableAllUpdates;
+            UpdateSite.neverUpdate = oldValueNeverUpdateSite;
+            DownloadService.neverUpdate = oldValueNeverUpdateDownload;
+            PluginManager.CHECK_UPDATE_ATTEMPTS = oldCheckUpdateAttempts;
+        }
+    }
+
+    /**
+     * Test Downloadable that returns a non-policy WARNING to simulate tool metadata issues.
+     */
+    @TestExtension("nonPolicyWarningNotMaskedByPolicyWarning")
+    public static class ToolMetadataWarningDownloadable extends DownloadService.Downloadable {
+        static volatile boolean wasCalled = false;
+
+        @SuppressWarnings("RedundantModifier")
+        public ToolMetadataWarningDownloadable() {
+            super("tool-metadata-warning-downloadable");
+        }
+
+        @Override
+        public hudson.util.FormValidation updateNow() throws IOException {
+            wasCalled = true;
+            // Return a non-policy warning
+            return hudson.util.FormValidation.warning("Test tool installer metadata issue");
+        }
+
+        static void reset() {
+            wasCalled = false;
+        }
+    }
+
+    @TestExtension("nonPolicyWarningNotMaskedByPolicyWarning")
+    public static final class PolicyWithToolWarningTestAction implements RootAction {
+        @Override
+        public String getIconFileName() {
+            return "gear2.png";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Policy with tool warning test update site";
+        }
+
+        @Override
+        public String getUrlName() {
+            return "policyWithToolWarningTest";
+        }
+
+        public void doDynamic(StaplerRequest2 request, StaplerResponse2 response) throws ServletException, IOException {
+            response.setContentType("text/json");
+            response.setStatus(200);
+            response.serveFile(request, UpdateSiteTest.extract("update-center.json"));
+        }
+    }
+
 }
