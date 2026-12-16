@@ -183,6 +183,17 @@ class BuildTimeTrendTest {
         // with the correction, the last cell is just empty instead of throwing the TypeError
     }
 
+    @Test
+    void buildNameIsShownAsSet() throws Exception {
+        assumeFalse(Functions.isWindows() && System.getenv("CI") != null, "TODO: Windows container agents do not have enough resources to run this test");
+        FreeStyleProject p = j.createFreeStyleProject();
+        j.buildAndAssertSuccess(p).setDisplayName("build & test <v2>");
+
+        HtmlPage page = j.createWebClient().getPage(p, "buildTimeTrend");
+
+        assertNotNull(page.getAnchorByText("build & test <v2>"));
+    }
+
     public static class NonAbstractBuild extends Run<NonAbstractJob, NonAbstractBuild> {
         protected NonAbstractBuild(@NonNull NonAbstractJob job) throws IOException {
             super(job);

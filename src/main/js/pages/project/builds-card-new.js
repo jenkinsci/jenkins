@@ -85,7 +85,7 @@ BehaviorShim.specify(
       fetch(ajaxUrl + toQueryString(params)).then((rsp) => {
         if (rsp.ok) {
           rsp.text().then((responseText) => {
-            container.classList.remove("app-temporary-list--loading");
+            container.classList.remove("jenkins-item-list--loading");
             debouncedSpinner.cancel();
             pageSearch.classList.remove("jenkins-search--loading");
 
@@ -200,7 +200,7 @@ BehaviorShim.specify(
     }
 
     pageSearchInput.addEventListener("input", function () {
-      container.classList.add("app-temporary-list--loading");
+      container.classList.add("jenkins-item-list--loading");
       resetPaging();
       debouncedSpinner();
       debouncedLoad();
@@ -282,7 +282,7 @@ BehaviorShim.specify(
       }
 
       renderStatusSelection();
-      container.classList.add("app-temporary-list--loading");
+      container.classList.add("jenkins-item-list--loading");
       resetPaging();
       debouncedSpinner();
       load();
@@ -303,7 +303,7 @@ BehaviorShim.specify(
 
     observeBuildColumns(contents);
 
-    container.classList.add("app-temporary-list--loading");
+    container.classList.add("jenkins-item-list--loading");
     load();
 
     window.addEventListener("focus", function () {
