@@ -37,18 +37,22 @@ import hudson.model.User;
 import hudson.model.listeners.SaveableListener;
 import java.io.File;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import jenkins.model.Jenkins;
 import jenkins.util.SystemProperties;
 import jenkins.util.Timer;
 import org.kohsuke.accmod.Restricted;
@@ -60,15 +64,23 @@ public class ApiTokenStats implements Saveable {
 
     /**
      * How long a token use may wait before it is written to disk, so that a client calling the API many times
-     * a second causes one write rather than one per request. Zero or less writes every use straight away.
+     * a second causes one write rather than one per request. With zero or less, each use is written as it happens.
      */
     static /* non-final for Groovy */ int SAVE_DELAY_SECONDS =
             SystemProperties.getInteger(ApiTokenStats.class.getName() + ".saveDelaySeconds", 10);
 
     /**
      * Statistics with token uses not written to disk yet, written when Jenkins stops.
+     * Statistics stay here until their uses are written, so that stopping Jenkins waits for a write in progress,
+     * and tries again after a write that failed.
      */
     private static final Set<ApiTokenStats> PENDING_SAVES = ConcurrentHashMap.newKeySet();
+
+    /**
+     * The Jenkins instance that is stopping, once {@link #savePendingUsesOfAll} has run. Its timer may not run
+     * scheduled writes, so uses from then on are written as they happen.
+     */
+    private static volatile WeakReference<Jenkins> stopping = new WeakReference<>(null);
 
     /**
      * Normally a user will not have more 2-3 tokens at a time,
@@ -79,9 +91,16 @@ public class ApiTokenStats implements Saveable {
     private transient User user;
 
     /**
-     * Whether a write of token uses is scheduled.
+     * The scheduled write of token uses that are not on disk yet, if any.
      */
-    private transient boolean savePending;
+    private transient ScheduledFuture<?> scheduledSave;
+
+    /**
+     * Counts scheduled writes, so that a write scheduled earlier and replaced by {@link #save} does nothing
+     * if it runs anyway.
+     */
+    @VisibleForTesting
+    transient int saveGeneration;
 
     @VisibleForTesting
     transient File parent;
@@ -205,43 +224,89 @@ public class ApiTokenStats implements Saveable {
      * Writes the statistics after {@link #SAVE_DELAY_SECONDS}, unless a write is already scheduled.
      */
     private synchronized void scheduleSave() {
-        if (SAVE_DELAY_SECONDS <= 0) {
+        if (SAVE_DELAY_SECONDS <= 0 || isStopping()) {
             save();
             return;
         }
-        if (!savePending) {
-            savePending = true;
-            PENDING_SAVES.add(this);
-            Timer.get().schedule(this::savePendingUses, SAVE_DELAY_SECONDS, TimeUnit.SECONDS);
+        PENDING_SAVES.add(this);
+        if (scheduledSave == null) {
+            int generation = ++saveGeneration;
+            scheduledSave = Timer.get().schedule(() -> savePendingUses(generation), SAVE_DELAY_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    @VisibleForTesting
+    synchronized void savePendingUses(int generation) {
+        if (generation == saveGeneration) {
+            savePendingUses();
         }
     }
 
     /**
      * Writes token uses that are not on disk yet. Does nothing if the user folder has gone, such as when
      * the user was deleted after using a token, so that the folder is not created again.
+     * If the write fails, it is tried again later.
      */
     @VisibleForTesting
     synchronized void savePendingUses() {
-        if (!savePending) {
+        if (!PENDING_SAVES.contains(this)) {
             return;
         }
+        cancelScheduledSave();
         File userFolder = getUserFolder();
         if (userFolder == null || !userFolder.isDirectory()) {
-            savePending = false;
             PENDING_SAVES.remove(this);
             return;
         }
-        save();
+        if (write()) {
+            PENDING_SAVES.remove(this);
+        } else if (!isStopping()) {
+            scheduleSave();
+        }
     }
 
     /**
-     * Writes the token uses of all users that are not on disk yet.
+     * Drops token uses that are not on disk yet, waiting for a write in progress, as when the user is deleted.
+     */
+    public synchronized void discardPendingUses() {
+        cancelScheduledSave();
+        PENDING_SAVES.remove(this);
+    }
+
+    private void cancelScheduledSave() {
+        if (scheduledSave != null) {
+            scheduledSave.cancel(false);
+            scheduledSave = null;
+            saveGeneration++;
+        }
+    }
+
+    /**
+     * Writes the token uses that are not on disk yet of the statistics stored in a user folder,
+     * before the statistics are loaded from it again.
+     */
+    private static void savePendingUsesIn(@NonNull File userFolder) {
+        for (ApiTokenStats stats : PENDING_SAVES) {
+            if (Objects.equals(stats.getUserFolder(), userFolder)) {
+                stats.savePendingUses();
+            }
+        }
+    }
+
+    /**
+     * Writes the token uses of all users that are not on disk yet, and the uses that follow as they happen.
      */
     @Terminator
     public static void savePendingUsesOfAll() {
+        stopping = new WeakReference<>(Jenkins.getInstanceOrNull());
         for (ApiTokenStats stats : PENDING_SAVES) {
             stats.savePendingUses();
         }
+    }
+
+    private static boolean isStopping() {
+        Jenkins jenkins = Jenkins.getInstanceOrNull();
+        return jenkins != null && stopping.get() == jenkins;
     }
 
     public synchronized @NonNull SingleTokenStats findTokenStatsById(@NonNull String tokenUuid) {
@@ -265,15 +330,23 @@ public class ApiTokenStats implements Saveable {
      */
     @Override
     public synchronized void save() {
-        savePending = false;
+        cancelScheduledSave();
         PENDING_SAVES.remove(this);
+        write();
+    }
 
+    /**
+     * Writes the statistics to disk.
+     *
+     * @return {@code false} if the write failed
+     */
+    private synchronized boolean write() {
         if (areStatsDisabled()) {
-            return;
+            return true;
         }
 
         if (BulkChange.contains(this))
-            return;
+            return true;
 
         /*
          * Note: the userFolder should never be null at this point.
@@ -282,15 +355,17 @@ public class ApiTokenStats implements Saveable {
          */
         File userFolder = getUserFolder();
         if (userFolder == null) {
-            return;
+            return true;
         }
 
         XmlFile configFile = getConfigFile(userFolder);
         try {
             configFile.write(this);
             SaveableListener.fireOnChange(this, configFile);
+            return true;
         } catch (IOException e) {
             LOGGER.log(Level.WARNING, "Failed to save " + configFile, e);
+            return false;
         }
     }
 
@@ -363,6 +438,8 @@ public class ApiTokenStats implements Saveable {
 
     @VisibleForTesting
     static @CheckForNull ApiTokenStats internalLoad(@NonNull File userFolder) {
+        // as when users are reloaded, the uses held by the statistics being replaced must be on disk first
+        savePendingUsesIn(userFolder);
         ApiTokenStats apiTokenStats = null;
         XmlFile statsFile = getConfigFile(userFolder);
         if (statsFile.exists()) {
