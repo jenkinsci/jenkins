@@ -586,17 +586,19 @@ public class UpdateSiteTest {
                 UpdateSite.neverUpdate = false;
                 requestCount.set(0);
 
-                assertNotNull(site.updateDirectly(false), "updateDirectly() should schedule fetch for missing cache");
-                assertTrue(requestCount.get() > 0 || !site.updateDirectly(false).isDone(),
-                    "Should attempt fetch when cache is missing and flag is off");
+                // Schedule a single fetch and await it to avoid race conditions
+                java.util.concurrent.Future<FormValidation> fetchFuture = site.updateDirectly(false);
+                assertNotNull(fetchFuture, "updateDirectly() should schedule fetch for missing cache");
+                assertEquals(FormValidation.ok(), fetchFuture.get(), "Fetch should complete successfully");
+                assertTrue(requestCount.get() > 0, "Should have made HTTP request when cache is missing and flag is off");
 
-                // Clear any cached data
+                // Clear any cached data and reset counter
                 cacheFile.delete();
+                requestCount.set(0);
 
                 // Test 2: With disableAllUpdates ON, missing cache should still be blocked
                 UpdateSite.disableAllUpdates = true;
                 UpdateSite.neverUpdate = false;
-                requestCount.set(0);
 
                 assertNull(site.updateDirectly(false), "updateDirectly() should return null when disableAllUpdates is enabled, even for missing cache");
                 FormValidation validation = site.updateDirectlyNow(false);

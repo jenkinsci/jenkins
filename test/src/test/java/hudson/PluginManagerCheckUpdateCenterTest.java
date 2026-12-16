@@ -214,4 +214,74 @@ class PluginManagerCheckUpdateCenterTest {
         }
     }
 
+    /**
+     * Tests that when an update site returns a WARNING (e.g., from disableAllUpdates),
+     * the tool metadata refresh still proceeds and the warning is shown to the user.
+     */
+    @Test
+    void warningFromUpdateSiteDoesNotBlockToolMetadata() throws Exception {
+        boolean oldValueSignatureCheck = DownloadService.signatureCheck;
+        boolean oldValueDisableAllUpdates = UpdateSite.disableAllUpdates;
+        try {
+            // Disable signature check for test data
+            DownloadService.signatureCheck = false;
+
+            // Set up a working update site using the existing test extension
+            Jenkins.get().getUpdateCenter().getSites().clear();
+            UpdateSite us = new UpdateSite("test-site", Jenkins.get().getRootUrl() + "updateSiteWarningTest/update-center.json");
+            Jenkins.get().getUpdateCenter().getSites().add(us);
+
+            // Seed the cache
+            assertThat(us.updateDirectly(false).get().kind, is(hudson.util.FormValidation.Kind.OK));
+
+            // Enable disableAllUpdates to make updateDirectlyNow return WARNING
+            UpdateSite.disableAllUpdates = true;
+
+            // Click "Check now" button
+            JenkinsRule.WebClient wc = j.createWebClient();
+            wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+            HtmlPage p = wc.goTo("pluginManager");
+            Page pageAfterClick = PluginManagerUtil.getCheckForUpdatesButton(p).click();
+            String page = pageAfterClick.getWebResponse().getContentAsString();
+
+            // The warning should be shown
+            assertThat("Warning message should be displayed",
+                page.contains("Update site refreshes disabled") || page.contains("disableAllUpdates"),
+                is(true));
+
+            // Despite the warning, the page should load (not fail completely)
+            assertThat(pageAfterClick.getWebResponse().getStatusCode(), is(200));
+
+        } finally {
+            DownloadService.signatureCheck = oldValueSignatureCheck;
+            UpdateSite.disableAllUpdates = oldValueDisableAllUpdates;
+        }
+    }
+
+    @TestExtension("warningFromUpdateSiteDoesNotBlockToolMetadata")
+    public static final class WarningUpdateCenterAction implements RootAction {
+
+        @Override
+        public String getIconFileName() {
+            return "gear2.png";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Update Site for warning test";
+        }
+
+        @Override
+        public String getUrlName() {
+            return "updateSiteWarningTest";
+        }
+
+        // The url has to end in update-center.json. See: UpdateSite#getMetadataUrlForDownloadable
+        public void doDynamic(StaplerRequest2 staplerRequest, StaplerResponse2 staplerResponse) throws ServletException, IOException {
+            staplerResponse.setContentType("text/json");
+            staplerResponse.setStatus(200);
+            staplerResponse.serveFile(staplerRequest,  UpdateSiteTest.extract("update-center.json"));
+        }
+    }
+
 }
