@@ -32,6 +32,7 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -508,9 +509,10 @@ class QueueOverviewTest {
         QueueOverview.REFRESH_MILLIS = 60_000;
         QueueOverview.Snapshot first = QueueOverview.snapshot(Locale.ENGLISH, System.currentTimeMillis());
         QueueOverview.Snapshot second = QueueOverview.snapshot(Locale.ENGLISH, System.currentTimeMillis());
-        assertThat(second, is(first));
+        assertThat(second, sameInstance(first));
+        // another read, though it may equal the first when both are in the same millisecond
         QueueOverview.Snapshot german = QueueOverview.snapshot(Locale.GERMAN, System.currentTimeMillis());
-        assertThat(german, not(first));
+        assertThat(german, not(sameInstance(first)));
     }
 
     @Test
