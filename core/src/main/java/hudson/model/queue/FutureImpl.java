@@ -79,20 +79,25 @@ public final class FutureImpl extends AsyncFutureImpl<Executable> implements Que
 
     @Override
     public boolean cancel(boolean mayInterruptIfRunning) {
-        Queue q = Jenkins.get().getQueue();
-        // Queue#lock must be taken before this monitor
         List<Executor> running = new ArrayList<>();
-        boolean cancelled = Queue.callWithLock(() -> {
-            synchronized (this) {
-                if (executors.isEmpty()) {
-                    return q.cancel(this);
-                }
-                running.addAll(executors);
-                return false;
-            }
-        });
+        synchronized (this) {
+            running.addAll(executors);
+        }
         if (running.isEmpty()) {
-            return cancelled;
+            Queue q = Jenkins.get().getQueue();
+            // Queue lock must be taken before this monitor
+            boolean cancelled = Queue.callWithLock(() -> {
+                synchronized (this) {
+                    if (executors.isEmpty()) {
+                        return q.cancel(this);
+                    }
+                    running.addAll(executors);
+                    return false;
+                }
+            });
+            if (running.isEmpty()) {
+                return cancelled;
+            }
         }
         // Interrupt outside the locks
         if (mayInterruptIfRunning) {
