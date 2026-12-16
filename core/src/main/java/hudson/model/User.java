@@ -931,8 +931,8 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
         ApiTokenProperty apiTokenProperty = getProperty(ApiTokenProperty.class);
         ApiTokenStats apiTokenStats = apiTokenProperty == null ? null : apiTokenProperty.getTokenStats();
         if (apiTokenStats != null) {
-            // so that token uses not yet on disk do not create the folder again
-            apiTokenStats.discardPendingUses();
+            // so that token uses, now or still to come, do not create the folder again
+            apiTokenStats.retire();
         }
         Util.deleteRecursive(getUserFolderFor(id));
         UserDetailsCache.get().invalidate(idKey);

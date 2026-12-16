@@ -84,13 +84,16 @@ class ApiTokenStatsTest {
     }
 
     @Test
-    void deletingAUserDropsUsesNotYetWritten() throws Exception {
+    void deletingAUserStopsItsStatisticsWriting() throws Exception {
         User u = User.getById("foo", true);
         u.save();
         File userFolder = u.getUserFolder();
         u.getProperty(ApiTokenProperty.class).getTokenStats().updateUsageForId("token");
 
+        ApiTokenStats tokenStats = u.getProperty(ApiTokenProperty.class).getTokenStats();
         u.delete();
+        // as from a request that authenticated before the user was deleted
+        tokenStats.updateUsageForId("token");
         ApiTokenStats.savePendingUsesOfAll();
         assertFalse(userFolder.exists());
     }
