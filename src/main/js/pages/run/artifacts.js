@@ -969,10 +969,16 @@ export function initArtifacts(root, options = {}) {
     if (elements.search) {
       elements.search.value = "";
     }
+    const keyboard = event.detail === 0;
     navigate(link.dataset.path, true).then((shown) => {
       const first = elements.list.querySelector("a");
       // A search may be being typed by the time a slow folder is listed
-      if (shown && first && document.activeElement !== elements.search) {
+      if (
+        keyboard &&
+        shown &&
+        first &&
+        document.activeElement !== elements.search
+      ) {
         first.focus({ preventScroll: true });
       }
     });
