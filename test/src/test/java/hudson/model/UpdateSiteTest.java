@@ -53,6 +53,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.Future;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
@@ -373,18 +374,21 @@ public class UpdateSiteTest {
         URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
 
         try {
-            // Create two sites: one with cached data, one without
-            URL cachedUrl = new URL(testUrl, "update-center.json");
-            URL uncachedUrl = new URL(testUrl, "update-center.json");
+            // Create two sites with cached data to test that updates are blocked once data exists
+            URL site1Url = new URL(testUrl, "update-center.json");
+            URL site2Url = new URL(testUrl, "update-center.json");
 
-            UpdateSite cachedSite = new UpdateSite("cached-site", cachedUrl.toString());
-            UpdateSite uncachedSite = new UpdateSite("uncached-site", uncachedUrl.toString());
+            UpdateSite site1 = new UpdateSite("test-site-1", site1Url.toString());
+            UpdateSite site2 = new UpdateSite("test-site-2", site2Url.toString());
 
-            // Seed the cache for cachedSite before enabling disableAllUpdates
+            // Seed the cache for BOTH sites before enabling disableAllUpdates
+            // This tests the main scenario: data exists, property enabled, no updates should happen
             requestCount.set(0);
-            overrideUpdateSite(cachedSite);
-            assertEquals(FormValidation.ok(), cachedSite.updateDirectly(false).get());
-            assertNotNull(cachedSite.getPlugin("AdaptivePlugin"), "Cached site should have plugin data");
+            overrideUpdateSite(site1, site2);
+            assertEquals(FormValidation.ok(), site1.updateDirectly(false).get());
+            assertEquals(FormValidation.ok(), site2.updateDirectly(false).get());
+            assertNotNull(site1.getPlugin("AdaptivePlugin"), "Site 1 should have plugin data");
+            assertNotNull(site2.getPlugin("AdaptivePlugin"), "Site 2 should have plugin data");
             int initialRequests = requestCount.get();
             assertTrue(initialRequests > 0, "Should have made HTTP requests to seed the cache");
 
@@ -399,17 +403,17 @@ public class UpdateSiteTest {
                 requestCount.set(0);
 
                 // Test 1: Scheduled updates via isDue() should return false
-                assertFalse(cachedSite.isDue(), "isDue() should return false when disableAllUpdates is enabled");
-                assertFalse(uncachedSite.isDue(), "isDue() should return false for uncached site too");
+                assertFalse(site1.isDue(), "isDue() should return false when disableAllUpdates is enabled");
+                assertFalse(site2.isDue(), "isDue() should return false for second site too");
 
-                // Test 2: updateDirectly() should return null (no update scheduled)
-                assertNull(uncachedSite.updateDirectly(false),
-                    "updateDirectly() should return null when disableAllUpdates is enabled");
-                assertNull(cachedSite.updateDirectly(false),
-                    "updateDirectly() should return null for cached site too");
+                // Test 2: updateDirectly() should return null (no update scheduled) since files exist
+                assertNull(site1.updateDirectly(false),
+                    "updateDirectly() should return null when data exists and disableAllUpdates is enabled");
+                assertNull(site2.updateDirectly(false),
+                    "updateDirectly() should return null for second site too");
 
                 // Test 3: updateDirectlyNow() should return a warning
-                FormValidation validation = cachedSite.updateDirectlyNow(false);
+                FormValidation validation = site1.updateDirectlyNow(false);
                 assertEquals(FormValidation.Kind.WARNING, validation.kind,
                     "updateDirectlyNow() should return WARNING when disableAllUpdates is enabled");
                 String warningMessage = validation.getMessage();
@@ -419,10 +423,9 @@ public class UpdateSiteTest {
                 assertThat("Warning message should explain updates are disabled",
                     warningMessage, containsString("disabled"));
                 assertThat("Warning message should explain how to re-enable updates",
-                    warningMessage, containsString("remove this property"));
+                    warningMessage, containsString("Remove property"));
 
                 // Test 4: updateAllSites() should complete without errors but make no HTTP requests
-                overrideUpdateSite(cachedSite, uncachedSite);
                 List<FormValidation> results = j.jenkins.getUpdateCenter().updateAllSites();
                 // Both sites should return null from updateDirectly(), so results list should be empty
                 assertTrue(results.isEmpty(),
@@ -432,15 +435,16 @@ public class UpdateSiteTest {
                 assertEquals(0, requestCount.get(),
                     "No HTTP requests should be made when disableAllUpdates is enabled");
 
-                // Test 6: Cached data should still be accessible
-                assertNotNull(cachedSite.getPlugin("AdaptivePlugin"),
+                // Test 6: Cached data should still be accessible for both sites
+                assertNotNull(site1.getPlugin("AdaptivePlugin"),
                     "Cached plugin data should remain accessible when disableAllUpdates is enabled");
-                UpdateSite.Data cachedData = cachedSite.getData();
-                assertNotNull(cachedData, "Cached update-site data should remain accessible");
+                UpdateSite.Data data1 = site1.getData();
+                assertNotNull(data1, "Cached update-site data should remain accessible");
 
-                // Test 7: Verify uncached site has no data (and didn't fetch any)
-                assertNull(uncachedSite.getData(),
-                    "Uncached site should have no data and should not have fetched any");
+                assertNotNull(site2.getPlugin("AdaptivePlugin"),
+                    "Second site's cached data should also remain accessible");
+                UpdateSite.Data data2 = site2.getData();
+                assertNotNull(data2, "Second site's update-site data should remain accessible");
 
             } finally {
                 // Restore the original property value
@@ -458,8 +462,11 @@ public class UpdateSiteTest {
         UpdateSite freshSite = new UpdateSite("fresh-install", url.toString());
         overrideUpdateSite(freshSite);
 
+        // Construct the data file path manually (getDataFile() is private)
+        // Path is: Jenkins.getRootDir() + "/updates/" + siteId + ".json"
+        File dataFile = new File(j.jenkins.getRootDir(), "updates/fresh-install.json");
+
         // Ensure the data file doesn't exist (simulate fresh install)
-        File dataFile = freshSite.getDataFile().file;
         if (dataFile.exists()) {
             dataFile.delete();
         }

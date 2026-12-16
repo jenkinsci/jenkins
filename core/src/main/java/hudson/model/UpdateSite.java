@@ -237,10 +237,12 @@ public class UpdateSite {
 
     @Restricted(NoExternalUse.class)
     public @NonNull FormValidation updateDirectlyNow(boolean signatureCheck) throws IOException {
-        if (disableAllUpdates) {
+        // Allow initial fetch if file doesn't exist yet, even when disableAllUpdates is true.
+        // This matches the behavior of updateDirectly() and prevents fresh installs from being stuck.
+        if (disableAllUpdates && getDataFile().exists()) {
             return FormValidation.warning(
-                "Update site refreshes are disabled by the system property hudson.model.UpdateCenter.disableAllUpdates. " +
-                "Cached update-site data will continue to be used. To enable updates, remove this property and restart Jenkins.");
+                "Update site refreshes disabled via hudson.model.UpdateCenter.disableAllUpdates. " +
+                "Remove property and restart to enable.");
         }
         return updateData(DownloadService.loadJSON(new URL(getUrl() + "?id=" + URLEncoder.encode(getId(), StandardCharsets.UTF_8) + "&version=" + URLEncoder.encode(Jenkins.VERSION, StandardCharsets.UTF_8))), signatureCheck);
     }
