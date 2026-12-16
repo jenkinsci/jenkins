@@ -191,10 +191,9 @@ public class UpdateSite {
      */
     @Deprecated
     public @CheckForNull Future<FormValidation> updateDirectly(final boolean signatureCheck) {
-        // Allow initial fetch if file doesn't exist yet, even when disableAllUpdates is true.
-        // This prevents operators from getting stuck on fresh installs if they enable the property
-        // before seeding the data. Once seeded, the data becomes immutable.
-        if (disableAllUpdates && getDataFile().exists()) {
+        // Block ALL updates when disableAllUpdates is enabled, regardless of cache state.
+        // Operators must pre-seed the cache before enabling this property.
+        if (disableAllUpdates) {
             return null;
         }
         if (! getDataFile().exists() || isDue()) {
@@ -237,9 +236,9 @@ public class UpdateSite {
 
     @Restricted(NoExternalUse.class)
     public @NonNull FormValidation updateDirectlyNow(boolean signatureCheck) throws IOException {
-        // Allow initial fetch if file doesn't exist yet, even when disableAllUpdates is true.
-        // This matches the behavior of updateDirectly() and prevents fresh installs from being stuck.
-        if (disableAllUpdates && getDataFile().exists()) {
+        // Block ALL updates when disableAllUpdates is enabled, regardless of cache state.
+        // Operators must pre-seed the cache before enabling this property.
+        if (disableAllUpdates) {
             return FormValidation.warning(
                 "Update site refreshes disabled via hudson.model.UpdateCenter.disableAllUpdates. " +
                 "Remove property and restart to enable.");
@@ -1835,9 +1834,6 @@ public class UpdateSite {
      *   <li>Returns clear warnings when explicit updates are attempted via {@link #updateDirectlyNow(boolean)}</li>
      *   <li>Preserves existing cached update-site data, making the instance's update state effectively
      *       "frozen" until the property is unset</li>
-     *   <li><strong>Exception:</strong> Allows one initial fetch via {@link #updateDirectly()} if the
-     *       update-site data file does not yet exist. This prevents fresh installs from being stuck
-     *       without any plugin data. Once the file exists, all updates are blocked.</li>
      * </ul>
      * <p>
      * This is particularly useful for:
@@ -1847,8 +1843,10 @@ public class UpdateSite {
      *   <li>Reducing the risk of accidental or malicious "check now" actions</li>
      * </ul>
      * <p>
-     * <strong>Recommended usage:</strong> Pre-seed the update-center.json file before enabling this property
-     * to ensure the instance uses your controlled data from the start.
+     * <strong>Required usage:</strong> You MUST pre-seed the update-site cache files before enabling
+     * this property. The cache is located at {@code $JENKINS_HOME/updates/<site-id>.json} (normally
+     * {@code $JENKINS_HOME/updates/default.json} for the default update site). Without pre-seeding,
+     * Jenkins will not have any plugin data available, and all update attempts will be blocked.
      * <p>
      * Set via system property: {@code hudson.model.UpdateCenter.disableAllUpdates=true}
      *

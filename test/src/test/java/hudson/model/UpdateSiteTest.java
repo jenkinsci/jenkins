@@ -53,7 +53,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.concurrent.Future;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
@@ -456,58 +455,5 @@ public class UpdateSiteTest {
         }
     }
 
-    @Test
-    void disableAllUpdatesAllowsInitialFetchOnFreshInstall() throws Exception {
-        URL url = new URL(baseUrl, "update-center.json");
-        UpdateSite freshSite = new UpdateSite("fresh-install", url.toString());
-        overrideUpdateSite(freshSite);
-
-        // Construct the data file path manually (getDataFile() is private)
-        // Path is: Jenkins.getRootDir() + "/updates/" + siteId + ".json"
-        File dataFile = new File(j.jenkins.getRootDir(), "updates/fresh-install.json");
-
-        // Ensure the data file doesn't exist (simulate fresh install)
-        if (dataFile.exists()) {
-            dataFile.delete();
-        }
-        assertFalse(dataFile.exists(), "Data file should not exist for fresh install test");
-
-        boolean originalValue = UpdateSite.disableAllUpdates;
-
-        try {
-            // Enable disableAllUpdates BEFORE any data exists (fresh install scenario)
-            UpdateSite.disableAllUpdates = true;
-
-            // Test: updateDirectly() should ALLOW the first fetch even when disableAllUpdates is true
-            Future<FormValidation> firstFetch = freshSite.updateDirectly(false);
-            assertNotNull(firstFetch,
-                "updateDirectly() should allow initial fetch when file doesn't exist, even with disableAllUpdates enabled");
-
-            // Wait for the fetch to complete
-            FormValidation result = firstFetch.get();
-            assertEquals(FormValidation.Kind.OK, result.kind,
-                "Initial fetch should succeed");
-
-            // Verify the data file now exists
-            assertTrue(dataFile.exists(),
-                "Data file should exist after initial fetch");
-
-            // Test: NOW that the file exists, subsequent updateDirectly() calls should be blocked
-            Future<FormValidation> secondFetch = freshSite.updateDirectly(false);
-            assertNull(secondFetch,
-                "updateDirectly() should return null after data file exists and disableAllUpdates is enabled");
-
-            // Verify data is accessible
-            assertNotNull(freshSite.getPlugin("AdaptivePlugin"),
-                "Should be able to access plugin data from the initial fetch");
-
-        } finally {
-            UpdateSite.disableAllUpdates = originalValue;
-            // Cleanup
-            if (dataFile.exists()) {
-                dataFile.delete();
-            }
-        }
-    }
 
 }
