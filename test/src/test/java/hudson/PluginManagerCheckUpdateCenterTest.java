@@ -587,4 +587,104 @@ class PluginManagerCheckUpdateCenterTest {
         }
     }
 
+    /**
+     * Tests that when disableAllUpdates is true and checkUpdateAttempts > 1,
+     * the policy warning is treated as a terminal, non-error result:
+     * - No SEVERE logging occurs
+     * - No retries happen (tool metadata updates still succeed)
+     * - lastErrorCheckUpdateCenters is null
+     * - Page doesn't show "There were errors"
+     */
+    @Test
+    void policyWarningDoesNotTriggerRetriesOrErrorLogging() throws Exception {
+        boolean oldValueSignatureCheck = DownloadService.signatureCheck;
+        boolean oldValueDisableAllUpdates = UpdateSite.disableAllUpdates;
+        boolean oldValueNeverUpdateSite = UpdateSite.neverUpdate;
+        boolean oldValueNeverUpdateDownload = DownloadService.neverUpdate;
+        int oldCheckUpdateAttempts = PluginManager.CHECK_UPDATE_ATTEMPTS;
+
+        // Capture log messages
+        logging.record(PluginManager.class, Level.INFO);
+        logging.record(Retrier.class, Level.INFO).capture(50);
+
+        try {
+            // Disable signature check for test data
+            DownloadService.signatureCheck = false;
+            UpdateSite.neverUpdate = false;
+            DownloadService.neverUpdate = false;
+
+            // Set up a working update site
+            Jenkins.get().getUpdateCenter().getSites().clear();
+            UpdateSite us = new UpdateSite("test-site", Jenkins.get().getRootUrl() + "policyWarningTest/update-center.json");
+            Jenkins.get().getUpdateCenter().getSites().add(us);
+
+            // Seed the cache so updateDirectly works
+            assertThat(us.updateDirectly(false).get().kind, is(hudson.util.FormValidation.Kind.OK));
+
+            // Enable disableAllUpdates to make updateDirectlyNow return WARNING
+            UpdateSite.disableAllUpdates = true;
+
+            // Enable retries to test they don't happen
+            PluginManager.CHECK_UPDATE_ATTEMPTS = 3;
+
+            // Click the check for updates button via the UI
+            JenkinsRule.WebClient wc = j.createWebClient();
+            wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+            HtmlPage p = wc.goTo("pluginManager");
+            Page pageAfterClick = PluginManagerUtil.getCheckForUpdatesButton(p).click();
+            String page = pageAfterClick.getWebResponse().getContentAsString();
+
+            // Verify no error message is shown on the page
+            assertThat("Page should not show CheckUpdateServerError",
+                page.contains(Messages.PluginManager_CheckUpdateServerError("")), is(false));
+
+            // Verify lastErrorCheckUpdateCenters is null
+            assertThat("lastErrorCheckUpdateCenters should be null",
+                j.jenkins.getPluginManager().getLastErrorCheckUpdateCenters(), is((String) null));
+
+            // Verify no SEVERE logging occurred for the update check itself
+            assertThat("Should not log SEVERE for policy warning",
+                logging.getMessages().stream().noneMatch(m ->
+                    m.contains("SEVERE") &&
+                    (m.contains("PluginManager") || m.contains("check updates server"))), is(true));
+
+            // Verify no retry attempts were made (should succeed on first attempt)
+            assertThat("Should not have Attempt #2 (no retries)",
+                logging.getMessages().stream().noneMatch(m -> m.contains("Attempt #2")), is(true));
+            assertThat("Should not have Attempt #3 (no retries)",
+                logging.getMessages().stream().noneMatch(m -> m.contains("Attempt #3")), is(true));
+
+        } finally {
+            DownloadService.signatureCheck = oldValueSignatureCheck;
+            UpdateSite.disableAllUpdates = oldValueDisableAllUpdates;
+            UpdateSite.neverUpdate = oldValueNeverUpdateSite;
+            DownloadService.neverUpdate = oldValueNeverUpdateDownload;
+            PluginManager.CHECK_UPDATE_ATTEMPTS = oldCheckUpdateAttempts;
+        }
+    }
+
+    @TestExtension("policyWarningDoesNotTriggerRetriesOrErrorLogging")
+    public static final class PolicyWarningTestAction implements RootAction {
+        @Override
+        public String getIconFileName() {
+            return "gear2.png";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Policy warning test update site";
+        }
+
+        @Override
+        public String getUrlName() {
+            return "policyWarningTest";
+        }
+
+        public void doDynamic(StaplerRequest2 request, StaplerResponse2 response) throws ServletException, IOException {
+            response.setContentType("text/json");
+            response.setStatus(200);
+            response.serveFile(request, UpdateSiteTest.extract("update-center.json"));
+        }
+    }
+
 }

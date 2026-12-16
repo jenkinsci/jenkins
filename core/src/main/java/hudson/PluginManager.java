@@ -2126,7 +2126,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 this::checkUpdatesServer,
 
                 // the way we know whether this attempt was right or wrong
-                (currentAttempt, result) -> result.kind == FormValidation.Kind.OK,
+                // Treat both OK and WARNING as success to avoid retrying policy warnings
+                (currentAttempt, result) -> result.kind == FormValidation.Kind.OK || result.kind == FormValidation.Kind.WARNING,
 
                 // the action name we are trying to perform
                 "check updates server")
@@ -2150,8 +2151,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             // Begin the process
             FormValidation result = updateServerRetrier.start();
 
-            // Check how it went
-            if (!FormValidation.Kind.OK.equals(result.kind)) {
+            // Check how it went - only treat ERROR as failure, not WARNING
+            if (FormValidation.Kind.ERROR.equals(result.kind)) {
                 LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteError(CHECK_UPDATE_ATTEMPTS, result.getMessage()));
                 if (CHECK_UPDATE_ATTEMPTS > 1 && !Logger.getLogger(Retrier.class.getName()).isLoggable(Level.WARNING)) {
                     LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteChangeLogLevel(Retrier.class.getName()));
