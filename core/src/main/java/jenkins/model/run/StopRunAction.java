@@ -37,7 +37,7 @@ public class StopRunAction extends TransientActionFactory<Run> {
         return Set.of(new Action() {
             @Override
             public String getDisplayName() {
-                return "Cancel";
+                return "Stop";
             }
 
             @Override

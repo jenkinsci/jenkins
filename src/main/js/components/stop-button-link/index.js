@@ -15,8 +15,8 @@ function registerStopButton(link) {
       dialog
         .confirm(question, {
           type: "destructive",
-          okText: dialog.translations.cancel,
-          cancelText: dialog.translations.no,
+          okText: dialog.translations.stop,
+          cancelText: dialog.translations.cancel,
         })
         .then(() => {
           execute();

@@ -73,7 +73,7 @@ THE SOFTWARE.
           <div class="jenkins-item-list__item__actions">
             <j:if test="${item.hasCancelPermission()}">
               <l:stopButton href="${rootURL}/queue/cancelItem?id=${item.id}"
-                            alt="${%Cancel}"
+                            alt="${%Stop}"
                             confirm="${%CancelConfirm(buildName)}"
                             size="large"
                             icon="symbol-stop-circle" />
