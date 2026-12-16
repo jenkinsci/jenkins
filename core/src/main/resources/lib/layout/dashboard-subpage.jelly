@@ -44,7 +44,7 @@ THE SOFTWARE.
         </div>
 
         <div class="app-build-bar__tabs">
-          <div class="jenkins-build-tabs" data-testid="dashboard-tabs">
+          <div class="jenkins-tabs" data-testid="dashboard-tabs">
             <j:set var="dashboardDefaultTab" value="${dashboard.defaultTab}" />
             <j:forEach var="tab" items="${dashboard.dashboardTabs}">
               <!-- Tabs are created per request, so compare by type and URL rather than identity -->
