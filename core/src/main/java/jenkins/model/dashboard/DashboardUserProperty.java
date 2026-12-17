@@ -49,12 +49,14 @@ import net.sf.json.JSONObject;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
+import org.kohsuke.stapler.verb.POST;
 
 /**
  * A user's preferences for the experimental {@link Dashboard}: which tab it opens on, how many items its lists
@@ -181,7 +183,16 @@ public class DashboardUserProperty extends UserProperty {
             return UserPropertyCategory.get(UserPropertyCategory.Preferences.class);
         }
 
-        public ListBoxModel doFillDefaultTabItems() {
+        /**
+         * The tabs the user whose preferences are configured can open on: those of the dashboard, with the views that
+         * user pinned rather than those of the current user, such as an administrator configuring them.
+         */
+        @POST
+        public ListBoxModel doFillDefaultTabItems(@AncestorInPath User user) {
+            User configured = user != null ? user : User.current();
+            if (configured != null) {
+                configured.checkPermission(Jenkins.ADMINISTER);
+            }
             ListBoxModel items = new ListBoxModel();
             Dashboard dashboard = Dashboard.of(Jenkins.get());
             Tab defaultTab = dashboard == null ? null : dashboard.getDefaultTabWithoutPreference();
@@ -189,7 +200,15 @@ public class DashboardUserProperty extends UserProperty {
                     ? Messages.DashboardUserProperty_DefaultTab_Default()
                     : Messages.DashboardUserProperty_DefaultTab_DefaultNamed(defaultTab.getDisplayName()), "");
             if (dashboard != null) {
-                List<Tab> tabs = dashboard.getDashboardTabs();
+                List<Tab> tabs = new ArrayList<>(dashboard.getDashboardTabs());
+                // The view tabs follow the built-in tabs, as on the dashboard
+                tabs.removeIf(t -> t instanceof ViewTab);
+                int afterBuiltIn = 0;
+                while (afterBuiltIn < tabs.size()
+                        && (tabs.get(afterBuiltIn) instanceof RecentTab || tabs.get(afterBuiltIn) instanceof AllTab)) {
+                    afterBuiltIn++;
+                }
+                tabs.addAll(afterBuiltIn, ViewTab.pinnedFor(dashboard, configured));
                 Tab unnamed = Dashboard.getUnnamedTab(tabs);
                 for (Tab tab : tabs) {
                     // Of the tabs without a URL name, only the first can be reached, by the same token as its URL

@@ -250,11 +250,19 @@ public final class ViewTab extends ItemListTab {
      * they cannot see. Only the root dashboard has them, as the keys name views of Jenkins and of the user.
      */
     static @NonNull List<ViewTab> pinnedFor(@NonNull Dashboard dashboard) {
-        DashboardUserProperty preferences = DashboardUserProperty.forCurrentUser();
+        return pinnedFor(dashboard, User.current());
+    }
+
+    /**
+     * The tabs of the views a user pinned, in their order, leaving out those that no longer exist or that the current
+     * user cannot see.
+     */
+    static @NonNull List<ViewTab> pinnedFor(@NonNull Dashboard dashboard, @CheckForNull User user) {
+        DashboardUserProperty preferences = user == null ? null : user.getProperty(DashboardUserProperty.class);
         if (!dashboard.isRoot() || preferences == null) {
             return List.of();
         }
-        Map<String, Choice> choices = choices();
+        Map<String, Choice> choices = choices(user);
         List<ViewTab> tabs = new ArrayList<>();
         for (String key : preferences.getPinnedViews()) {
             Choice choice = choices.get(key);
@@ -266,13 +274,12 @@ public final class ViewTab extends ItemListTab {
     }
 
     /**
-     * The views the current user can pin, by key: the views of Jenkins, then their own views, each in their usual
-     * order, leaving out "All" views, which list the same items as {@link AllTab}.
+     * The views a user can pin, by key: the views of Jenkins, then their own views, each in their usual order, leaving
+     * out "All" views, which list the same items as {@link AllTab}, and those the current user cannot see.
      */
-    private static @NonNull Map<String, Choice> choices() {
+    private static @NonNull Map<String, Choice> choices(@CheckForNull User user) {
         Map<String, Choice> choices = new LinkedHashMap<>();
         add(choices, Jenkins.get().getViews(), false);
-        User user = User.current();
         MyViewsProperty myViews = user == null ? null : user.getProperty(MyViewsProperty.class);
         if (myViews != null) {
             add(choices, myViews.getViews(), true);
@@ -293,7 +300,7 @@ public final class ViewTab extends ItemListTab {
      * the others.
      */
     static @NonNull List<Choice> choicesForCurrentUser() {
-        Map<String, Choice> choices = choices();
+        Map<String, Choice> choices = choices(User.current());
         DashboardUserProperty preferences = DashboardUserProperty.forCurrentUser();
         List<Choice> result = new ArrayList<>();
         if (preferences != null) {

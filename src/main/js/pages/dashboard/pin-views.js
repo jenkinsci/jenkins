@@ -1,5 +1,7 @@
 import Sortable, { AutoScroll } from "sortablejs/modular/sortable.core.esm.js";
 
+import behaviorShim from "@/util/behavior-shim";
+
 // Scrolls a long list while dragging a view to its edge
 Sortable.mount(new AutoScroll());
 
@@ -94,6 +96,9 @@ export function initPinViews(button) {
         newButton.focus();
       });
     }
+
+    // Tooltips, and the shadow of the sticky Save bar, for the dialog's contents and the buttons in its title bar
+    behaviorShim.applySubtree(content.closest("dialog"), true);
   });
 }
 

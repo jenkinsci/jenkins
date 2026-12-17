@@ -26,7 +26,7 @@ export function initTabs(tabs) {
       const overflowing = tabs.scrollWidth > tabs.clientWidth;
       if (overflowing && Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
         event.preventDefault();
-        tabs.scrollLeft += event.deltaY;
+        tabs.scrollLeft += event.deltaY * pixelsPer(event, tabs);
       }
     },
     { passive: false },
@@ -37,4 +37,20 @@ export function initTabs(tabs) {
     window.addEventListener("resize", update);
   }
   update();
+}
+
+// The height of a line, in pixels, as browsers that measure the wheel in pixels count one
+const LINE_HEIGHT = 16;
+
+/**
+ * The pixels in a unit of a wheel event's delta, which some browsers measure in lines or pages.
+ */
+function pixelsPer(event, tabs) {
+  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+    return LINE_HEIGHT;
+  }
+  if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+    return tabs.clientWidth;
+  }
+  return 1;
 }

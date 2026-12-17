@@ -36,6 +36,10 @@ import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.User;
 import java.util.Collection;
+import org.htmlunit.WebRequest;
+import org.htmlunit.HttpMethod;
+import hudson.model.View;
+import hudson.model.ListView;
 import java.util.List;
 import java.util.Map;
 import jenkins.model.Jenkins;
@@ -191,6 +195,38 @@ class DashboardUserPropertyTest {
         DashboardUserProperty property = User.getById("alice", false).getProperty(DashboardUserProperty.class);
         assertThat(property.getDefaultTab(), is("all"));
         assertThat(property.getItemsPerPage(), is(DashboardUserProperty.ALL_AT_ONCE));
+    }
+
+    @Test
+    void preferencesConfiguredByAnAdministratorOfferTheViewsTheUserPinned() throws Exception {
+        j.jenkins.addView(new ListView("team"));
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.READ, Item.READ, View.READ).everywhere().to("alice", "bob")
+                .grant(Jenkins.ADMINISTER).everywhere().to("admin"));
+        User.getById("admin", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-dashboard-page.flag", "true")));
+        DashboardUserProperty property = new DashboardUserProperty();
+        property.setPinnedViews(List.of("team"));
+        property.setDefaultTab("view-team");
+        User.getById("alice", false).addProperty(property);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            HtmlForm form = wc.goTo("user/alice/preferences/").getFormByName("config");
+            wc.waitForBackgroundJavaScript(10_000);
+            HtmlSelect defaultTab = form.getSelectByName("_.defaultTab");
+            assertThat(defaultTab.getOptions().stream().map(o -> o.getText()).toList(),
+                    contains("Default (Recent)", "Recent", "All", "team"));
+            assertThat(defaultTab.getSelectedOptions().get(0).getValueAttribute(), is("view-team"));
+            j.submit(form);
+        }
+        assertThat(User.getById("alice", false).getProperty(DashboardUserProperty.class).getDefaultTab(), is("view-team"));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            WebRequest request = new WebRequest(wc.createCrumbedUrl(
+                    "user/alice/descriptorByName/" + DashboardUserProperty.class.getName() + "/fillDefaultTabItems"),
+                    HttpMethod.POST);
+            assertThat(wc.getPage(request).getWebResponse().getStatusCode(), is(403));
+        }
     }
 
     @Test
