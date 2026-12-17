@@ -471,19 +471,28 @@ public class ClassicPluginStrategy implements PluginStrategy {
 
     /**
      * Selects the archives that {@link #expandAhead} can expand at the same time as each other:
-     * archives that are not linked or already expanded, and that do not share an expansion directory.
+     * archives that are not linked, and whose expansion directory is neither shared with another archive
+     * nor a plugin directory, comparing canonical paths. If a path cannot be made canonical, no archive is selected.
      */
     List<File> getArchivesToExpandAhead(Collection<File> archives) {
+        Set<File> pluginDirectories = new HashSet<>();
         Map<File, List<File>> byExpandDir = new LinkedHashMap<>();
-        for (File archive : archives) {
-            if (!isLinked(archive) && !archive.isDirectory()) {
-                byExpandDir.computeIfAbsent(getExpandDir(archive), k -> new ArrayList<>()).add(archive);
+        try {
+            for (File archive : archives) {
+                if (archive.isDirectory()) {
+                    pluginDirectories.add(archive.getCanonicalFile());
+                } else if (!isLinked(archive)) {
+                    byExpandDir.computeIfAbsent(getExpandDir(archive).getCanonicalFile(), k -> new ArrayList<>()).add(archive);
+                }
             }
+        } catch (IOException e) {
+            LOGGER.log(Level.FINE, "Not expanding plugin archives ahead of loading them", e);
+            return List.of();
         }
         List<File> result = new ArrayList<>();
-        for (List<File> sharing : byExpandDir.values()) {
-            if (sharing.size() == 1) {
-                result.add(sharing.get(0));
+        for (Map.Entry<File, List<File>> entry : byExpandDir.entrySet()) {
+            if (entry.getValue().size() == 1 && !pluginDirectories.contains(entry.getKey())) {
+                result.add(entry.getValue().get(0));
             }
         }
         return result;

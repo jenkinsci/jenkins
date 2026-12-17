@@ -471,10 +471,10 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                             TaskGraphBuilder g = new TaskGraphBuilder();
 
                             final Map<String, File> inspectedShortNames = new HashMap<>();
-                            final Map<File, TaskGraphBuilder.Handle> inspections = new HashMap<>();
+                            TaskGraphBuilder.Handle firstInspection = null;
 
                             for (final File arc : archives) {
-                                inspections.put(arc, g.followedBy().notFatal().attains(PLUGINS_LISTED).add("Inspecting plugin " + arc, new Executable() {
+                                TaskGraphBuilder.Handle inspection = g.followedBy().notFatal().attains(PLUGINS_LISTED).add("Inspecting plugin " + arc, new Executable() {
                                     @Override
                                     public void run(Reactor session1) throws Exception {
                                         try {
@@ -503,7 +503,10 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                                         inspectedShortNames.put(shortName, arc);
                                         return false;
                                     }
-                                }));
+                                });
+                                if (firstInspection == null) {
+                                    firstInspection = inspection;
+                                }
                             }
 
                             g.followedBy().attains(PLUGINS_LISTED).add("Checking cyclic dependencies", new Executable() {
@@ -557,10 +560,13 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                                 }
                             });
 
-                            // Plugins are inspected one at a time, but their archives can be expanded in parallel beforehand
-                            if (strategy instanceof ClassicPluginStrategy classic) {
+                            // Plugins are inspected one at a time, but their archives can be expanded in parallel beforehand.
+                            // Inspection starts once all of them are expanded, as inspecting a plugin can copy and expand others.
+                            // Only for the built-in strategy, as a subclass may expand archives elsewhere.
+                            if (strategy.getClass() == ClassicPluginStrategy.class && firstInspection != null) {
+                                ClassicPluginStrategy classic = (ClassicPluginStrategy) strategy;
                                 for (File arc : classic.getArchivesToExpandAhead(archives)) {
-                                    inspections.get(arc).requires(g.notFatal().attains(PLUGINS_LISTED)
+                                    firstInspection.requires(g.notFatal().attains(PLUGINS_LISTED)
                                             .add("Expanding plugin " + arc, session1 -> classic.expandAhead(arc)));
                                 }
                             }

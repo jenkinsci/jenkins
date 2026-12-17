@@ -30,6 +30,7 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -83,6 +84,30 @@ class ClassicPluginStrategyTest {
 
         assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, betaJpi, betaHpi, gamma, delta, epsilon)),
                 containsInAnyOrder(alpha, epsilon));
+    }
+
+    @Test
+    void archivesAreNotExpandedAheadIntoAPluginDirectoryOrThroughAnotherPath(@TempDir File root) throws IOException {
+        File plugins = Files.createDirectory(root.toPath().resolve("plugins")).toFile();
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File beta = Files.createDirectory(plugins.toPath().resolve("beta")).toFile();
+        File betaJpi = Files.createFile(plugins.toPath().resolve("beta.jpi")).toFile();
+        File gamma = Files.createFile(plugins.toPath().resolve("gamma.jpi")).toFile();
+        File alias;
+        try {
+            alias = Files.createSymbolicLink(root.toPath().resolve("alias"), plugins.toPath()).toFile();
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "needs symbolic links");
+            return;
+        }
+        File gammaThroughAlias = new File(alias, "gamma.hpi");
+        Files.createFile(plugins.toPath().resolve("gamma.hpi"));
+
+        PluginManager pluginManager = mock(PluginManager.class);
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, beta, betaJpi, gamma, gammaThroughAlias)),
+                containsInAnyOrder(alpha));
     }
 
     private DetachedPlugin findPlugin(String shortName, List<DetachedPlugin> list) {
