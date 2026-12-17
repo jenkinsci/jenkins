@@ -86,6 +86,8 @@ public abstract class ProgressiveRendering {
     private long lastNewsTime;
     private final SecurityContext securityContext;
     private final RequestImpl request;
+    /** the attributes of {@link #request}, which start empty and last as long as the computation, as they would for a request of its own */
+    private final Map<String, Object> attributes = new ConcurrentHashMap<>();
     /** just for logging */
     private final String uri;
     private long start;
@@ -96,7 +98,7 @@ public abstract class ProgressiveRendering {
     /** Constructor for subclasses. */
     protected ProgressiveRendering() {
         securityContext = SecurityContextHolder.getContext();
-        request = createMockRequest();
+        request = createMockRequest(attributes);
         uri = request.getRequestURI();
     }
 
@@ -128,6 +130,7 @@ public abstract class ProgressiveRendering {
             } finally {
                 SecurityContextHolder.setContext(orig);
                 setCurrentRequest(null);
+                attributes.clear();
                 LOG.log(Level.FINE, "{0} finished in {1}msec with status {2}", new Object[] {uri, System.currentTimeMillis() - start, status});
             }
             if (executorService instanceof ScheduledExecutorService) {
@@ -144,7 +147,7 @@ public abstract class ProgressiveRendering {
      * This is necessary because some model methods such as {@link AbstractItem#getUrl} behave differently when called from a request.
      */
     @java.lang.SuppressWarnings({"rawtypes", "unchecked"}) // public RequestImpl ctor requires List<AncestorImpl> yet AncestorImpl is not public! API design flaw
-    private static RequestImpl createMockRequest() {
+    private static RequestImpl createMockRequest(Map<String, Object> attributes) {
         RequestImpl currentRequest = (RequestImpl) Stapler.getCurrentRequest2();
         HttpServletRequest original = (HttpServletRequest) currentRequest.getRequest();
         final Map<String, Object> getters = new HashMap<>();
@@ -165,8 +168,6 @@ public abstract class ProgressiveRendering {
         List/*<AncestorImpl>*/ ancestors = currentRequest.ancestors;
         LOG.log(Level.FINER, "mocking ancestors {0} using {1}", new Object[] {ancestors, getters});
         TokenList tokens = currentRequest.tokens;
-        // attributes start empty and last as long as the computation, as they would for a request of its own
-        final Map<String, Object> attributes = new ConcurrentHashMap<>();
         return new RequestImpl(Stapler.getCurrent(), (HttpServletRequest) Proxy.newProxyInstance(ProgressiveRendering.class.getClassLoader(), new Class<?>[] {HttpServletRequest.class}, (proxy, method, args) -> {
             String m = method.getName();
             if (getters.containsKey(m)) {
