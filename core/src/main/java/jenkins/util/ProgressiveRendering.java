@@ -30,10 +30,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -163,10 +165,22 @@ public abstract class ProgressiveRendering {
         List/*<AncestorImpl>*/ ancestors = currentRequest.ancestors;
         LOG.log(Level.FINER, "mocking ancestors {0} using {1}", new Object[] {ancestors, getters});
         TokenList tokens = currentRequest.tokens;
+        // attributes start empty and last as long as the computation, as they would for a request of its own
+        final Map<String, Object> attributes = new ConcurrentHashMap<>();
         return new RequestImpl(Stapler.getCurrent(), (HttpServletRequest) Proxy.newProxyInstance(ProgressiveRendering.class.getClassLoader(), new Class<?>[] {HttpServletRequest.class}, (proxy, method, args) -> {
             String m = method.getName();
             if (getters.containsKey(m)) {
                 return getters.get(m);
+            } else if (m.equals("getAttribute")) {
+                return attributes.get((String) args[0]);
+            } else if (m.equals("getAttributeNames")) {
+                return Collections.enumeration(List.copyOf(attributes.keySet()));
+            } else if (m.equals("setAttribute") && args[1] != null) {
+                attributes.put((String) args[0], args[1]);
+                return null;
+            } else if (m.equals("setAttribute") || m.equals("removeAttribute")) {
+                attributes.remove((String) args[0]);
+                return null;
             } else { // TODO implement other methods as needed
                 throw new UnsupportedOperationException(m);
             }
