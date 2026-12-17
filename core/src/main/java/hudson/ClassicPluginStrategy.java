@@ -472,28 +472,30 @@ public class ClassicPluginStrategy implements PluginStrategy {
 
     /**
      * Selects the archives that {@link #expandAhead} can expand at the same time as each other and before
-     * any plugin is inspected: archives that are not linked, and whose expansion directory does not overlap
-     * a listed plugin or the expansion directory of another archive. Paths are compared canonically and
-     * ignoring case. If a path cannot be made canonical, no archive is selected.
+     * any plugin is inspected: archives whose expansion directory does not overlap a listed plugin or the
+     * expansion directory of another archive. Paths are compared both as given and canonically, ignoring case.
+     * No archive is selected if a path cannot be made canonical, or if a linked plugin or a plugin directory
+     * is listed, as when developing a plugin: those can refer to files anywhere.
      */
     List<File> getArchivesToExpandAhead(Collection<File> archives) {
         List<String> listed = new ArrayList<>();
-        Map<File, String> expandDirs = new LinkedHashMap<>();
+        Map<File, List<String>> expandDirs = new LinkedHashMap<>();
         try {
             for (File archive : archives) {
-                listed.add(comparablePath(archive));
-                if (!archive.isDirectory() && !isLinked(archive)) {
-                    expandDirs.put(archive, comparablePath(getExpandDir(archive)));
+                if (archive.isDirectory() || isLinked(archive)) {
+                    return List.of();
                 }
+                listed.addAll(comparablePaths(archive));
+                expandDirs.put(archive, comparablePaths(getExpandDir(archive)));
             }
         } catch (IOException e) {
             LOGGER.log(Level.FINE, "Not expanding plugin archives ahead of loading them", e);
             return List.of();
         }
         List<File> result = new ArrayList<>();
-        for (Map.Entry<File, String> entry : expandDirs.entrySet()) {
-            String expandDir = entry.getValue();
-            boolean overlaps = listed.stream().anyMatch(path -> overlap(path, expandDir))
+        for (Map.Entry<File, List<String>> entry : expandDirs.entrySet()) {
+            List<String> expandDir = entry.getValue();
+            boolean overlaps = overlap(listed, expandDir)
                     || expandDirs.entrySet().stream().anyMatch(other -> other != entry && overlap(other.getValue(), expandDir));
             if (!overlaps) {
                 result.add(entry.getKey());
@@ -503,11 +505,18 @@ public class ClassicPluginStrategy implements PluginStrategy {
     }
 
     /**
-     * The canonical path in lower case, so that paths differing only in case are taken as the same,
+     * The path as given and the canonical path, in lower case, so that a symbolic link is compared both
+     * where it is and where it points, and paths differing only in case are taken as the same,
      * as they are on some file systems.
      */
-    private static String comparablePath(File file) throws IOException {
-        return file.getCanonicalPath().toLowerCase(Locale.ROOT);
+    private static List<String> comparablePaths(File file) throws IOException {
+        return List.of(
+                file.toPath().toAbsolutePath().normalize().toString().toLowerCase(Locale.ROOT),
+                file.getCanonicalPath().toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean overlap(List<String> paths, List<String> others) {
+        return paths.stream().anyMatch(path -> others.stream().anyMatch(other -> overlap(path, other)));
     }
 
     private static boolean overlap(String path, String other) {
