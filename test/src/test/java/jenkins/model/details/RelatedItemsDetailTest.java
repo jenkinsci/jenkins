@@ -223,6 +223,32 @@ class RelatedItemsDetailTest {
         assertThat(page.querySelector("#main-panel a[href='published-report']"), notNullValue());
     }
 
+    @Test
+    void downstreamBuildsAreCountedWithoutLoadingThem() throws Exception {
+        FreeStyleProject upstream = j.createFreeStyleProject("upstream");
+        FreeStyleProject downstream = j.createFreeStyleProject("downstream");
+        fingerprinted(upstream, build -> "artifact");
+        fingerprinted(downstream, build -> "artifact");
+        FreeStyleBuild upstreamBuild = j.buildAndAssertSuccess(upstream);
+        int builds = DownstreamBuildsDetail.BUILDS_PER_PROJECT + 5;
+        for (int i = 0; i < builds; i++) {
+            j.buildAndAssertSuccess(downstream);
+        }
+        j.jenkins.rebuildDependencyGraph();
+        downstream._getRuns().purgeCache();
+
+        DownstreamBuildsDetail detail = new DownstreamBuildsDetail(upstreamBuild);
+        assertThat(detail.isEmpty(), is(false));
+        assertThat(detail.getDisplayName(), is(builds + " downstream builds"));
+        assertThat("shown on the page without loading the builds", downstream._getRuns().getLoadedBuilds().keySet(), empty());
+
+        List<RelatedItem> items = detail.getItems();
+        assertThat("the newest builds, then a link to the project for the others", items.size(), is(DownstreamBuildsDetail.BUILDS_PER_PROJECT + 1));
+        assertThat(items.get(0).getUrl(), is(downstream.getBuildByNumber(builds).getUrl()));
+        assertThat(items.get(items.size() - 1).getDisplayName(), is("5 more builds of downstream"));
+        assertThat(items.get(items.size() - 1).getUrl(), is(downstream.getUrl()));
+    }
+
     private record Builds(FreeStyleBuild upstream, FreeStyleBuild downstream) {}
 
     /**

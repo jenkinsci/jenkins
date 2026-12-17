@@ -24,7 +24,7 @@ THE SOFTWARE.
 
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout">
-  <j:if test="${!empty(it.items)}">
+  <j:if test="${!it.isEmpty()}">
     <l:dialog title="${it.displayName}">
       <div class="app-related-items">
         <j:forEach var="section" items="${it.sections}">

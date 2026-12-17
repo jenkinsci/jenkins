@@ -58,6 +58,17 @@ public abstract class RelatedItemsDetail extends Detail {
     }
 
     /**
+     * Whether there is nothing to list, so the detail isn't shown.
+     * Called when the page is rendered, while {@link #getItems()} is called only when the dialog opens:
+     * override it, and {@link #getDisplayName()}, when computing the entries is expensive.
+     *
+     * @return {@code true} if there are no entries
+     */
+    public boolean isEmpty() {
+        return getItems().isEmpty();
+    }
+
+    /**
      * The entries grouped by {@link RelatedItem#getSection()}: entries without a section first, under a {@code null}
      * key, then each section in the order it first appears.
      */
