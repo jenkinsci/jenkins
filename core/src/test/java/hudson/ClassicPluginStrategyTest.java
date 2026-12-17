@@ -87,7 +87,7 @@ class ClassicPluginStrategyTest {
     }
 
     @Test
-    void archivesAreNotExpandedAheadIntoAPluginDirectoryOrThroughAnotherPath(@TempDir File root) throws IOException {
+    void archivesAreNotExpandedAheadIntoADirectoryInUse(@TempDir File root) throws IOException {
         File plugins = Files.createDirectory(root.toPath().resolve("plugins")).toFile();
         File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
         File beta = Files.createDirectory(plugins.toPath().resolve("beta")).toFile();
@@ -102,11 +102,16 @@ class ClassicPluginStrategyTest {
         }
         File gammaThroughAlias = new File(alias, "gamma.hpi");
         Files.createFile(plugins.toPath().resolve("gamma.hpi"));
+        File delta = Files.createFile(plugins.toPath().resolve("delta.jpi")).toFile();
+        File deltaOtherCase = Files.createFile(plugins.toPath().resolve("Delta.hpi")).toFile();
+        File epsilonLinked = Files.createFile(Files.createDirectory(plugins.toPath().resolve("epsilon")).resolve("dev.jpl")).toFile();
+        File epsilon = Files.createFile(plugins.toPath().resolve("epsilon.jpi")).toFile();
 
         PluginManager pluginManager = mock(PluginManager.class);
         ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
 
-        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, beta, betaJpi, gamma, gammaThroughAlias)),
+        assertThat(strategy.getArchivesToExpandAhead(
+                        List.of(epsilonLinked, alpha, beta, betaJpi, gamma, gammaThroughAlias, delta, deltaOtherCase, epsilon)),
                 containsInAnyOrder(alpha));
     }
 

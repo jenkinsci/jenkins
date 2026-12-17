@@ -54,6 +54,7 @@ import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -470,19 +471,19 @@ public class ClassicPluginStrategy implements PluginStrategy {
     }
 
     /**
-     * Selects the archives that {@link #expandAhead} can expand at the same time as each other:
-     * archives that are not linked, and whose expansion directory is neither shared with another archive
-     * nor a plugin directory, comparing canonical paths. If a path cannot be made canonical, no archive is selected.
+     * Selects the archives that {@link #expandAhead} can expand at the same time as each other and before
+     * any plugin is inspected: archives that are not linked, and whose expansion directory does not overlap
+     * a listed plugin or the expansion directory of another archive. Paths are compared canonically and
+     * ignoring case. If a path cannot be made canonical, no archive is selected.
      */
     List<File> getArchivesToExpandAhead(Collection<File> archives) {
-        Set<File> pluginDirectories = new HashSet<>();
-        Map<File, List<File>> byExpandDir = new LinkedHashMap<>();
+        List<String> listed = new ArrayList<>();
+        Map<File, String> expandDirs = new LinkedHashMap<>();
         try {
             for (File archive : archives) {
-                if (archive.isDirectory()) {
-                    pluginDirectories.add(archive.getCanonicalFile());
-                } else if (!isLinked(archive)) {
-                    byExpandDir.computeIfAbsent(getExpandDir(archive).getCanonicalFile(), k -> new ArrayList<>()).add(archive);
+                listed.add(comparablePath(archive));
+                if (!archive.isDirectory() && !isLinked(archive)) {
+                    expandDirs.put(archive, comparablePath(getExpandDir(archive)));
                 }
             }
         } catch (IOException e) {
@@ -490,12 +491,27 @@ public class ClassicPluginStrategy implements PluginStrategy {
             return List.of();
         }
         List<File> result = new ArrayList<>();
-        for (Map.Entry<File, List<File>> entry : byExpandDir.entrySet()) {
-            if (entry.getValue().size() == 1 && !pluginDirectories.contains(entry.getKey())) {
-                result.add(entry.getValue().get(0));
+        for (Map.Entry<File, String> entry : expandDirs.entrySet()) {
+            String expandDir = entry.getValue();
+            boolean overlaps = listed.stream().anyMatch(path -> overlap(path, expandDir))
+                    || expandDirs.entrySet().stream().anyMatch(other -> other != entry && overlap(other.getValue(), expandDir));
+            if (!overlaps) {
+                result.add(entry.getKey());
             }
         }
         return result;
+    }
+
+    /**
+     * The canonical path in lower case, so that paths differing only in case are taken as the same,
+     * as they are on some file systems.
+     */
+    private static String comparablePath(File file) throws IOException {
+        return file.getCanonicalPath().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean overlap(String path, String other) {
+        return path.equals(other) || path.startsWith(other + File.separator) || other.startsWith(path + File.separator);
     }
 
     /**
