@@ -21,7 +21,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import jenkins.telemetry.Telemetry;
 import net.sf.json.JSONObject;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -35,11 +34,6 @@ class UserLanguagesTest {
     void setUp() {
         userLanguages = new UserLanguages();
         filter = new UserLanguages.AcceptLanguageFilter();
-        userLanguages.createContent();
-    }
-
-    @AfterEach
-    void tearDown() {
         userLanguages.createContent();
     }
 
