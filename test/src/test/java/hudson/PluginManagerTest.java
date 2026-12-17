@@ -963,6 +963,18 @@ class PluginManagerTest {
     }
 
     @Test
+    void updatesPageRendersCompletely() throws Throwable {
+        session.then(r -> {
+            try (JenkinsRule.WebClient wc = r.createWebClient()) {
+                HtmlPage page = wc.goTo("pluginManager/updates");
+                String html = page.getWebResponse().getContentAsString().strip();
+                assertTrue(html.endsWith("</html>"), "the Updates page is not cut off");
+                assertTrue(page.asNormalizedText().contains("No updates available"));
+            }
+        });
+    }
+
+    @Test
     @Issue("JENKINS-70794")
     void pluginsSearchReturnsAvailablePluginWithoutWikiUrl() throws Throwable {
         session.then(r -> {
