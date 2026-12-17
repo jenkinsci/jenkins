@@ -235,18 +235,31 @@ class RelatedItemsDetailTest {
             j.buildAndAssertSuccess(downstream);
         }
         j.jenkins.rebuildDependencyGraph();
+        downstream.getBuildByNumber(1).delete();
         downstream._getRuns().purgeCache();
 
         DownstreamBuildsDetail detail = new DownstreamBuildsDetail(upstreamBuild);
         assertThat(detail.isEmpty(), is(false));
-        assertThat(detail.getDisplayName(), is(builds + " downstream builds"));
+        assertThat("deleted builds are not counted", detail.getDisplayName(), is((builds - 1) + " downstream builds"));
         assertThat("shown on the page without loading the builds", downstream._getRuns().getLoadedBuilds().keySet(), empty());
 
         List<RelatedItem> items = detail.getItems();
         assertThat("the newest builds, then a link to the project for the others", items.size(), is(DownstreamBuildsDetail.BUILDS_PER_PROJECT + 1));
         assertThat(items.get(0).getUrl(), is(downstream.getBuildByNumber(builds).getUrl()));
-        assertThat(items.get(items.size() - 1).getDisplayName(), is("5 more builds of downstream"));
+        assertThat(items.get(items.size() - 1).getDisplayName(), is("4 more builds of downstream"));
         assertThat(items.get(items.size() - 1).getUrl(), is(downstream.getUrl()));
+    }
+
+    @Test
+    void downstreamBuildsThatWereAllDeletedAreNotShown() throws Exception {
+        Builds builds = upstreamAndDownstream();
+        for (FreeStyleBuild b : List.copyOf(builds.downstream.getParent().getBuilds())) {
+            b.delete();
+        }
+        newPages();
+
+        assertThat(new DownstreamBuildsDetail(builds.upstream).isEmpty(), is(true));
+        assertThat(detailsText(page(builds.upstream.getUrl(), false)), not(containsString("downstream build")));
     }
 
     private record Builds(FreeStyleBuild upstream, FreeStyleBuild downstream) {}
