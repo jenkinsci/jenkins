@@ -2,19 +2,76 @@ package hudson.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.withSettings;
 
 import hudson.EnvVars;
+import hudson.FeedAdapter;
 import hudson.Platform;
+import hudson.scm.ChangeLogSet;
+import jakarta.servlet.RequestDispatcher;
+import java.util.Collection;
+import java.util.GregorianCalendar;
+import java.util.List;
+import jenkins.model.Jenkins;
+import jenkins.scm.RunWithSCM;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
+import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.StaplerResponse2;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 class JobTest {
+
+    @Test
+    void rssChangelogSupportsNonAbstractBuildRuns() throws Exception {
+        Job job = mock(Job.class, Mockito.CALLS_REAL_METHODS);
+        Run run = mock(Run.class, withSettings().extraInterfaces(RunWithSCM.class));
+        ChangeLogSet changeLogSet = mock(ChangeLogSet.class);
+        ChangeLogSet.Entry entry = mock(ChangeLogSet.Entry.class);
+        User author = mock(User.class);
+        StaplerRequest2 request = mock(StaplerRequest2.class);
+        RequestDispatcher view = mock(RequestDispatcher.class);
+
+        doReturn(run).when(job).getLastBuild();
+        doReturn("test").when(job).getDisplayName();
+        doReturn("job/test/").when(job).getUrl();
+        doReturn(null).when(run).getPreviousBuild();
+        doReturn("job/test/42/").when(run).getUrl();
+        doReturn(new GregorianCalendar()).when(run).getTimestamp();
+        doReturn(List.of(changeLogSet)).when((RunWithSCM) run).getChangeSets();
+        doReturn(List.of(entry).iterator()).when(changeLogSet).iterator();
+        doReturn(changeLogSet).when(entry).getParent();
+        doReturn(run).when(changeLogSet).getRun();
+        doReturn("change").when(entry).getMsg();
+        doReturn("alice").when(author).toString();
+        doReturn(author).when(entry).getAuthor();
+        doReturn("atom").when(request).getParameter("flavor");
+        doReturn(view).when(request).getView(ArgumentMatchers.<Object>any(), Mockito.eq("/hudson/atom.jelly"));
+        StaplerResponse2 response = mock(StaplerResponse2.class);
+
+        try (MockedStatic<Jenkins> jenkinsStatic = mockStatic(Jenkins.class)) {
+            jenkinsStatic.when(Jenkins::get).thenReturn(mock(Jenkins.class));
+            job.doRssChangelog(request, response);
+        }
+
+        ArgumentCaptor<FeedAdapter> adapter = ArgumentCaptor.forClass(FeedAdapter.class);
+        ArgumentCaptor<Collection> entries = ArgumentCaptor.forClass(Collection.class);
+        Mockito.verify(request).setAttribute(Mockito.eq("adapter"), adapter.capture());
+        Mockito.verify(request).setAttribute(Mockito.eq("entries"), entries.capture());
+        Object item = entries.getValue().iterator().next();
+        assertEquals("#0 change (alice)", adapter.getValue().getEntryTitle(item));
+        assertEquals("job/test/42/changes#detail0", adapter.getValue().getEntryUrl(item));
+        assertDoesNotThrow(() -> adapter.getValue().getEntryTimestamp(item));
+    }
 
     @Test
     void testSetDisplayName() throws Exception {

@@ -4,7 +4,7 @@ import behaviorShim from "@/util/behavior-shim";
 import jenkins from "@/util/jenkins";
 
 let restrictWidth = (width) => {
-  const restricted = `min(${width}, 100%)`;
+  const restricted = `min(${width}, calc(100% - (var(--section-padding) * 2)))`;
   return CSS.supports("max-width", restricted) ? restricted : width;
 };
 
@@ -59,6 +59,13 @@ Dialog.prototype.init = function () {
   if (this.dialogType === "modal") {
     if (this.options.content != null) {
       content.appendChild(this.options.content);
+    }
+    if (this.options.titleActions && this.options.titleActions.length > 0) {
+      const actions = createElementFromHtml(
+        `<div class='jenkins-dialog__title__actions'></div>`,
+      );
+      this.options.titleActions.forEach((action) => actions.append(action));
+      title.append(actions);
     }
     if (this.options.hideCloseButton !== true) {
       const closeButton = createElementFromHtml(`
@@ -263,10 +270,19 @@ function renderOnDemandDialog(dialogId) {
       window.location.hash = hash;
     }
 
+    const form =
+      content.tagName === "FORM" ? content : content.querySelector("form");
+    let hasCancelButton = false;
+    if (form !== null) {
+      hasCancelButton = wireCancelButton(form) !== null;
+    }
+
     behaviorShim.applySubtree(content, false);
     dialog.modal(content, {
       maxWidth: "550px",
       title: title,
+      preventCloseOnOutsideClick: hasCancelButton,
+      hideCloseButton: hasCancelButton,
     });
   }
 
@@ -354,6 +370,7 @@ function init() {
           window.dialog.wizard(element.dataset.dialogUrl, {
             minWidth: "550px",
             preventCloseOnOutsideClick: true,
+            hideCloseButton: element.dataset.hideCloseButton === "true",
           });
         } else {
           renderOnDemandDialog(element.dataset.dialogId);
@@ -512,11 +529,13 @@ function focusAutofocusField(form) {
 }
 
 function wireCancelButton(form) {
-  const dialog = form.closest("dialog");
-  form.querySelector("[data-id=cancel]")?.addEventListener("click", (e) => {
+  const cancelButton = form.querySelector("[data-id=cancel]");
+  cancelButton?.addEventListener("click", (e) => {
     e.preventDefault();
+    const dialog = form.closest("dialog");
     dialog?.dispatchEvent(new Event("cancel"));
   });
+  return cancelButton;
 }
 
 function navigateToNextPage(url) {

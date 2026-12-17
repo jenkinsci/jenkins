@@ -1,7 +1,7 @@
 const ROW_SELECTOR = ".app-build-item--columns";
 const COLUMN_CLASS = "app-build-item__column";
 const HIDDEN_COLUMN_CLASS = `${COLUMN_CLASS}--hidden`;
-const ACTIONS_SELECTOR = ".app-temporary-list__item__actions";
+const ACTIONS_SELECTOR = ".jenkins-item-list__item__actions";
 const MEASURING_CLASS = "app-build-columns--measuring";
 
 /**
@@ -254,8 +254,17 @@ export function observeBuildColumns(container) {
     }
   }).observe(container);
 
-  // The layout itself only touches attributes, so this won't retrigger itself
-  new MutationObserver(layout).observe(container, {
+  // Lays out once per frame however many changes a refresh makes. The layout
+  // itself only touches attributes, so this won't retrigger itself.
+  let mutationFrame;
+  new MutationObserver(() => {
+    if (mutationFrame === undefined) {
+      mutationFrame = requestAnimationFrame(() => {
+        mutationFrame = undefined;
+        layout();
+      });
+    }
+  }).observe(container, {
     childList: true,
     characterData: true,
     subtree: true,
