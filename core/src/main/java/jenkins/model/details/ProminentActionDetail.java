@@ -1,5 +1,6 @@
 package jenkins.model.details;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.model.Job;
 import hudson.model.ProminentProjectAction;
@@ -20,25 +21,27 @@ public class ProminentActionDetail extends LinkDetail {
     }
 
     /**
-     * @return a detail for each prominent action of the job that has a link and a name
+     * @return a detail for each prominent action of the job that has an icon, a link and a name,
+     *     like the classic job page, which shows only prominent actions with an icon
      */
     public static @NonNull List<ProminentActionDetail> of(@NonNull Job<?, ?> job) {
         List<ProminentActionDetail> details = new ArrayList<>();
         for (ProminentProjectAction action : job.getActions(ProminentProjectAction.class)) {
+            String icon = iconOf(action);
             String displayName = action.getDisplayName();
             String urlName = action.getUrlName();
-            if (displayName != null && urlName != null) {
-                details.add(new ProminentActionDetail(job, iconOf(action), displayName, urlName));
+            if (icon != null && displayName != null && urlName != null) {
+                details.add(new ProminentActionDetail(job, icon, displayName, urlName));
             }
         }
         return details;
     }
 
+    @CheckForNull
     private static String iconOf(ProminentProjectAction action) {
         if (action instanceof IconSpec spec && spec.getIconClassName() != null) {
             return spec.getIconClassName();
         }
-        String iconFileName = action.getIconFileName();
-        return iconFileName != null ? iconFileName : "symbol-document-text";
+        return action.getIconFileName();
     }
 }

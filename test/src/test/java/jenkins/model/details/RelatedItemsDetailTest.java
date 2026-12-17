@@ -201,6 +201,13 @@ class RelatedItemsDetailTest {
                 .orElse(null);
         assertThat(link, notNullValue());
         assertThat(link.getAttribute("href"), endsWith("/" + p.getUrl() + "published-report"));
+        assertThat(
+                "like the classic job page, no detail for a prominent action without an icon",
+                page.querySelectorAll("a.jenkins-details__item").stream()
+                        .map(DomElement.class::cast)
+                        .filter(e -> e.getTextContent().contains("Data without a page"))
+                        .toList(),
+                empty());
     }
 
     @Test
@@ -413,7 +420,7 @@ class RelatedItemsDetailTest {
         @NonNull
         @Override
         public Collection<? extends Action> createFor(@NonNull FreeStyleProject target) {
-            return List.of(new PublishedReport());
+            return List.of(new PublishedReport(), new DataWithoutPage());
         }
     }
 
@@ -431,6 +438,26 @@ class RelatedItemsDetailTest {
         @Override
         public String getUrlName() {
             return "published-report";
+        }
+    }
+
+    /**
+     * A prominent action without an icon, such as one that only exposes data in the API.
+     */
+    public static class DataWithoutPage implements ProminentProjectAction {
+        @Override
+        public String getIconFileName() {
+            return null;
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Data without a page";
+        }
+
+        @Override
+        public String getUrlName() {
+            return "data";
         }
     }
 }
