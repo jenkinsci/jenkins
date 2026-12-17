@@ -60,6 +60,8 @@ import java.util.zip.ZipInputStream;
 import jenkins.model.Jenkins;
 import jenkins.security.UpdateSiteWarningsConfiguration;
 import jenkins.security.UpdateSiteWarningsMonitor;
+import net.sf.json.JSONArray;
+import net.sf.json.JSONObject;
 import org.apache.commons.io.FilenameUtils;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpStatus;
@@ -265,6 +267,52 @@ public class UpdateSiteTest {
         UpdateSite.Plugin variant = site.getPlugin("variant");
         assertNull(variant);
         assertEquals("https://www.jenkins.io/deprecations/variant/", site.getData().getDeprecations().get("variant").url);
+    }
+
+    @Test
+    void deprecationsFromCustomSiteIdWithoutDefaultSite() throws Exception {
+        UpdateSite mirror = getUpdateSite("/plugins/deprecations-update-center.json", "custom-mirror");
+        overrideUpdateSite(mirror);
+
+        UpdateSite.Plugin iconShim = mirror.getPlugin("icon-shim");
+        assertNotNull(iconShim);
+        assertTrue(iconShim.isDeprecated());
+        assertEquals("https://www.jenkins.io/deprecations/icon-shim/", iconShim.getDeprecation().url);
+
+        UpdateSite.Plugin tokenMacro = mirror.getPlugin("token-macro");
+        assertNotNull(tokenMacro);
+        assertTrue(tokenMacro.isDeprecated());
+        assertEquals("https://wiki.jenkins-ci.org/display/JENKINS/Token+Macro+Plugin", tokenMacro.getDeprecation().url);
+
+        UpdateSite.Plugin credentials = mirror.getPlugin("credentials");
+        assertNotNull(credentials);
+        assertFalse(credentials.isDeprecated());
+        assertNull(credentials.getDeprecation());
+
+        JenkinsRule.JSONWebResponse response = j.getJSON("pluginManager/pluginsSearch?query=icon-shim&limit=5");
+        JSONObject json = response.getJSONObject();
+        assertTrue(json.has("data"));
+        JSONArray plugins = json.getJSONArray("data");
+        assertEquals(1, plugins.size());
+        assertEquals("icon-shim", plugins.getJSONObject(0).getString("name"));
+        assertTrue(plugins.getJSONObject(0).has("deprecated"));
+    }
+
+    @Test
+    void deprecationsUseEnclosingSiteWhenDefaultHasDifferentData() throws Exception {
+        UpdateSite defaultSite = getUpdateSite("/plugins/available-update-center.json", UpdateCenter.ID_DEFAULT);
+        UpdateSite mirror = getUpdateSite("/plugins/deprecations-update-center.json", "custom-mirror");
+        overrideUpdateSite(defaultSite, mirror);
+
+        UpdateSite.Plugin iconShim = mirror.getPlugin("icon-shim");
+        assertNotNull(iconShim);
+        assertTrue(iconShim.isDeprecated());
+        assertEquals("https://www.jenkins.io/deprecations/icon-shim/", iconShim.getDeprecation().url);
+
+        assertTrue(Files.deleteIfExists(j.jenkins.getRootDir().toPath().resolve("updates").resolve(mirror.getId() + ".json")));
+        mirror.doInvalidateData();
+        assertFalse(iconShim.isDeprecated());
+        assertNull(iconShim.getDeprecation());
     }
 
     private UpdateSite getUpdateSite(String path) throws Exception {
