@@ -19,10 +19,13 @@ import hudson.model.Run;
 import hudson.model.User;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
+import java.net.URL;
 import java.util.List;
 import java.util.Map;
 import jenkins.management.Badge;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
+import org.htmlunit.HttpMethod;
+import org.htmlunit.WebRequest;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
@@ -120,6 +123,36 @@ class AnnotationsTest {
         assertThat(
                 ((DomElement) count.querySelector(".jenkins-visually-hidden")).getTextContent(),
                 is("3 annotations, most severe: Error"));
+    }
+
+    @Test
+    void collapsingTheCardInSeveralPagesKeepsItCollapsed() throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            for (int i = 0; i < 2; i++) {
+                toggleCollapse(wc, "&collapsed=true");
+            }
+            assertThat(isCollapsedFor("alice"), is(true));
+
+            toggleCollapse(wc, "&collapsed=false");
+            assertThat(isCollapsedFor("alice"), is(false));
+
+            toggleCollapse(wc, "");
+            assertThat("without the state, the pane is toggled", isCollapsedFor("alice"), is(true));
+        }
+    }
+
+    private void toggleCollapse(JenkinsRule.WebClient wc, String state) throws Exception {
+        WebRequest request = new WebRequest(new URL(j.getURL(), "toggleCollapse?paneId=annotations" + state), HttpMethod.POST);
+        wc.addCrumb(request);
+        wc.setRedirectEnabled(false);
+        wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+        wc.getPage(request);
+    }
+
+    private static boolean isCollapsedFor(String user) {
+        try (ACLContext ignored = ACL.as(User.getById(user, false))) {
+            return PaneStatusProperties.forCurrentUser().isCollapsed("annotations");
+        }
     }
 
     @Test

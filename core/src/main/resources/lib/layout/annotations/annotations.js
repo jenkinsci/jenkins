@@ -10,7 +10,7 @@ Behaviour.specify(
         return;
       }
       details.dataset.collapsed = String(collapsed);
-      fetch(details.dataset.toggleUrl, {
+      fetch(details.dataset.toggleUrl + "&collapsed=" + collapsed, {
         method: "post",
         headers: crumb.wrap({}),
         redirect: "manual",
