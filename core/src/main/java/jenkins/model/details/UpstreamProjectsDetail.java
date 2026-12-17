@@ -1,5 +1,6 @@
 package jenkins.model.details;
 
+import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.Nullable;
 import hudson.model.AbstractProject;
 import hudson.model.Actionable;
@@ -9,14 +10,15 @@ import java.util.List;
 /**
  * Displays upstream projects of a project (if any)
  */
-public class UpstreamProjectsDetail extends Detail {
+public class UpstreamProjectsDetail extends RelatedItemsDetail {
 
     public UpstreamProjectsDetail(Actionable object) {
         super(object);
     }
 
+    @Override
     public @Nullable String getIconClassName() {
-        if (getProjects().isEmpty()) {
+        if (getItems().isEmpty()) {
             return null;
         }
 
@@ -25,7 +27,7 @@ public class UpstreamProjectsDetail extends Detail {
 
     @Override
     public @Nullable String getDisplayName() {
-        int projectSize = getProjects().size();
+        int projectSize = getItems().size();
 
         if (projectSize == 1) {
             return "1 upstream project";
@@ -41,5 +43,10 @@ public class UpstreamProjectsDetail extends Detail {
 
         List<AbstractProject> projects = ((AbstractProject) getObject()).getUpstreamProjects();
         return projects.stream().filter(e -> e.hasPermission(Item.READ)).toList();
+    }
+
+    @Override
+    protected @NonNull List<RelatedItem> computeItems() {
+        return getProjects().stream().map(RelatedItem::of).toList();
     }
 }

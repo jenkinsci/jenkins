@@ -1,0 +1,95 @@
+package jenkins.model.details;
+
+import edu.umd.cs.findbugs.annotations.CheckForNull;
+import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.Util;
+import hudson.model.Actionable;
+import hudson.model.Computer;
+import hudson.model.Item;
+import hudson.model.Run;
+import java.net.URI;
+import java.net.URISyntaxException;
+import org.kohsuke.stapler.Stapler;
+import org.kohsuke.stapler.StaplerRequest2;
+
+/**
+ * A {@link Detail} with an icon and a text that links somewhere, such as an external dashboard or a report of the
+ * object it is shown for.
+ *
+ * <p>The link can be absolute ({@code https://sonar.example.com/…}), start with {@code /} to be relative to the
+ * Jenkins root URL, or be relative to the URL of the object, such as {@code htmlreports/Coverage/} for a job,
+ * like {@link hudson.model.Action#getUrlName()}.
+ *
+ * <pre>
+ * return List.of(new LinkDetail(run, "symbol-analytics", "Build scan", scanUrl));
+ * </pre>
+ *
+ * @since TODO
+ */
+public class LinkDetail extends Detail {
+
+    private final String iconClassName;
+    private final String displayName;
+    private final String href;
+
+    /**
+     * @param object the object the detail is shown for
+     * @param iconClassName the icon, such as {@code symbol-document-text}
+     * @param displayName the text of the link
+     * @param href where the detail links to: absolute, relative to the Jenkins root URL if it starts with {@code /},
+     *             or else relative to the URL of {@code object}
+     */
+    public LinkDetail(@NonNull Actionable object, @NonNull String iconClassName, @NonNull String displayName, @NonNull String href) {
+        super(object);
+        this.iconClassName = iconClassName;
+        this.displayName = displayName;
+        this.href = href;
+    }
+
+    @Override
+    public @NonNull String getIconClassName() {
+        return iconClassName;
+    }
+
+    @Override
+    public @NonNull String getDisplayName() {
+        return displayName;
+    }
+
+    @Override
+    public @CheckForNull String getLink() {
+        return resolve(getObject(), href);
+    }
+
+    /**
+     * Resolves a link the way {@link LinkDetail} does, to be used as an {@code href} in the current request.
+     */
+    static @CheckForNull String resolve(@NonNull Actionable object, @NonNull String href) {
+        try {
+            if (new URI(href).isAbsolute()) {
+                return href;
+            }
+        } catch (URISyntaxException e) {
+            return null;
+        }
+        StaplerRequest2 request = Stapler.getCurrentRequest2();
+        String contextPath = request != null ? request.getContextPath() : "";
+        if (href.startsWith("/")) {
+            return contextPath + href;
+        }
+        return Util.ensureEndsWith(contextPath + "/" + urlOf(object), "/") + href;
+    }
+
+    private static String urlOf(Actionable object) {
+        if (object instanceof Item item) {
+            return item.getUrl();
+        }
+        if (object instanceof Run<?, ?> run) {
+            return run.getUrl();
+        }
+        if (object instanceof Computer computer) {
+            return computer.getUrl();
+        }
+        return "";
+    }
+}
