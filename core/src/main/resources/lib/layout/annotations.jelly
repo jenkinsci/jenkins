@@ -1,0 +1,40 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
+  <st:documentation>
+    A card listing the annotations of a job, build or other object, the most severe first.
+    Renders nothing when the object has no annotations.
+    See jenkins.model.annotations.AnnotationFactory.
+
+    <st:attribute name="it" use="required" type="hudson.model.Actionable">
+      The object to show the annotations of.
+    </st:attribute>
+  </st:documentation>
+
+  <j:set var="annotations" value="${h.getAnnotationsFor(attrs.it)}" />
+  <j:if test="${!empty(annotations)}">
+    <div class="app-annotations">
+      <l:card title="${%Annotations}">
+        <ul class="app-annotations__list">
+          <j:forEach var="annotation" items="${annotations}">
+            <li class="app-annotations__item">
+              <div class="app-annotations__icon ${annotation.severityColorClass}">
+                <l:icon src="${annotation.iconClassName}" />
+              </div>
+              <div class="app-annotations__content">
+                <div class="app-annotations__title">
+                  <j:choose>
+                    <j:when test="${annotation.link != null}">
+                      <a href="${annotation.link}">${annotation.displayName}</a>
+                    </j:when>
+                    <j:otherwise>${annotation.displayName}</j:otherwise>
+                  </j:choose>
+                </div>
+                <st:include page="description.jelly" it="${annotation}" optional="true" />
+              </div>
+            </li>
+          </j:forEach>
+        </ul>
+      </l:card>
+    </div>
+  </j:if>
+</j:jelly>
