@@ -107,6 +107,23 @@ class ClassicPluginStrategyTest {
     }
 
     @Test
+    void archivesExpandedAlreadyAreNotExpandedAhead(@TempDir File plugins, @TempDir File workDir) throws IOException {
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File beta = Files.createFile(plugins.toPath().resolve("beta.jpi")).toFile();
+        File gamma = Files.createFile(plugins.toPath().resolve("gamma.jpi")).toFile();
+        File betaTimestamp = Files.createFile(Files.createDirectory(workDir.toPath().resolve("beta")).resolve(".timestamp2")).toFile();
+        assertTrue(betaTimestamp.setLastModified(beta.lastModified()));
+        File gammaTimestamp = Files.createFile(Files.createDirectory(workDir.toPath().resolve("gamma")).resolve(".timestamp2")).toFile();
+        assertTrue(gammaTimestamp.setLastModified(gamma.lastModified() - 10_000));
+
+        PluginManager pluginManager = mock(PluginManager.class);
+        when(pluginManager.getWorkDir()).thenReturn(workDir);
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, beta, gamma)), containsInAnyOrder(alpha, gamma));
+    }
+
+    @Test
     void noArchiveIsExpandedAheadWithLinkedPluginsOrPluginDirectories(@TempDir File plugins) throws IOException {
         File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
         File linked = Files.createFile(plugins.toPath().resolve("beta.jpl")).toFile();

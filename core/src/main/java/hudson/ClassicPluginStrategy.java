@@ -473,7 +473,8 @@ public class ClassicPluginStrategy implements PluginStrategy {
     /**
      * Selects the archives that {@link #expandAhead} can expand at the same time as each other and before
      * any plugin is inspected: archives whose expansion directory does not overlap a listed plugin or the
-     * expansion directory of another archive. Paths are compared both as given and canonically, ignoring case.
+     * expansion directory of another archive, and that are not expanded already.
+     * Paths are compared both as given and canonically, ignoring case.
      * No archive is selected if a path is invalid or cannot be made canonical, or if a linked plugin or a plugin directory
      * is listed, as when developing a plugin: those can refer to files anywhere.
      */
@@ -497,7 +498,8 @@ public class ClassicPluginStrategy implements PluginStrategy {
             List<String> expandDir = entry.getValue();
             boolean overlaps = overlap(listed, expandDir)
                     || expandDirs.entrySet().stream().anyMatch(other -> other != entry && overlap(other.getValue(), expandDir));
-            if (!overlaps) {
+            // an archive expanded already needs no task
+            if (!overlaps && !isExpanded(entry.getKey(), getExpandDir(entry.getKey()))) {
                 result.add(entry.getKey());
             }
         }
@@ -536,15 +538,23 @@ public class ClassicPluginStrategy implements PluginStrategy {
     }
 
     /**
+     * Whether the archive was expanded into the directory since it last changed.
+     */
+    private static boolean isExpanded(File archive, File destDir) {
+        File explodeTime = new File(destDir, ".timestamp2");
+        return explodeTime.exists() && explodeTime.lastModified() == archive.lastModified();
+    }
+
+    /**
      * Explodes the plugin into a directory, if necessary.
      */
     private static void explode(File archive, File destDir) throws IOException {
         Util.createDirectories(Util.fileToPath(destDir));
 
-        // timestamp check
+        if (isExpanded(archive, destDir)) {
+            return;
+        }
         File explodeTime = new File(destDir, ".timestamp2");
-        if (explodeTime.exists() && explodeTime.lastModified() == archive.lastModified())
-            return; // no need to expand
 
         // delete the contents so that old files won't interfere with new files
         Util.deleteRecursive(destDir);
