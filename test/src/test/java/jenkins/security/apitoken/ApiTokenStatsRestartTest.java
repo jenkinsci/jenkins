@@ -118,8 +118,6 @@ class ApiTokenStatsRestartTest {
                    HtmlSpan useCounterSpan = configWithStats.getDocumentElement().getOneHtmlElementByAttribute("span", "class", "token-use-counter");
                    assertThat(useCounterSpan.getTextContent(), containsString("" + NUM_CALL_WITH_TOKEN));
 
-                   File apiTokenStatsFile = new File(u.getUserFolder(), "apiTokenStats.xml");
-                   assertTrue(apiTokenStatsFile.exists(), "apiTokenStats.xml file should exist");
            });
 
         sessions.then(j -> {
@@ -127,6 +125,10 @@ class ApiTokenStatsRestartTest {
 
                 User u = User.getById("foo", false);
                 assertNotNull(u);
+
+                // token uses not yet written when the first session stopped are written as Jenkins stops
+                File apiTokenStatsFile = new File(u.getUserFolder(), "apiTokenStats.xml");
+                assertTrue(apiTokenStatsFile.exists(), "apiTokenStats.xml file should exist");
 
                 WebClient wc = j.createWebClient().login(u.getId());
                 checkUserIsConnected(wc, u.getId());

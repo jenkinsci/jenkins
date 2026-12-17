@@ -11,7 +11,7 @@ $border-radius: 19px;
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  background: var(--table-background);
+  background: var(--elevation-2-background);
   border-radius: $border-radius;
   padding: 2px;
   margin-bottom: var(--section-padding);
@@ -20,7 +20,7 @@ $border-radius: 19px;
     content: "";
     position: absolute;
     inset: 0;
-    border: var(--jenkins-border-width) solid var(--card-border-color);
+    border: var(--jenkins-border);
     border-radius: inherit;
     pointer-events: none;
   }
@@ -68,7 +68,7 @@ $border-radius: 19px;
   &::before {
     background-clip: padding-box;
     background-color: var(--tabs-item-background--selected) !important;
-    border: var(--jenkins-border--subtle) !important;
+    border: var(--jenkins-border) !important;
   }
 
   &::after {
@@ -87,35 +87,62 @@ $border-radius: 19px;
   padding: 0;
 }
 
-.app-build-tabs {
+.jenkins-tabs {
   position: relative;
   display: inline-flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 0.25rem;
 
   @media (width <= 1200px) {
     justify-content: start;
   }
 
-  &::before {
-    content: "";
+  @media (width < 740px) {
+    flex-wrap: nowrap;
+    max-width: calc(100% + (var(--section-padding) * 2));
+    margin-inline: calc(var(--section-padding) * -1);
+    margin-top: -0.375rem;
+    padding: 0.375rem var(--section-padding);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  &__pill {
     position: absolute;
-    inset: 0;
-    border: var(--jenkins-border--subtle);
-    border-radius: 22px;
-    opacity: 0;
-    transition: var(--standard-transition);
-  }
-
-  &:hover::before {
-    opacity: 1;
-    inset: -4px;
-    background: var(--card-background);
-  }
-
-  a {
+    top: 0;
+    left: 0;
     border-radius: 100px;
+    background: var(--button-background);
+    border: var(--jenkins-border);
+    box-shadow:
+      inset 0 10px 10px color-mix(in sRGB, white 1.5%, transparent),
+      var(--elevation-2-box-shadow);
+    transition: var(--standard-transition);
+    transition-timing-function: ease-out;
+  }
+
+  &__tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1ch;
+    min-height: var(--control-height);
+    padding: 0.4375rem 1rem;
+    border-radius: 100px;
+    font-size: var(--font-size-sm);
+    font-weight: normal;
+    white-space: nowrap;
+    color: color-mix(
+      in sRGB,
+      var(--text-color-secondary) 75%,
+      var(--text-color)
+    ) !important;
+    text-decoration: none !important;
+    outline: none;
+    transition:
+      font-weight var(--standard-transition),
+      color var(--standard-transition);
 
     svg {
       width: 1rem;
@@ -126,35 +153,65 @@ $border-radius: 19px;
       }
     }
 
-    &:not(.jenkins-button--tertiary) {
-      pointer-events: none;
-      font-weight: var(--font-bold-weight);
+    .jenkins-badge {
+      margin-right: -0.3125rem;
     }
 
-    &.jenkins-button--tertiary {
+    &:hover {
+      color: var(--text-color) !important;
+    }
+
+    &--selected {
+      pointer-events: none;
+      font-weight: var(--font-bold-weight);
+      color: var(--text-color) !important;
+      background: var(--button-background);
+      box-shadow:
+        inset 0 0 0 var(--jenkins-border-width) var(--jenkins-border-color),
+        var(--elevation-2-box-shadow);
+    }
+
+    &:focus-visible {
+      box-shadow: var(--focus-ring--keyboard);
+    }
+  }
+
+  &--sliding &__tab {
+    &--selected {
+      background: none;
+      box-shadow: none;
+    }
+
+    &:not(.jenkins-tabs__current) {
+      font-weight: normal;
       color: color-mix(
         in sRGB,
         var(--text-color-secondary) 75%,
         var(--text-color)
       ) !important;
-
-      &::before,
-      &::after {
-        inset: 3px;
-      }
     }
 
-    &:hover {
+    &.jenkins-tabs__current {
+      font-weight: var(--font-bold-weight);
       color: var(--text-color) !important;
-
-      &::before,
-      &::after {
-        inset: 1.5px;
-      }
     }
 
-    .jenkins-badge {
-      margin-right: -0.25rem;
+    &:focus-visible {
+      box-shadow: var(--focus-ring--keyboard);
+    }
+  }
+
+  &__label {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+
+    &::after {
+      content: attr(data-label);
+      height: 0;
+      overflow: hidden;
+      visibility: hidden;
+      font-weight: var(--font-bold-weight);
     }
   }
 }
