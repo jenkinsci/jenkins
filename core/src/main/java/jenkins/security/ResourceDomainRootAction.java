@@ -156,14 +156,16 @@ public class ResourceDomainRootAction implements UnprotectedRootAction {
             String safeRestOfPath = sanitizeRedirectPath(restOfPath);
 
             StringBuilder sb = new StringBuilder();
-            sb.append(Jenkins.get().getRootUrl());
+            // getRootUrl() already ends in '/'. Strip any leading '/' from the
+            // relative path so the redirect never contains an empty path segment
+            // (e.g. https://ci.example/jenkins//job/...), which some proxies and
+            // servlet containers reject, preventing the resource URL from renewing.
+            String rootUrl = Jenkins.get().getRootUrl();
+            sb.append(rootUrl);
+            String urlPart = safeUrl.startsWith("/") ? safeUrl.substring(1) : safeUrl;
+            sb.append(urlPart);
 
-            if (!safeUrl.startsWith("/")) {
-                sb.append('/');
-            }
-            sb.append(safeUrl);
-
-            if (safeUrl.isEmpty() || safeUrl.charAt(safeUrl.length() - 1) != '/') {
+            if (!sb.toString().endsWith("/")) {
                 sb.append('/');
             }
             if (safeRestOfPath.startsWith("/")) {
