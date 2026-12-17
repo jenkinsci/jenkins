@@ -5,11 +5,13 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasSize;
 
+import hudson.model.Action;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.InvisibleAction;
 import hudson.model.User;
 import hudson.slaves.DumbSlave;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
@@ -18,6 +20,7 @@ import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 /**
@@ -47,13 +50,20 @@ class LegacyCardTest {
     }
 
     @Test
-    void disabledJobShowsCard() throws Exception {
+    void disabledJobHasNoCard() throws Exception {
         FreeStyleProject p = j.createFreeStyleProject();
         p.disable();
 
+        assertThat(legacyCards(p.getUrl()), empty());
+    }
+
+    @Test
+    void jobWithActionFragmentShowsCard() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+
         List<DomNode> cards = legacyCards(p.getUrl());
         assertThat(cards, hasSize(1));
-        assertThat(cards.get(0).getTextContent(), containsString("This project is currently disabled"));
+        assertThat(cards.get(0).getTextContent(), containsString("Job fragment from an action"));
     }
 
     @Test
@@ -94,4 +104,17 @@ class LegacyCardTest {
     }
 
     public static class LegacySummaryAction extends InvisibleAction {}
+
+    @TestExtension("jobWithActionFragmentShowsCard")
+    public static class LegacyJobActionFactory extends TransientActionFactory<FreeStyleProject> {
+        @Override
+        public Class<FreeStyleProject> type() {
+            return FreeStyleProject.class;
+        }
+
+        @Override
+        public Collection<? extends Action> createFor(FreeStyleProject target) {
+            return List.of(new LegacySummaryAction());
+        }
+    }
 }
