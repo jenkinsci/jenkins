@@ -1,0 +1,272 @@
+@use "../../../scss/abstracts/mixins";
+
+#artifacts-zip[hidden] {
+  display: none;
+}
+
+.app-artifacts {
+  display: flex;
+  flex-direction: column;
+
+  [hidden] {
+    display: none !important;
+  }
+
+  &__path {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    margin: 0 0 0.875rem -0.5rem;
+    overflow-wrap: anywhere;
+
+    @media (width >= 600px) {
+      margin-top: -0.4375rem;
+    }
+
+    a,
+    span[aria-current] {
+      display: flex;
+      align-items: center;
+      min-height: 1.75rem;
+      padding: 0.25rem 0.5rem;
+      font-weight: var(--font-bold-weight);
+    }
+
+    a {
+      @include mixins.item($border: false);
+
+      --item-background: transparent;
+
+      color: var(--text-color-secondary);
+      font-weight: var(--font-bold-weight);
+
+      &:hover,
+      &:focus-visible {
+        color: var(--text-color);
+      }
+    }
+  }
+
+  &__separator {
+    width: 1rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    mask-size: contain;
+    mask-position: center;
+    mask-repeat: no-repeat;
+    mask-image: url("../../../images/svgs/mask-breadcrumbs__separator.svg");
+    background: color-mix(
+      in sRGB,
+      var(--text-color-secondary) 30%,
+      transparent
+    );
+    margin-inline: -0.125rem;
+
+    @media (prefers-contrast: more) {
+      background: var(--text-color);
+    }
+  }
+
+  &__note {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0 0 0.875rem;
+    color: var(--text-color-secondary);
+
+    .jenkins-button {
+      min-height: 2rem;
+    }
+  }
+
+  &__item {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    gap: 0 1rem;
+    min-height: 2.875rem;
+    padding-inline-start: 0.875rem;
+
+    // Space for the actions of files, so sizes line up with the folders above them
+    .jenkins-item-list__item__actions {
+      position: relative;
+      z-index: 1;
+      min-width: calc(2.375rem * 3);
+      justify-content: flex-end;
+      padding-inline: 0 0.375rem;
+
+      .jenkins-button {
+        min-height: 2.25rem;
+      }
+
+      &:empty {
+        display: flex;
+      }
+    }
+
+    &--skeleton {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+  }
+
+  &__icon {
+    display: flex;
+    color: var(--text-color-secondary);
+
+    svg {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
+  }
+
+  &__name {
+    display: flex;
+    align-items: baseline;
+    gap: 0.625rem;
+    min-width: 0;
+    padding-block: 0.625rem;
+
+    // The name wins over its folder, which is cut short first
+    .jenkins-item-list__item__label {
+      display: block;
+      flex-shrink: 0;
+      max-width: 100%;
+      min-height: 0;
+      font-weight: var(--font-bold-weight);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  &__folder {
+    min-width: 0;
+    color: var(--text-color-secondary);
+    font-size: var(--font-size-xs);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
+  }
+
+  &__meta,
+  &__date {
+    color: var(--text-color-secondary);
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-align: right;
+  }
+
+  &__date {
+    min-width: 9rem;
+  }
+
+  @media (width <= 800px) {
+    &__item {
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      gap: 0 0.75rem;
+
+      .jenkins-item-list__item__actions {
+        min-width: 0;
+      }
+    }
+
+    &__name {
+      flex-direction: column;
+      gap: 0.125rem;
+    }
+
+    &__folder {
+      max-width: 100%;
+    }
+
+    &__date {
+      display: none;
+    }
+  }
+
+  &__skeleton-icon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  &__skeleton-text {
+    width: min(16rem, 60%);
+    height: 1rem;
+  }
+
+  &__more {
+    display: flex;
+    justify-content: center;
+    margin-bottom: var(--section-padding);
+  }
+}
+
+.app-artifacts__preview {
+  // Height of the text a file is shown in
+  --app-artifacts-preview-height: calc(100vh - 15rem);
+
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+
+  &-body {
+    min-height: 6rem;
+
+    &[aria-busy="true"] {
+      border-radius: var(--form-input-border-radius);
+      background: var(--button-background);
+    }
+
+    // Transparent and small images need something to sit on
+    &:has(img) {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      border-radius: var(--form-input-border-radius);
+      background: var(--button-background);
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+      max-height: calc(100vh - 13rem);
+      margin: 0 auto;
+      border-radius: calc(var(--form-input-border-radius) / 2);
+    }
+  }
+
+  &-text {
+    box-sizing: border-box;
+    margin: 0;
+    max-height: var(--app-artifacts-preview-height);
+    overflow: auto;
+    padding: 0.875rem 1rem;
+    border-radius: var(--form-input-border-radius);
+    background: var(--pre-background);
+    color: var(--text-color);
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-xs);
+    line-height: 1.6;
+    white-space: pre;
+    tab-size: 4;
+  }
+
+  &-message {
+    margin: 0.75rem 0 0;
+    color: var(--text-color-secondary);
+  }
+}
+
+// Small screens give the dialog less room around the preview
+@media (width <= 800px) {
+  .app-artifacts__preview {
+    --app-artifacts-preview-height: calc(100dvh - 20rem);
+  }
+
+  .app-artifacts__preview-body img {
+    max-height: calc(100dvh - 18rem);
+  }
+}

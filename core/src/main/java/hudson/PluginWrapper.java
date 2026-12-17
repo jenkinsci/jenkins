@@ -719,8 +719,18 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
      * Returns the version number of this plugin
      */
     public VersionNumber getVersionNumber() {
-        return new VersionNumber(getVersion());
+        VersionNumber v = versionNumber;
+        if (v == null) {
+            v = new VersionNumber(getVersion());
+            versionNumber = v;
+        }
+        return v;
     }
+
+    /**
+     * The parsed {@link #getVersion()}, which update site warnings and plugin listings compare many times.
+     */
+    private transient volatile VersionNumber versionNumber;
 
     /**
      * Returns true if the version of this plugin is older than the given version.

@@ -77,10 +77,12 @@ import jenkins.model.Loadable;
 import jenkins.model.ModelObjectWithContextMenu;
 import jenkins.scm.RunWithSCM;
 import jenkins.search.SearchGroup;
+import jenkins.security.ApiTokenProperty;
 import jenkins.security.HMACConfidentialKey;
 import jenkins.security.ImpersonatingUserDetailsService2;
 import jenkins.security.LastGrantedAuthoritiesProperty;
 import jenkins.security.UserDetailsCache;
+import jenkins.security.apitoken.ApiTokenStats;
 import jenkins.util.SystemProperties;
 import jenkins.widgets.BuildListTable;
 import org.jenkinsci.Symbol;
@@ -926,6 +928,12 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
     public void delete() throws IOException {
         String idKey = idStrategy().keyFor(id);
         AllUsers.remove(id);
+        ApiTokenProperty apiTokenProperty = getProperty(ApiTokenProperty.class);
+        ApiTokenStats apiTokenStats = apiTokenProperty == null ? null : apiTokenProperty.getTokenStats();
+        if (apiTokenStats != null) {
+            // so that token uses, now or still to come, do not create the folder again
+            apiTokenStats.retire();
+        }
         Util.deleteRecursive(getUserFolderFor(id));
         UserDetailsCache.get().invalidate(idKey);
     }
