@@ -474,7 +474,7 @@ public class ClassicPluginStrategy implements PluginStrategy {
      * Selects the archives that {@link #expandAhead} can expand at the same time as each other and before
      * any plugin is inspected: archives whose expansion directory does not overlap a listed plugin or the
      * expansion directory of another archive. Paths are compared both as given and canonically, ignoring case.
-     * No archive is selected if a path cannot be made canonical, or if a linked plugin or a plugin directory
+     * No archive is selected if a path is invalid or cannot be made canonical, or if a linked plugin or a plugin directory
      * is listed, as when developing a plugin: those can refer to files anywhere.
      */
     List<File> getArchivesToExpandAhead(Collection<File> archives) {
@@ -488,7 +488,7 @@ public class ClassicPluginStrategy implements PluginStrategy {
                 listed.addAll(comparablePaths(archive));
                 expandDirs.put(archive, comparablePaths(getExpandDir(archive)));
             }
-        } catch (IOException e) {
+        } catch (IOException | InvalidPathException e) {
             LOGGER.log(Level.FINE, "Not expanding plugin archives ahead of loading them", e);
             return List.of();
         }

@@ -120,6 +120,16 @@ class ClassicPluginStrategyTest {
     }
 
     @Test
+    void noArchiveIsExpandedAheadWithAnInvalidPath(@TempDir File plugins) throws IOException {
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File invalid = new File(plugins, "beta\0.jpi");
+
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(mock(PluginManager.class));
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, invalid)), empty());
+    }
+
+    @Test
     void archivesAreNotExpandedAheadIntoADirectoryInUse(@TempDir File root) throws IOException {
         File plugins = Files.createDirectory(root.toPath().resolve("plugins")).toFile();
         File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
