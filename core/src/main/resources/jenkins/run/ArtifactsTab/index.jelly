@@ -1,0 +1,108 @@
+<!--
+The MIT License
+
+Copyright (c) 2026, Jenkins project contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+-->
+
+<!-- The artifacts of a build. The files are listed in the browser, so this page doesn't read the artifact storage. -->
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout">
+  <l:run-subpage>
+    <!-- rootURL is set by the layout -->
+    <j:set var="artifactsUrl" value="${rootURL}/${it.object.url}artifact/" />
+
+    <l:app-bar title="${it.displayName}">
+      <l:search-bar id="artifacts-search" ariaLabel="${%Search artifacts}"
+                    value="${request2.getParameter('q')}" />
+      <!-- downloads the build, so on a folder's page it is hidden until it leads to the folder -->
+      <a class="jenkins-button" id="artifacts-zip" href="${artifactsUrl}*zip*/archive.zip"
+         hidden="${path.isEmpty() ? null : 'hidden'}"
+         data-all-text="${%Download all}" data-folder-text="${%Download folder}">
+        <l:icon src="symbol-download" />
+        <span>${%Download all}</span>
+      </a>
+    </l:app-bar>
+
+    <div id="artifacts" class="app-artifacts"
+         data-url="${artifactsUrl}"
+         data-path="${path}"
+         data-building="${it.object.building}"
+         data-fingerprints="${app.fingerprintMap.ready}">
+
+      <nav class="app-artifacts__path" id="artifacts-path" aria-label="${%Folder}" hidden="true" />
+
+      <p class="app-artifacts__note" id="artifacts-building" hidden="true">
+        <span>${%building}</span>
+        <button type="button" class="jenkins-button jenkins-button--tertiary" id="artifacts-refresh">
+          <l:icon src="symbol-refresh" />
+          ${%Refresh}
+        </button>
+      </p>
+      <p class="app-artifacts__note" id="artifacts-truncated" hidden="true" data-text="${%truncated}" />
+      <p class="app-artifacts__note" id="artifacts-results" hidden="true" aria-live="polite" />
+
+      <div class="jenkins-item-list app-artifacts__list" id="artifacts-list" aria-busy="true">
+        <j:forEach begin="1" end="4" var="i">
+          <div class="jenkins-item-list__item app-artifacts__item app-artifacts__item--skeleton">
+            <div class="app-artifacts__icon"><div class="jenkins-item-list__skeleton app-artifacts__skeleton-icon" /></div>
+            <div class="app-artifacts__name"><div class="jenkins-item-list__skeleton app-artifacts__skeleton-text" /></div>
+          </div>
+        </j:forEach>
+      </div>
+
+      <div class="app-artifacts__more" id="artifacts-more" hidden="true">
+        <button type="button" class="jenkins-button">${%Show more}</button>
+      </div>
+
+      <div class="app-artifacts__notice" id="artifacts-empty" hidden="true"><l:notice title="${%No artifacts}" icon="symbol-cube" /></div>
+      <div class="app-artifacts__notice" id="artifacts-nomatch" hidden="true"><l:notice title="${%No artifacts match}" icon="symbol-search" /></div>
+      <div class="app-artifacts__notice" id="artifacts-missing" hidden="true"><l:notice title="${%missing}" icon="symbol-folder" /></div>
+      <div class="app-artifacts__notice" id="artifacts-error" hidden="true">
+        <l:notice title="${%error}" icon="symbol-warning-outline">
+          <button type="button" class="jenkins-button" id="artifacts-retry">${%Try again}</button>
+        </l:notice>
+      </div>
+
+      <!-- Text and symbols for the rows, which are rendered in the browser -->
+      <template id="artifacts-i18n"
+                data-root="${%Artifacts}"
+                data-file="${%oneFile}"
+                data-files="${%files}"
+                data-results="${%results}"
+                data-results-shown="${%resultsShown}"
+                data-view="${%View as plain text}"
+                data-preview="${%Preview}"
+                data-download="${%Download}"
+                data-fingerprint="${%View fingerprint}"
+                data-preview-truncated="${%previewTruncated}"
+                data-preview-failed="${%previewFailed}"
+                data-open="${%Open in new tab}" />
+      <template data-icon="folder"><l:icon src="symbol-folder" /></template>
+      <template data-icon="file"><l:icon src="symbol-document-text" /></template>
+      <template data-icon="view"><l:icon src="symbol-view" /></template>
+      <template data-icon="download"><l:icon src="symbol-download" /></template>
+      <template data-icon="fingerprint"><l:icon src="symbol-fingerprint" /></template>
+      <template data-icon="open"><l:icon src="symbol-external" /></template>
+    </div>
+    <link rel="stylesheet" href="${resURL}/jsbundles/pages/run/artifacts.css" type="text/css" />
+    <script src="${resURL}/jsbundles/pages/run/artifacts.js" type="text/javascript" defer="true" />
+  </l:run-subpage>
+</j:jelly>
