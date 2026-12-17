@@ -86,6 +86,12 @@ class AnnotationsTest {
         assertThat(
                 ((DomElement) card.querySelector(".app-annotations__icon")).getAttribute("class"),
                 containsString("jenkins-!-danger-color"));
+        assertThat(
+                "the severity is told to screen readers, not only by color and icon",
+                card.querySelectorAll(".app-annotations__icon .jenkins-visually-hidden").stream()
+                        .map(e -> e.getTextContent().strip())
+                        .toList(),
+                contains("Error", "Warning", "Information"));
         DomElement link = card.querySelector(".app-annotations__title a");
         assertThat(link.getTextContent().strip(), is("Build info"));
         assertThat(link.getAttribute("href"), is("https://example.com/info"));
@@ -108,9 +114,12 @@ class AnnotationsTest {
         assertThat(details.hasAttribute("open"), is(false));
         assertThat(details.getAttribute("data-collapsed"), is("true"));
         DomElement count = details.querySelector(".app-annotations__count");
-        assertThat(count.getTextContent().strip(), is("3"));
+        assertThat(((DomElement) count.querySelector(".app-annotations__number")).getTextContent(), is("3"));
         assertThat(count.getAttribute("title"), is("3 annotations"));
         assertThat(count.getAttribute("class"), containsString("jenkins-!-danger-color"));
+        assertThat(
+                ((DomElement) count.querySelector(".jenkins-visually-hidden")).getTextContent(),
+                is("3 annotations, most severe: Error"));
     }
 
     @Test

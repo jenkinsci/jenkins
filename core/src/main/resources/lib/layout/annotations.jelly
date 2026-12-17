@@ -26,8 +26,8 @@
             ${%Annotations}
           </span>
           <span class="app-annotations__count ${mostSevere.severityColorClass}" title="${%count(annotations.size())}">
-            <l:icon src="${mostSevere.iconClassName}" />
-            ${annotations.size()}
+            <l:icon src="${mostSevere.iconClassName}" alt="${%summary(annotations.size(), mostSevere.severityDisplayName)}" />
+            <span class="app-annotations__number" aria-hidden="true">${annotations.size()}</span>
           </span>
         </summary>
         <div class="jenkins-card__content">
@@ -35,7 +35,7 @@
             <j:forEach var="annotation" items="${annotations}">
               <li class="app-annotations__item">
                 <div class="app-annotations__icon ${annotation.severityColorClass}">
-                  <l:icon src="${annotation.iconClassName}" />
+                  <l:icon src="${annotation.iconClassName}" alt="${annotation.severityDisplayName}" />
                 </div>
                 <div class="app-annotations__content">
                   <div class="app-annotations__title">

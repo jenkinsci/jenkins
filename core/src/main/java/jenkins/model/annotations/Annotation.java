@@ -70,6 +70,18 @@ public abstract class Annotation implements ModelObject, IconSpec {
         };
     }
 
+    /**
+     * @return the severity of the annotation as text, for users who do not see its icon and color
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull String getSeverityDisplayName() {
+        return switch (getSeverity()) {
+            case DANGER -> Messages.Annotation_Severity_Danger();
+            case WARNING -> Messages.Annotation_Severity_Warning();
+            case INFO -> Messages.Annotation_Severity_Info();
+        };
+    }
+
     @Restricted(NoExternalUse.class)
     public @NonNull String getSeverityColorClass() {
         return "jenkins-!-" + getSeverity().name().toLowerCase(Locale.ROOT) + "-color";
