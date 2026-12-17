@@ -972,8 +972,11 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
             Optional<V> result = results.get(key);
             if (result == null) {
                 result = Optional.ofNullable(lookup.get());
-                if (results.size() < MAX_SIZE) {
-                    results.put(key, result);
+                // checked and added together, so that concurrent lookups cannot take the cache past its limit
+                synchronized (results) {
+                    if (results.size() < MAX_SIZE) {
+                        results.putIfAbsent(key, result);
+                    }
                 }
             }
             return result.orElse(null);
