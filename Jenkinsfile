@@ -225,8 +225,11 @@ def athAxes = [
 athAxes.values().combinations {
   def (platform, jdk, browser) = it
   builds["ath-${platform}-jdk${jdk}-${browser}"] = {
+    int attempt = 0
     retry(conditions: [agent(), nonresumable()], count: 2) {
-      node('docker-highmem') {
+      attempt++
+      // Spot agents can be reclaimed at any time, so don't retry on another one
+      node(attempt == 1 ? 'docker-highmem && spot' : 'docker-highmem && nonspot') {
         // Just to be safe
         deleteDir()
         checkout scm
