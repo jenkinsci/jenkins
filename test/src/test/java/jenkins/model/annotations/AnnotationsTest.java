@@ -14,8 +14,11 @@ import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.InvisibleAction;
 import hudson.model.Job;
+import hudson.model.PaneStatusProperties;
 import hudson.model.Run;
 import hudson.model.User;
+import hudson.security.ACL;
+import hudson.security.ACLContext;
 import java.util.List;
 import java.util.Map;
 import jenkins.management.Badge;
@@ -86,6 +89,28 @@ class AnnotationsTest {
         DomElement link = card.querySelector(".app-annotations__title a");
         assertThat(link.getTextContent().strip(), is("Build info"));
         assertThat(link.getAttribute("href"), is("https://example.com/info"));
+    }
+
+    @Test
+    void cardIsExpandedUntilTheUserCollapsesIt() throws Exception {
+        FreeStyleBuild b = j.buildAndAssertSuccess(j.createFreeStyleProject());
+        b.addAction(new Marker());
+
+        DomElement details = card(b.getUrl()).querySelector(".app-annotations__details");
+        assertThat(details.hasAttribute("open"), is(true));
+        assertThat(details.getAttribute("data-collapsed"), is("false"));
+
+        try (ACLContext ignored = ACL.as(User.getById("alice", false))) {
+            PaneStatusProperties.forCurrentUser().toggleCollapsed("annotations");
+        }
+
+        details = card(b.getUrl()).querySelector(".app-annotations__details");
+        assertThat(details.hasAttribute("open"), is(false));
+        assertThat(details.getAttribute("data-collapsed"), is("true"));
+        DomElement count = details.querySelector(".app-annotations__count");
+        assertThat(count.getTextContent().strip(), is("3"));
+        assertThat(count.getAttribute("title"), is("3 annotations"));
+        assertThat(count.getAttribute("class"), containsString("jenkins-!-danger-color"));
     }
 
     @Test
