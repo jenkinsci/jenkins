@@ -42,7 +42,7 @@ THE SOFTWARE.
                         <l:icon src="${item.iconClassName}" class="jenkins-avatar" />
                       </j:when>
                       <j:otherwise>
-                        <l:icon src="${item.iconClassName}" />
+                        <l:icon src="${item.iconClassName}" alt="${item.iconDescription}" />
                       </j:otherwise>
                     </j:choose>
                   </div>

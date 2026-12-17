@@ -83,6 +83,10 @@ class RelatedItemsDetailTest {
                 contains(builds.upstream.getUrl()));
         assertThat(new DownstreamBuildsDetail(builds.upstream).getItems().stream().map(RelatedItem::getUrl).toList(),
                 contains(builds.downstream.getUrl()));
+        assertThat(
+                "the status of a build is told to screen readers, not only by its icon",
+                new DownstreamBuildsDetail(builds.upstream).getItems().get(0).getIconDescription(),
+                is("Success"));
         List<RelatedItem> changes = new DependencyChangesDetail(builds.downstream).getItems();
         assertThat(changes.stream().map(RelatedItem::getUrl).toList(),
                 contains(builds.upstream.getParent().getUrl() + "changes?from=1&to=2"));

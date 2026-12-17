@@ -3,6 +3,7 @@ package jenkins.model.details;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Functions;
+import hudson.model.BallColor;
 import hudson.model.Item;
 import hudson.model.Job;
 import hudson.model.Run;
@@ -25,6 +26,7 @@ public final class RelatedItem {
     private final String displayName;
     private final String url;
     private final String iconClassName;
+    private final String iconDescription;
     private final String description;
     private final String section;
     private final boolean avatar;
@@ -36,13 +38,15 @@ public final class RelatedItem {
      * @param iconClassName the icon of the entry, such as {@code symbol-status-blue}; {@code null} for none
      */
     public RelatedItem(@NonNull String displayName, @CheckForNull String url, @CheckForNull String iconClassName) {
-        this(displayName, url, iconClassName, null, null, false);
+        this(displayName, url, iconClassName, null, null, null, false);
     }
 
-    private RelatedItem(String displayName, String url, String iconClassName, String description, String section, boolean avatar) {
+    private RelatedItem(
+            String displayName, String url, String iconClassName, String iconDescription, String description, String section, boolean avatar) {
         this.displayName = displayName;
         this.url = url;
         this.iconClassName = iconClassName;
+        this.iconDescription = iconDescription;
         this.description = description;
         this.section = section;
         this.avatar = avatar;
@@ -53,7 +57,8 @@ public final class RelatedItem {
      * The caller checks that the current user can see the item.
      */
     public static @NonNull RelatedItem of(@NonNull Item item) {
-        return new RelatedItem(item.getFullDisplayName(), item.getUrl(), iconOf(item));
+        String iconDescription = item instanceof Job<?, ?> job ? job.getIconColor().getDescription() : null;
+        return new RelatedItem(item.getFullDisplayName(), item.getUrl(), iconOf(item), iconDescription, null, null, false);
     }
 
     /**
@@ -61,14 +66,16 @@ public final class RelatedItem {
      * The caller checks that the current user can see the build.
      */
     public static @NonNull RelatedItem of(@NonNull Run<?, ?> run) {
-        return new RelatedItem(run.getFullDisplayName(), run.getUrl(), "symbol-status-" + run.getIconColor().getIconName());
+        BallColor color = run.getIconColor();
+        return new RelatedItem(
+                run.getFullDisplayName(), run.getUrl(), "symbol-status-" + color.getIconName(), color.getDescription(), null, null, false);
     }
 
     /**
      * An entry for a person, linking to their page, with their display name and avatar.
      */
     public static @NonNull RelatedItem of(@NonNull User user) {
-        return new RelatedItem(user.getDisplayName(), user.getUrl(), Functions.getAvatar(user, "48x48"), null, null, true);
+        return new RelatedItem(user.getDisplayName(), user.getUrl(), Functions.getAvatar(user, "48x48"), null, null, null, true);
     }
 
     private static String iconOf(Item item) {
@@ -89,7 +96,7 @@ public final class RelatedItem {
      * @return a copy of this entry with the given description
      */
     public @NonNull RelatedItem withDescription(@CheckForNull String description) {
-        return new RelatedItem(displayName, url, iconClassName, description, section, avatar);
+        return new RelatedItem(displayName, url, iconClassName, iconDescription, description, section, avatar);
     }
 
     /**
@@ -100,7 +107,7 @@ public final class RelatedItem {
      * @return a copy of this entry in the given section
      */
     public @NonNull RelatedItem withSection(@CheckForNull String section) {
-        return new RelatedItem(displayName, url, iconClassName, description, section, avatar);
+        return new RelatedItem(displayName, url, iconClassName, iconDescription, description, section, avatar);
     }
 
     public @NonNull String getDisplayName() {
@@ -116,6 +123,14 @@ public final class RelatedItem {
 
     public @CheckForNull String getIconClassName() {
         return iconClassName;
+    }
+
+    /**
+     * @return text that tells what the icon shows, such as the status of a build, for users who do not see it;
+     *     {@code null} if the display name already says it
+     */
+    public @CheckForNull String getIconDescription() {
+        return iconDescription;
     }
 
     public @CheckForNull String getDescription() {
