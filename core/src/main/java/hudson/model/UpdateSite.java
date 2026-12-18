@@ -246,7 +246,7 @@ public class UpdateSite {
         return updateData(DownloadService.loadJSON(new URL(getUrl() + "?id=" + URLEncoder.encode(getId(), StandardCharsets.UTF_8) + "&version=" + URLEncoder.encode(Jenkins.VERSION, StandardCharsets.UTF_8))), signatureCheck);
     }
 
-    protected FormValidation updateData(String json, boolean signatureCheck)
+    protected synchronized FormValidation updateData(String json, boolean signatureCheck)
             throws IOException {
 
         // Double-check flag to prevent race condition where flag is enabled
