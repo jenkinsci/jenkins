@@ -279,6 +279,14 @@ public class UpdateSite {
 
         LOGGER.fine(() -> "Obtained the latest update center data file for UpdateSource " + id);
         retryWindow = 0;
+
+        // Final check before writing to cache - prevents race where flag is enabled
+        // during JSON parsing/signature verification after initial check passed
+        if (disableAllUpdates) {
+            ensureTimestampInitialized();
+            return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
+        }
+
         getDataFile().write(json);
         data = new Data(o);
         return FormValidation.ok();
