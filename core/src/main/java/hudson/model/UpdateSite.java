@@ -256,6 +256,8 @@ public class UpdateSite {
             return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
         }
 
+        // Save original timestamp in case we need to restore it if flag is enabled during validation
+        long originalTimestamp = dataTimestamp;
         dataTimestamp = System.currentTimeMillis();
 
         JSONObject o = JSONObject.fromObject(json);
@@ -283,6 +285,8 @@ public class UpdateSite {
         // Final check before writing to cache - prevents race where flag is enabled
         // during JSON parsing/signature verification after initial check passed
         if (disableAllUpdates) {
+            // Restore original timestamp since we're aborting without writing the cache
+            dataTimestamp = originalTimestamp;
             ensureTimestampInitialized();
             return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
         }
