@@ -1383,9 +1383,11 @@ public class UpdateSite {
             return getDeprecation() != null;
         }
 
+        @CheckForNull
         @Restricted(NoExternalUse.class)
         public UpdateSite.Deprecation getDeprecation() {
-            return Jenkins.get().getUpdateCenter().getSite(sourceId).getData().getDeprecations().get(this.name);
+            Data data = UpdateSite.this.getData();
+            return data != null ? data.getDeprecations().get(this.name) : null;
         }
 
         public String getDisplayName() {
