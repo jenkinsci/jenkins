@@ -1077,9 +1077,8 @@ public final class FilePath implements SerializableOnlyOverRemoting {
             }
 
             // for HTTP downloads, enable automatic retry for added resilience
-            InputStream in = archive.getProtocol().startsWith("http") ? ProxyConfiguration.getInputStream(archive) : con.getInputStream();
-            CountingInputStream cis = new CountingInputStream(in);
-            try {
+            try (InputStream in = archive.getProtocol().startsWith("http") ? ProxyConfiguration.getInputStream(archive) : con.getInputStream();
+                 CountingInputStream cis = new CountingInputStream(in)) {
                 if (archive.toExternalForm().endsWith(".zip"))
                     unzipFrom(cis);
                 else
@@ -4056,3 +4055,4 @@ public final class FilePath implements SerializableOnlyOverRemoting {
 
     }
 }
+
