@@ -372,9 +372,12 @@ public class UpdateSite {
      * Returns true if it's time for us to check for new version.
      */
     public synchronized boolean isDue() {
-        if (neverUpdate || disableAllUpdates)     return false;
-        if (dataTimestamp == 0)
+        // Initialize timestamp from cache BEFORE checking flags to prevent "n/a" display
+        // This ensures timestamp is set even when updates are disabled (e.g., on restart)
+        if (dataTimestamp == 0 && getDataFile().exists())
             dataTimestamp = getDataFile().file.lastModified();
+
+        if (neverUpdate || disableAllUpdates)     return false;
         long now = System.currentTimeMillis();
 
         retryWindow = Math.max(retryWindow, SECONDS.toMillis(15));
@@ -1867,8 +1870,9 @@ public class UpdateSite {
      *   <li>When tool metadata expires and {@link hudson.model.DownloadService.Downloadable#updateNow()} is called</li>
      *   <li>When administrators manually trigger tool metadata refresh via "Check now" on tool configurations</li>
      * </ul>
-     * To completely prevent tool metadata downloads, also set
-     * {@code hudson.model.DownloadService.never=true}.
+     * To reduce tool metadata downloads, set {@code hudson.model.DownloadService.never=true}.
+     * Note that this only affects client-initiated downloads; server-side tool metadata fetches
+     * during job execution may still occur depending on the tool installer implementation.
      * <p>
      * <strong>Required usage:</strong> You MUST pre-seed the update-site cache files before enabling
      * this property. The cache is located at {@code $JENKINS_HOME/updates/<site-id>.json} (normally
