@@ -346,35 +346,40 @@ public class UpdateSiteTest {
 
     @Test
     void disableAllUpdatesBlocksAllRefreshPathsAndPreservesCachedData() throws Exception {
-        // Track HTTP requests to verify none are made when property is enabled
-        final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger(0);
-
-        // Create a test server that counts requests
-        Server testServer = new Server();
-        ServerConnector connector = new ServerConnector(testServer);
-        testServer.addConnector(connector);
-        testServer.setHandler(new Handler.Abstract() {
-            @Override
-            public boolean handle(Request request, Response response, Callback callback) throws IOException {
-                requestCount.incrementAndGet();
-                String target = request.getHttpURI().getPath();
-                if (target.startsWith(RELATIVE_BASE)) {
-                    target = target.substring(RELATIVE_BASE.length());
-                }
-                String responseBody = getResource(target);
-                if (responseBody != null) {
-                    response.getHeaders().add(HttpHeader.CONTENT_TYPE, "text/plain; charset=utf-8");
-                    response.setStatus(HttpStatus.OK_200);
-                    Content.Sink.write(response, true, responseBody, callback);
-                    return true;
-                }
-                return false;
-            }
-        });
-        testServer.start();
-        URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
+        // Prevent tool installer metadata fetches to ensure test is fully local
+        boolean originalDownloadServiceNeverUpdate = DownloadService.neverUpdate;
+        DownloadService.neverUpdate = true;
 
         try {
+            // Track HTTP requests to verify none are made when property is enabled
+            final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger(0);
+
+            // Create a test server that counts requests
+            Server testServer = new Server();
+            ServerConnector connector = new ServerConnector(testServer);
+            testServer.addConnector(connector);
+            testServer.setHandler(new Handler.Abstract() {
+                @Override
+                public boolean handle(Request request, Response response, Callback callback) throws IOException {
+                    requestCount.incrementAndGet();
+                    String target = request.getHttpURI().getPath();
+                    if (target.startsWith(RELATIVE_BASE)) {
+                        target = target.substring(RELATIVE_BASE.length());
+                    }
+                    String responseBody = getResource(target);
+                    if (responseBody != null) {
+                        response.getHeaders().add(HttpHeader.CONTENT_TYPE, "text/plain; charset=utf-8");
+                        response.setStatus(HttpStatus.OK_200);
+                        Content.Sink.write(response, true, responseBody, callback);
+                        return true;
+                    }
+                    return false;
+                }
+            });
+            testServer.start();
+            URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
+
+            try {
             // Create two sites with cached data to test that updates are blocked once data exists
             URL site1Url = new URL(testUrl, "update-center.json");
             URL site2Url = new URL(testUrl, "update-center.json");
@@ -452,8 +457,11 @@ public class UpdateSiteTest {
                 UpdateSite.disableAllUpdates = originalValue;
             }
 
+            } finally {
+                testServer.stop();
+            }
         } finally {
-            testServer.stop();
+            DownloadService.neverUpdate = originalDownloadServiceNeverUpdate;
         }
     }
 

@@ -194,6 +194,10 @@ public class UpdateSite {
         // Block ALL updates when disableAllUpdates is enabled, regardless of cache state.
         // Operators must pre-seed the cache before enabling this property.
         if (disableAllUpdates) {
+            // Initialize timestamp from existing cache to prevent "n/a" display
+            if (dataTimestamp == 0 && getDataFile().exists()) {
+                dataTimestamp = getDataFile().file.lastModified();
+            }
             return null;
         }
         if (! getDataFile().exists() || isDue()) {
@@ -239,6 +243,10 @@ public class UpdateSite {
         // Block ALL updates when disableAllUpdates is enabled, regardless of cache state.
         // Operators must pre-seed the cache before enabling this property.
         if (disableAllUpdates) {
+            // Initialize timestamp from existing cache to prevent "n/a" display
+            if (dataTimestamp == 0 && getDataFile().exists()) {
+                dataTimestamp = getDataFile().file.lastModified();
+            }
             return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
         }
         return updateData(DownloadService.loadJSON(new URL(getUrl() + "?id=" + URLEncoder.encode(getId(), StandardCharsets.UTF_8) + "&version=" + URLEncoder.encode(Jenkins.VERSION, StandardCharsets.UTF_8))), signatureCheck);
@@ -1836,10 +1844,21 @@ public class UpdateSite {
      * <p>
      * This is particularly useful for:
      * <ul>
-     *   <li>Offline/air-gapped environments where outbound calls must be impossible after initial setup</li>
+     *   <li>Offline/air-gapped environments where plugin metadata outbound calls must be impossible after initial setup</li>
      *   <li>Reproducible, pinned environments where update-site state must not drift</li>
      *   <li>Reducing the risk of accidental or malicious "check now" actions</li>
      * </ul>
+     * <p>
+     * <strong>Note:</strong> This property blocks only plugin update-site metadata refreshes.
+     * Tool installer metadata (such as JDK, Maven, Node.js installers) is controlled by
+     * {@link hudson.model.DownloadService} and may still be fetched on-demand in the following scenarios:
+     * <ul>
+     *   <li>When a job is configured to use a tool installer and runs for the first time</li>
+     *   <li>When tool metadata expires and {@link hudson.model.DownloadService.Downloadable#updateNow()} is called</li>
+     *   <li>When administrators manually trigger tool metadata refresh via "Check now" on tool configurations</li>
+     * </ul>
+     * To completely prevent tool metadata downloads, also set
+     * {@code hudson.model.DownloadService.never=true}.
      * <p>
      * <strong>Required usage:</strong> You MUST pre-seed the update-site cache files before enabling
      * this property. The cache is located at {@code $JENKINS_HOME/updates/<site-id>.json} (normally
@@ -1852,7 +1871,7 @@ public class UpdateSite {
      */
     @Restricted(NoExternalUse.class)
     @SuppressFBWarnings(value = "MS_SHOULD_BE_FINAL", justification = "for script console")
-    public static /* Script Console modifiable */ boolean disableAllUpdates = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".disableAllUpdates");
+    public static /* Script Console modifiable */ volatile boolean disableAllUpdates = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".disableAllUpdates");
 
     /**
      * The warning message returned when {@link #disableAllUpdates} is true.
