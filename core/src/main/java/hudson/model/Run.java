@@ -1516,7 +1516,12 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
             try {
                 InputStream fis = Files.newInputStream(logFile.toPath());
                 if (logFile.getName().endsWith(".gz")) {
-                    return new GZIPInputStream(fis);
+                    try {
+                        return new GZIPInputStream(fis);
+                    } catch (IOException e) {
+                        fis.close();
+                        throw e;
+                    }
                 } else {
                     return fis;
                 }
