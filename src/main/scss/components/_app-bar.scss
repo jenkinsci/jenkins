@@ -60,6 +60,10 @@
         flex-basis: 0;
       }
 
+      & > .jenkins-button {
+        padding-inline: 0;
+      }
+
       & > .jenkins-details:not(:has(*)) {
         display: none;
       }
