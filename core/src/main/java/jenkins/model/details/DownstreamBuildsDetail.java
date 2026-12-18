@@ -7,6 +7,7 @@ import hudson.model.AbstractProject;
 import hudson.model.Fingerprint;
 import hudson.model.Item;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -44,10 +45,10 @@ public class DownstreamBuildsDetail extends RelatedItemsDetail {
                     continue;
                 }
                 List<Integer> existing = new ArrayList<>();
-                for (int number : e.getValue().listNumbersReverse()) {
-                    if (project._getRuns().runExists(number)) {
-                        existing.add(number);
-                    }
+                List<Fingerprint.Range> ranges = new ArrayList<>(e.getValue().getRanges());
+                Collections.reverse(ranges);
+                for (Fingerprint.Range range : ranges) {
+                    existing.addAll(project._getRuns().existingNumbers(range.getStart(), range.getEnd()));
                 }
                 if (!existing.isEmpty()) {
                     list.add(Map.entry(project, existing));
