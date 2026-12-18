@@ -41,8 +41,10 @@ import hudson.model.BuildListener;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.ProminentProjectAction;
+import hudson.model.Result;
 import hudson.model.Run;
 import hudson.model.User;
+import hudson.tasks.BuildTrigger;
 import hudson.tasks.Fingerprinter;
 import java.io.IOException;
 import java.util.Collection;
@@ -115,6 +117,7 @@ class RelatedItemsDetailTest {
         assertThat(changes.stream().map(RelatedItem::getUrl).toList(),
                 contains(builds.upstream.getParent().getUrl() + "changes?from=1&to=2"));
         assertThat(changes.get(0).getDescription(), is("#1 → #2"));
+        assertThat(changes.get(0).getIconDescription(), is("Success"));
     }
 
     @Test
@@ -272,6 +275,29 @@ class RelatedItemsDetailTest {
         assertThat(items.get(0).getUrl(), is(downstream.getBuildByNumber(builds).getUrl()));
         assertThat(items.get(items.size() - 1).getDisplayName(), is("4 more builds of downstream"));
         assertThat(items.get(items.size() - 1).getUrl(), is(downstream.getUrl()));
+    }
+
+    @Test
+    void relatedProjectsAndUpstreamBuildsAreCountedWithoutLoadingBuilds() throws Exception {
+        Builds builds = upstreamAndDownstream();
+        FreeStyleProject upstream = builds.upstream.getParent();
+        FreeStyleProject downstream = builds.downstream.getParent();
+        upstream.getPublishersList().add(new BuildTrigger("downstream", Result.SUCCESS));
+        j.jenkins.rebuildDependencyGraph();
+        upstream._getRuns().purgeCache();
+        downstream._getRuns().purgeCache();
+
+        assertCounted(new DownstreamProjectsDetail(upstream), "1 downstream project");
+        assertCounted(new UpstreamProjectsDetail(downstream), "1 upstream project");
+        assertCounted(new UpstreamBuildsDetail(builds.downstream), "1 upstream build");
+        assertThat(upstream._getRuns().getLoadedBuilds().keySet(), empty());
+        assertThat(downstream._getRuns().getLoadedBuilds().keySet(), empty());
+    }
+
+    private static void assertCounted(RelatedItemsDetail detail, String displayName) {
+        assertThat(detail.isEmpty(), is(false));
+        assertThat(detail.getDisplayName(), is(displayName));
+        assertThat(detail.getIconClassName(), notNullValue());
     }
 
     @Test

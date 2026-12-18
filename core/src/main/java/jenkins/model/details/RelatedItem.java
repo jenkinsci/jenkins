@@ -116,6 +116,14 @@ public final class RelatedItem {
     }
 
     /**
+     * @param iconDescription text that tells what the icon shows, such as the status of a build, for users who do not see it
+     * @return a copy of this entry with the given icon description
+     */
+    public @NonNull RelatedItem withIconDescription(@CheckForNull String iconDescription) {
+        return new RelatedItem(displayName, url, iconClassName, iconDescription, description, section, avatar);
+    }
+
+    /**
      * @param description secondary text shown under the display name, such as {@code #3 → #5}
      * @return a copy of this entry with the given description
      */

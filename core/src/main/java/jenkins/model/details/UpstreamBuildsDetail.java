@@ -42,18 +42,34 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
 @Restricted(NoExternalUse.class)
 public class UpstreamBuildsDetail extends RelatedItemsDetail {
 
+    private List<Map.Entry<AbstractProject, Integer>> numbers;
+
     public UpstreamBuildsDetail(@NonNull AbstractBuild<?, ?> build) {
         super(build);
     }
 
+    /**
+     * The number of the upstream build of each project the current user can see, without loading the builds.
+     */
+    private List<Map.Entry<AbstractProject, Integer>> numbers() {
+        if (numbers == null) {
+            numbers = ((AbstractBuild<?, ?>) getObject()).getUpstreamBuilds().entrySet().stream()
+                    .filter(e -> e.getKey().hasPermission(Item.READ))
+                    .sorted(Comparator.comparing(e -> e.getKey().getFullName()))
+                    .toList();
+        }
+        return numbers;
+    }
+
+    @Override
+    public boolean isEmpty() {
+        return numbers().isEmpty();
+    }
+
     @Override
     protected @NonNull List<RelatedItem> computeItems() {
-        Map<AbstractProject, Integer> upstream = ((AbstractBuild<?, ?>) getObject()).getUpstreamBuilds();
         List<RelatedItem> items = new ArrayList<>();
-        upstream.entrySet().stream()
-                .filter(e -> e.getKey().hasPermission(Item.READ))
-                .sorted(Comparator.comparing(e -> e.getKey().getFullName()))
-                .forEach(e -> {
+        numbers().forEach(e -> {
                     AbstractBuild<?, ?> b = e.getKey().getBuildByNumber(e.getValue());
                     items.add(b != null ? RelatedItem.of(b) : RelatedItem.of(e.getKey()).withDescription("#" + e.getValue()));
                 });
@@ -67,7 +83,7 @@ public class UpstreamBuildsDetail extends RelatedItemsDetail {
 
     @Override
     public @Nullable String getDisplayName() {
-        int size = getItems().size();
+        int size = numbers().size();
         return size == 1 ? Messages.UpstreamBuildsDetail_One() : Messages.UpstreamBuildsDetail_Many(size);
     }
 }

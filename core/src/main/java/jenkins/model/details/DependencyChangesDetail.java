@@ -55,6 +55,7 @@ public class DependencyChangesDetail extends RelatedItemsDetail {
                                 dep.project.getFullDisplayName(),
                                 dep.project.getUrl() + "changes?from=" + dep.fromId + "&to=" + dep.toId,
                                 dep.to != null ? "symbol-status-" + dep.to.getIconColor().getIconName() : null)
+                        .withIconDescription(dep.to != null ? dep.to.getIconColor().getDescription() : null)
                         .withDescription(Messages.DependencyChangesDetail_Range(String.valueOf(dep.fromId), String.valueOf(dep.toId))))
                 .toList();
     }

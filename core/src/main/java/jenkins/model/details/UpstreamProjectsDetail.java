@@ -18,7 +18,7 @@ public class UpstreamProjectsDetail extends RelatedItemsDetail {
 
     @Override
     public @Nullable String getIconClassName() {
-        if (getItems().isEmpty()) {
+        if (isEmpty()) {
             return null;
         }
 
@@ -27,7 +27,7 @@ public class UpstreamProjectsDetail extends RelatedItemsDetail {
 
     @Override
     public @Nullable String getDisplayName() {
-        int projectSize = getItems().size();
+        int projectSize = getProjects().size();
 
         if (projectSize == 1) {
             return "1 upstream project";
@@ -43,6 +43,14 @@ public class UpstreamProjectsDetail extends RelatedItemsDetail {
 
         List<AbstractProject> projects = ((AbstractProject) getObject()).getUpstreamProjects();
         return projects.stream().filter(e -> e.hasPermission(Item.READ)).toList();
+    }
+
+    /**
+     * The entries show the status of the last build of each project, so they are computed only for the dialog.
+     */
+    @Override
+    public boolean isEmpty() {
+        return getProjects().isEmpty();
     }
 
     @Override
