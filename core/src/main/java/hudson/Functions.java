@@ -109,6 +109,7 @@ import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.Serializable;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.lang.management.LockInfo;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MonitorInfo;
@@ -197,6 +198,10 @@ import org.kohsuke.stapler.RawHtmlArgument;
 import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest;
 import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.export.Exported;
+import org.kohsuke.stapler.export.ExportedBean;
+import org.kohsuke.stapler.export.Flavor;
+import org.kohsuke.stapler.export.ModelBuilder;
 import org.springframework.security.access.AccessDeniedException;
 
 /**
@@ -2836,9 +2841,32 @@ public class Functions {
                 .filter(MenuActions::hasIcon)
                 .filter(action -> action.getGroup().getOrder() < Group.FIRST_IN_MENU.getOrder())
                 .toList());
-        JSONObject jsonObject = JSONObject.fromObject(contextMenu);
-        jsonObject.put("url", Util.ensureEndsWith(baseUrl, "/"));
-        return jsonObject.toString();
+        AppBarActions appBarActions = new AppBarActions(contextMenu.items, Util.ensureEndsWith(baseUrl, "/"));
+        StringWriter writer = new StringWriter();
+        try {
+            APP_BAR_MODEL_BUILDER.get(AppBarActions.class)
+                    .writeTo(appBarActions, Flavor.JSON.createDataWriter(appBarActions, writer));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return writer.toString();
+    }
+
+    private static final ModelBuilder APP_BAR_MODEL_BUILDER = new ModelBuilder();
+
+    @ExportedBean
+    @Restricted(NoExternalUse.class)
+    public static final class AppBarActions {
+        @Exported(inline = true)
+        public final List<ModelObjectWithContextMenu.MenuItem> items;
+
+        @Exported
+        public final String url;
+
+        AppBarActions(List<ModelObjectWithContextMenu.MenuItem> items, String url) {
+            this.items = items;
+            this.url = url;
+        }
     }
 
     /**
