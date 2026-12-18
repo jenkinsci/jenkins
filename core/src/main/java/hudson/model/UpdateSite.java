@@ -1865,15 +1865,15 @@ public class UpdateSite {
      * <p>
      * <strong>Note:</strong> This property blocks only plugin update-site metadata refreshes.
      * Tool installer metadata (such as JDK, Maven, Node.js installers) is controlled by
-     * {@link hudson.model.DownloadService} and may still be fetched on-demand in the following scenarios:
+     * {@link hudson.model.DownloadService} and is <strong>not</strong> affected by this property.
+     * Tool metadata may still be fetched during:
      * <ul>
-     *   <li>When a job is configured to use a tool installer and runs for the first time</li>
-     *   <li>When tool metadata expires and {@link hudson.model.DownloadService.Downloadable#updateNow()} is called</li>
-     *   <li>When administrators manually trigger tool metadata refresh via "Check now" on tool configurations</li>
+     *   <li>Daily background checks via {@link hudson.triggers.SafeTimerTask}</li>
+     *   <li>Plugin Manager's "Check now" button triggering {@link hudson.model.DownloadService.Downloadable#updateNow()}</li>
+     *   <li>Extension loading and initialization</li>
      * </ul>
-     * To reduce tool metadata downloads, set {@code hudson.model.DownloadService.never=true}.
-     * Note that this only affects client-initiated downloads; server-side tool metadata fetches
-     * during job execution may still occur depending on the tool installer implementation.
+     * Blocking tool metadata downloads is outside the scope of this property and would require
+     * separate network-level controls or modifications to {@link hudson.model.DownloadService}.
      * <p>
      * <strong>Required usage:</strong> You MUST pre-seed the update-site cache files before enabling
      * this property. The cache is located at {@code $JENKINS_HOME/updates/<site-id>.json} (normally
