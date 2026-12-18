@@ -194,10 +194,7 @@ public class UpdateSite {
         // Block ALL updates when disableAllUpdates is enabled, regardless of cache state.
         // Operators must pre-seed the cache before enabling this property.
         if (disableAllUpdates) {
-            // Initialize timestamp from existing cache to prevent "n/a" display
-            if (dataTimestamp == 0 && getDataFile().exists()) {
-                dataTimestamp = getDataFile().file.lastModified();
-            }
+            ensureTimestampInitialized();
             return null;
         }
         if (! getDataFile().exists() || isDue()) {
@@ -243,10 +240,7 @@ public class UpdateSite {
         // Block ALL updates when disableAllUpdates is enabled, regardless of cache state.
         // Operators must pre-seed the cache before enabling this property.
         if (disableAllUpdates) {
-            // Initialize timestamp from existing cache to prevent "n/a" display
-            if (dataTimestamp == 0 && getDataFile().exists()) {
-                dataTimestamp = getDataFile().file.lastModified();
-            }
+            ensureTimestampInitialized();
             return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
         }
         return updateData(DownloadService.loadJSON(new URL(getUrl() + "?id=" + URLEncoder.encode(getId(), StandardCharsets.UTF_8) + "&version=" + URLEncoder.encode(Jenkins.VERSION, StandardCharsets.UTF_8))), signatureCheck);
@@ -258,10 +252,7 @@ public class UpdateSite {
         // Double-check flag to prevent race condition where flag is enabled
         // after the initial check in updateDirectlyNow() but before writing to cache
         if (disableAllUpdates) {
-            // Initialize timestamp from existing cache to prevent "n/a" display
-            if (dataTimestamp == 0 && getDataFile().exists()) {
-                dataTimestamp = getDataFile().file.lastModified();
-            }
+            ensureTimestampInitialized();
             return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
         }
 
@@ -369,13 +360,23 @@ public class UpdateSite {
     }
 
     /**
+     * Ensures the timestamp is initialized from the cached data file if present.
+     * This prevents the UI from showing "n/a" for the last-updated time when
+     * updates are disabled or during restart with pre-seeded cache.
+     */
+    private void ensureTimestampInitialized() {
+        if (dataTimestamp == 0 && getDataFile().exists()) {
+            dataTimestamp = getDataFile().file.lastModified();
+        }
+    }
+
+    /**
      * Returns true if it's time for us to check for new version.
      */
     public synchronized boolean isDue() {
         // Initialize timestamp from cache BEFORE checking flags to prevent "n/a" display
         // This ensures timestamp is set even when updates are disabled (e.g., on restart)
-        if (dataTimestamp == 0 && getDataFile().exists())
-            dataTimestamp = getDataFile().file.lastModified();
+        ensureTimestampInitialized();
 
         if (neverUpdate || disableAllUpdates)     return false;
         long now = System.currentTimeMillis();
