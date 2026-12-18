@@ -548,6 +548,106 @@ public class UpdateSiteTest {
     }
 
     @Test
+    void disableAllUpdatesDuringInFlightRefreshPreventsWrite() throws Exception {
+        // Test that enabling disableAllUpdates flag DURING an in-flight refresh
+        // prevents the refresh from writing to cache (race condition mitigation)
+
+        final java.util.concurrent.CountDownLatch serverStartedLatch = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch flagEnabledLatch = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger(0);
+
+        // Create a test server that delays response to simulate slow network
+        Server testServer = new Server();
+        ServerConnector connector = new ServerConnector(testServer);
+        testServer.addConnector(connector);
+        testServer.setHandler(new Handler.Abstract() {
+            @Override
+            public boolean handle(Request request, Response response, Callback callback) throws IOException {
+                requestCount.incrementAndGet();
+                String target = request.getHttpURI().getPath();
+                if (target.startsWith(RELATIVE_BASE)) {
+                    target = target.substring(RELATIVE_BASE.length());
+                }
+                String responseBody = getResource(target);
+                if (responseBody != null) {
+                    // Signal that server received request (download started)
+                    serverStartedLatch.countDown();
+
+                    // Wait for test to enable the flag
+                    try {
+                        flagEnabledLatch.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+
+                    // Now send response (simulating download completing after flag is enabled)
+                    response.getHeaders().add(HttpHeader.CONTENT_TYPE, "text/plain; charset=utf-8");
+                    response.setStatus(HttpStatus.OK_200);
+                    Content.Sink.write(response, true, responseBody, callback);
+                    return true;
+                }
+                return false;
+            }
+        });
+        testServer.start();
+        URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
+
+        try {
+            URL siteUrl = new URL(testUrl, "update-center.json");
+            UpdateSite site = new UpdateSite("test-race-site", siteUrl.toString());
+            overrideUpdateSite(site);
+
+            // Delete cache to force fresh download
+            File cacheFile = site.getDataFile().file;
+            if (cacheFile.exists()) {
+                cacheFile.delete();
+            }
+
+            boolean originalValue = UpdateSite.disableAllUpdates;
+            try {
+                // Start with flag disabled
+                UpdateSite.disableAllUpdates = false;
+
+                // Start async update (will block in server handler)
+                Future<FormValidation> updateFuture = site.updateDirectly(false);
+                assertNotNull(updateFuture, "Update should start when flag is disabled");
+
+                // Wait for download to start
+                assertTrue(serverStartedLatch.await(5, TimeUnit.SECONDS),
+                    "Server should receive request");
+
+                // Now enable the flag DURING the in-flight download
+                UpdateSite.disableAllUpdates = true;
+
+                // Let the server complete the response
+                flagEnabledLatch.countDown();
+
+                // Wait for update to complete
+                FormValidation result = updateFuture.get(5, TimeUnit.SECONDS);
+
+                // Verify: Should return WARNING (not OK) because flag was checked in updateData()
+                assertEquals(FormValidation.Kind.WARNING, result.kind,
+                    "Should return WARNING when flag is enabled during in-flight refresh");
+                assertThat(result.getMessage(), containsString("disableAllUpdates"));
+
+                // Verify: Cache should NOT have been written
+                assertFalse(cacheFile.exists() || cacheFile.length() > 0,
+                    "Cache file should not be written when flag is enabled during refresh");
+
+                // Verify: Request was made (proving race condition scenario occurred)
+                assertEquals(1, requestCount.get(),
+                    "One HTTP request should have been made");
+
+            } finally {
+                UpdateSite.disableAllUpdates = originalValue;
+            }
+
+        } finally {
+            testServer.stop();
+        }
+    }
+
+    @Test
     void disableAllUpdatesBlocksMissingCacheInitialFetch() throws Exception {
         // Track HTTP requests
         final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger(0);
