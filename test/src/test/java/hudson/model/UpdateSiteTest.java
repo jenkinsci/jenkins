@@ -54,6 +54,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
@@ -598,7 +599,7 @@ public class UpdateSiteTest {
             overrideUpdateSite(site);
 
             // Delete cache to force fresh download
-            File cacheFile = site.getDataFile().file;
+            File cacheFile = new File(j.jenkins.getRootDir(), "updates/" + site.getId() + ".json");
             if (cacheFile.exists()) {
                 cacheFile.delete();
             }
