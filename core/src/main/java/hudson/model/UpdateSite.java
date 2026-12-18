@@ -255,6 +255,16 @@ public class UpdateSite {
     protected FormValidation updateData(String json, boolean signatureCheck)
             throws IOException {
 
+        // Double-check flag to prevent race condition where flag is enabled
+        // after the initial check in updateDirectlyNow() but before writing to cache
+        if (disableAllUpdates) {
+            // Initialize timestamp from existing cache to prevent "n/a" display
+            if (dataTimestamp == 0 && getDataFile().exists()) {
+                dataTimestamp = getDataFile().file.lastModified();
+            }
+            return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
+        }
+
         dataTimestamp = System.currentTimeMillis();
 
         JSONObject o = JSONObject.fromObject(json);
