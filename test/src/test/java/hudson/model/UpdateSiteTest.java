@@ -40,6 +40,7 @@ import hudson.util.PersistedList;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -53,6 +54,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
@@ -389,5 +392,386 @@ public class UpdateSiteTest {
         );
         assertThat(message, containsString("Path does not chain with any of the trust anchors"));
     }
+
+    @Test
+    void disableAllUpdatesBlocksAllRefreshPathsAndPreservesCachedData() throws Exception {
+        // Prevent tool installer metadata fetches to ensure test is fully local
+        boolean originalDownloadServiceNeverUpdate = DownloadService.neverUpdate;
+        DownloadService.neverUpdate = true;
+
+        try {
+            // Track HTTP requests to verify none are made when property is enabled
+            final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger(0);
+
+            // Create a test server that counts requests
+            Server testServer = new Server();
+            ServerConnector connector = new ServerConnector(testServer);
+            testServer.addConnector(connector);
+            testServer.setHandler(new Handler.Abstract() {
+                @Override
+                public boolean handle(Request request, Response response, Callback callback) throws IOException {
+                    requestCount.incrementAndGet();
+                    String target = request.getHttpURI().getPath();
+                    if (target.startsWith(RELATIVE_BASE)) {
+                        target = target.substring(RELATIVE_BASE.length());
+                    }
+                    String responseBody = getResource(target);
+                    if (responseBody != null) {
+                        response.getHeaders().add(HttpHeader.CONTENT_TYPE, "text/plain; charset=utf-8");
+                        response.setStatus(HttpStatus.OK_200);
+                        Content.Sink.write(response, true, responseBody, callback);
+                        return true;
+                    }
+                    return false;
+                }
+            });
+            testServer.start();
+            URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
+
+            try {
+            // Create two sites with cached data to test that updates are blocked once data exists
+            URL site1Url = new URL(testUrl, "update-center.json");
+            URL site2Url = new URL(testUrl, "update-center.json");
+
+            UpdateSite site1 = new UpdateSite("test-site-1", site1Url.toString());
+            UpdateSite site2 = new UpdateSite("test-site-2", site2Url.toString());
+
+            // Seed the cache for BOTH sites before enabling disableAllUpdates
+            // This tests the main scenario: data exists, property enabled, no updates should happen
+            requestCount.set(0);
+            overrideUpdateSite(site1, site2);
+            assertEquals(FormValidation.ok(), site1.updateDirectly(false).get());
+            assertEquals(FormValidation.ok(), site2.updateDirectly(false).get());
+            assertNotNull(site1.getPlugin("AdaptivePlugin"), "Site 1 should have plugin data");
+            assertNotNull(site2.getPlugin("AdaptivePlugin"), "Site 2 should have plugin data");
+            int initialRequests = requestCount.get();
+            assertTrue(initialRequests > 0, "Should have made HTTP requests to seed the cache");
+
+            // Store the original property value to restore later
+            boolean originalValue = UpdateSite.disableAllUpdates;
+
+            try {
+                // Enable disableAllUpdates
+                UpdateSite.disableAllUpdates = true;
+
+                // Reset request counter
+                requestCount.set(0);
+
+                // Test 1: Scheduled updates via isDue() should return false
+                assertFalse(site1.isDue(), "isDue() should return false when disableAllUpdates is enabled");
+                assertFalse(site2.isDue(), "isDue() should return false for second site too");
+
+                // Test 2: updateDirectly() should return null (no update scheduled) since files exist
+                assertNull(site1.updateDirectly(false),
+                    "updateDirectly() should return null when data exists and disableAllUpdates is enabled");
+                assertNull(site2.updateDirectly(false),
+                    "updateDirectly() should return null for second site too");
+
+                // Test 3: updateDirectlyNow() should return a warning
+                FormValidation validation = site1.updateDirectlyNow(false);
+                assertEquals(FormValidation.Kind.WARNING, validation.kind,
+                    "updateDirectlyNow() should return WARNING when disableAllUpdates is enabled");
+                String warningMessage = validation.getMessage();
+                assertNotNull(warningMessage, "Warning message should not be null");
+                assertThat("Warning message should mention the property name",
+                    warningMessage, containsString("hudson.model.UpdateCenter.disableAllUpdates"));
+                assertThat("Warning message should explain updates are disabled",
+                    warningMessage, containsString("disabled"));
+                assertThat("Warning message should explain how to re-enable updates",
+                    warningMessage, containsString("Remove property"));
+
+                // Test 4: updateAllSites() should complete without errors but make no HTTP requests
+                List<FormValidation> results = j.jenkins.getUpdateCenter().updateAllSites();
+                // Both sites should return null from updateDirectly(), so results list should be empty
+                assertTrue(results.isEmpty(),
+                    "updateAllSites() should return empty list when disableAllUpdates is enabled");
+
+                // Test 5: Verify NO HTTP requests were made
+                assertEquals(0, requestCount.get(),
+                    "No HTTP requests should be made when disableAllUpdates is enabled");
+
+                // Test 6: Cached data should still be accessible for both sites
+                assertNotNull(site1.getPlugin("AdaptivePlugin"),
+                    "Cached plugin data should remain accessible when disableAllUpdates is enabled");
+                UpdateSite.Data data1 = site1.getData();
+                assertNotNull(data1, "Cached update-site data should remain accessible");
+
+                assertNotNull(site2.getPlugin("AdaptivePlugin"),
+                    "Second site's cached data should also remain accessible");
+                UpdateSite.Data data2 = site2.getData();
+                assertNotNull(data2, "Second site's update-site data should remain accessible");
+
+            } finally {
+                // Restore the original property value
+                UpdateSite.disableAllUpdates = originalValue;
+            }
+
+            } finally {
+                testServer.stop();
+            }
+        } finally {
+            DownloadService.neverUpdate = originalDownloadServiceNeverUpdate;
+        }
+    }
+
+    @Test
+    void disableAllUpdatesBlocksExpiredCacheRefresh() throws Exception {
+        // Track HTTP requests
+        final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger(0);
+
+        Server testServer = new Server();
+        ServerConnector connector = new ServerConnector(testServer);
+        testServer.addConnector(connector);
+        testServer.setHandler(new Handler.Abstract() {
+            @Override
+            public boolean handle(Request request, Response response, Callback callback) throws IOException {
+                requestCount.incrementAndGet();
+                String target = request.getHttpURI().getPath();
+                if (target.startsWith(RELATIVE_BASE)) {
+                    target = target.substring(RELATIVE_BASE.length());
+                }
+                String responseBody = getResource(target);
+                if (responseBody != null) {
+                    response.getHeaders().add(HttpHeader.CONTENT_TYPE, "text/plain; charset=utf-8");
+                    response.setStatus(HttpStatus.OK_200);
+                    Content.Sink.write(response, true, responseBody, callback);
+                    return true;
+                }
+                return false;
+            }
+        });
+        testServer.start();
+        URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
+
+        try {
+            URL siteUrl = new URL(testUrl, "update-center.json");
+            UpdateSite site = new UpdateSite("test-expired-cache", siteUrl.toString());
+
+            // Seed the cache first
+            overrideUpdateSite(site);
+            assertEquals(FormValidation.ok(), site.updateDirectly(false).get());
+            assertNotNull(site.getPlugin("AdaptivePlugin"), "Site should have plugin data");
+
+            // Make the cache appear stale by backdating its timestamp via reflection
+            Field dataTimestampField = UpdateSite.class.getDeclaredField("dataTimestamp");
+            dataTimestampField.setAccessible(true);
+            long staleCacheTime = System.currentTimeMillis() - (2 * TimeUnit.DAYS.toMillis(1));
+            dataTimestampField.setLong(site, staleCacheTime);
+
+            // Also backdate lastAttempt so retry window doesn't prevent the refresh
+            Field lastAttemptField = UpdateSite.class.getDeclaredField("lastAttempt");
+            lastAttemptField.setAccessible(true);
+            lastAttemptField.setLong(site, staleCacheTime);
+
+            boolean originalDisableValue = UpdateSite.disableAllUpdates;
+            boolean originalNeverValue = UpdateSite.neverUpdate;
+
+            try {
+                // Test 1: Verify isDue() respects the stale cache when flags are off
+                UpdateSite.disableAllUpdates = false;
+                UpdateSite.neverUpdate = false;
+
+                assertTrue(site.isDue(), "isDue() should return true for stale cache when both flags are off");
+
+                // Reset state - isDue() modifies lastAttempt
+                dataTimestampField.setLong(site, staleCacheTime);
+                lastAttemptField.setLong(site, staleCacheTime);
+
+                // Test 2: With disableAllUpdates ON, stale cache should NOT trigger scheduled refresh
+                UpdateSite.disableAllUpdates = true;
+                UpdateSite.neverUpdate = false;
+                requestCount.set(0);
+
+                assertFalse(site.isDue(), "isDue() should return false when disableAllUpdates is enabled, even for stale cache");
+                assertNull(site.updateDirectly(false), "updateDirectly() should return null when disableAllUpdates is enabled");
+                assertEquals(0, requestCount.get(), "No HTTP requests should be made for stale cache when disableAllUpdates is enabled");
+
+            } finally {
+                UpdateSite.disableAllUpdates = originalDisableValue;
+                UpdateSite.neverUpdate = originalNeverValue;
+            }
+
+        } finally {
+            testServer.stop();
+        }
+    }
+
+    @Test
+    void disableAllUpdatesDuringInFlightRefreshPreventsWrite() throws Exception {
+        // Test that enabling disableAllUpdates flag DURING an in-flight refresh
+        // prevents the refresh from writing to cache (race condition mitigation)
+
+        final java.util.concurrent.CountDownLatch serverStartedLatch = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch flagEnabledLatch = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger(0);
+
+        // Create a test server that delays response to simulate slow network
+        Server testServer = new Server();
+        ServerConnector connector = new ServerConnector(testServer);
+        testServer.addConnector(connector);
+        testServer.setHandler(new Handler.Abstract() {
+            @Override
+            public boolean handle(Request request, Response response, Callback callback) throws IOException {
+                requestCount.incrementAndGet();
+                String target = request.getHttpURI().getPath();
+                if (target.startsWith(RELATIVE_BASE)) {
+                    target = target.substring(RELATIVE_BASE.length());
+                }
+                String responseBody = getResource(target);
+                if (responseBody != null) {
+                    // Signal that server received request (download started)
+                    serverStartedLatch.countDown();
+
+                    // Wait for test to enable the flag
+                    try {
+                        flagEnabledLatch.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+
+                    // Now send response (simulating download completing after flag is enabled)
+                    response.getHeaders().add(HttpHeader.CONTENT_TYPE, "text/plain; charset=utf-8");
+                    response.setStatus(HttpStatus.OK_200);
+                    Content.Sink.write(response, true, responseBody, callback);
+                    return true;
+                }
+                return false;
+            }
+        });
+        testServer.start();
+        URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
+
+        try {
+            URL siteUrl = new URL(testUrl, "update-center.json");
+            UpdateSite site = new UpdateSite("test-race-site", siteUrl.toString());
+            overrideUpdateSite(site);
+
+            // Delete cache to force fresh download
+            File cacheFile = new File(j.jenkins.getRootDir(), "updates/" + site.getId() + ".json");
+            if (cacheFile.exists()) {
+                cacheFile.delete();
+            }
+
+            boolean originalValue = UpdateSite.disableAllUpdates;
+            try {
+                // Start with flag disabled
+                UpdateSite.disableAllUpdates = false;
+
+                // Start async update (will block in server handler)
+                Future<FormValidation> updateFuture = site.updateDirectly(false);
+                assertNotNull(updateFuture, "Update should start when flag is disabled");
+
+                // Wait for download to start
+                assertTrue(serverStartedLatch.await(5, TimeUnit.SECONDS),
+                    "Server should receive request");
+
+                // Now enable the flag DURING the in-flight download
+                UpdateSite.disableAllUpdates = true;
+
+                // Let the server complete the response
+                flagEnabledLatch.countDown();
+
+                // Wait for update to complete
+                FormValidation result = updateFuture.get(5, TimeUnit.SECONDS);
+
+                // Verify: Should return WARNING (not OK) because flag was checked in updateData()
+                assertEquals(FormValidation.Kind.WARNING, result.kind,
+                    "Should return WARNING when flag is enabled during in-flight refresh");
+                assertThat(result.getMessage(), containsString("disableAllUpdates"));
+
+                // Verify: Cache should NOT have been written
+                assertFalse(cacheFile.exists() || cacheFile.length() > 0,
+                    "Cache file should not be written when flag is enabled during refresh");
+
+                // Verify: Request was made (proving race condition scenario occurred)
+                assertEquals(1, requestCount.get(),
+                    "One HTTP request should have been made");
+
+            } finally {
+                UpdateSite.disableAllUpdates = originalValue;
+            }
+
+        } finally {
+            testServer.stop();
+        }
+    }
+
+    @Test
+    void disableAllUpdatesBlocksMissingCacheInitialFetch() throws Exception {
+        // Track HTTP requests
+        final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger(0);
+
+        Server testServer = new Server();
+        ServerConnector connector = new ServerConnector(testServer);
+        testServer.addConnector(connector);
+        testServer.setHandler(new Handler.Abstract() {
+            @Override
+            public boolean handle(Request request, Response response, Callback callback) throws IOException {
+                requestCount.incrementAndGet();
+                String target = request.getHttpURI().getPath();
+                if (target.startsWith(RELATIVE_BASE)) {
+                    target = target.substring(RELATIVE_BASE.length());
+                }
+                String responseBody = getResource(target);
+                if (responseBody != null) {
+                    response.getHeaders().add(HttpHeader.CONTENT_TYPE, "text/plain; charset=utf-8");
+                    response.setStatus(HttpStatus.OK_200);
+                    Content.Sink.write(response, true, responseBody, callback);
+                    return true;
+                }
+                return false;
+            }
+        });
+        testServer.start();
+        URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
+
+        try {
+            URL siteUrl = new URL(testUrl, "update-center.json");
+            UpdateSite site = new UpdateSite("test-missing-cache", siteUrl.toString());
+            overrideUpdateSite(site);
+
+            // Ensure cache does NOT exist
+            File cacheFile = new File(j.jenkins.getRootDir(), "updates/" + site.getId() + ".json");
+            assertFalse(cacheFile.exists(), "Cache file should not exist for this test");
+
+            boolean originalDisableValue = UpdateSite.disableAllUpdates;
+            boolean originalNeverValue = UpdateSite.neverUpdate;
+
+            try {
+                // Test 1: With disableAllUpdates OFF, missing cache should trigger fetch
+                UpdateSite.disableAllUpdates = false;
+                UpdateSite.neverUpdate = false;
+                requestCount.set(0);
+
+                // Schedule a single fetch and await it to avoid race conditions
+                java.util.concurrent.Future<FormValidation> fetchFuture = site.updateDirectly(false);
+                assertNotNull(fetchFuture, "updateDirectly() should schedule fetch for missing cache");
+                assertEquals(FormValidation.ok(), fetchFuture.get(), "Fetch should complete successfully");
+                assertTrue(requestCount.get() > 0, "Should have made HTTP request when cache is missing and flag is off");
+
+                // Clear any cached data and reset counter
+                cacheFile.delete();
+                requestCount.set(0);
+
+                // Test 2: With disableAllUpdates ON, missing cache should still be blocked
+                UpdateSite.disableAllUpdates = true;
+                UpdateSite.neverUpdate = false;
+
+                assertNull(site.updateDirectly(false), "updateDirectly() should return null when disableAllUpdates is enabled, even for missing cache");
+                FormValidation validation = site.updateDirectlyNow(false);
+                assertEquals(FormValidation.Kind.WARNING, validation.kind,
+                    "updateDirectlyNow() should return WARNING when disableAllUpdates is enabled, even for missing cache");
+                assertEquals(0, requestCount.get(), "No HTTP requests should be made for missing cache when disableAllUpdates is enabled");
+
+            } finally {
+                UpdateSite.disableAllUpdates = originalDisableValue;
+                UpdateSite.neverUpdate = originalNeverValue;
+            }
+
+        } finally {
+            testServer.stop();
+        }
+    }
+
 
 }
