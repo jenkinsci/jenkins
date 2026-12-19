@@ -133,8 +133,10 @@ import jenkins.model.details.DurationDetail;
 import jenkins.model.details.KeptForeverDetail;
 import jenkins.model.details.TimestampDetail;
 import jenkins.model.experimentalflags.NewBuildPageUserExperimentalFlag;
+import jenkins.model.experimentalflags.NewJobPageUserExperimentalFlag;
 import jenkins.model.lazy.BuildReference;
 import jenkins.model.lazy.LazyBuildMixIn;
+import jenkins.run.ArtifactsTab;
 import jenkins.run.OverviewTab;
 import jenkins.search.SearchGroup;
 import jenkins.search.SearchScope;
@@ -515,10 +517,16 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
     @Override
     public @NonNull List<BuildBadgeAction> getBadgeActions() {
         List<BuildBadgeAction> r = getActions(BuildBadgeAction.class);
-        if (isKeepLog()) {
-            r = new ArrayList<>(r);
-            r.add(new KeepLogBuildBadge());
+        if (!isKeepLog()) {
+            return r;
         }
+
+        if (new NewJobPageUserExperimentalFlag().getFlagValue()) {
+            return r;
+        }
+
+        r = new ArrayList<>(r);
+        r.add(new KeepLogBuildBadge());
         return r;
     }
 
@@ -2274,7 +2282,11 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         if (Functions.isArtifactsPermissionEnabled()) {
           checkPermission(ARTIFACTS);
         }
-        return new DirectoryBrowserSupport(this, getArtifactManager().root(), Messages.Run_ArtifactsBrowserTitle(project.getDisplayName(), getDisplayName()), "package.png", true);
+        DirectoryBrowserSupport dbs = new DirectoryBrowserSupport(this, getArtifactManager().root(), Messages.Run_ArtifactsBrowserTitle(project.getDisplayName(), getDisplayName()), "package.png", true);
+        if (new NewBuildPageUserExperimentalFlag().getFlagValue()) {
+            dbs.setExplorer(new ArtifactsTab(this));
+        }
+        return dbs;
     }
 
     /**

@@ -1,7 +1,7 @@
 const ROW_SELECTOR = ".app-build-item--columns";
 const COLUMN_CLASS = "app-build-item__column";
 const HIDDEN_COLUMN_CLASS = `${COLUMN_CLASS}--hidden`;
-const ACTIONS_SELECTOR = ".app-temporary-list__item__actions";
+const ACTIONS_SELECTOR = ".jenkins-item-list__item__actions";
 const MEASURING_CLASS = "app-build-columns--measuring";
 
 /**

@@ -41,7 +41,7 @@ THE SOFTWARE.
   </st:documentation>
 
   <j:set var="job" value="${attrs.job}"/>
-  <div class="app-temporary-list__item" data-id="${job.fullName}">
+  <div class="jenkins-item-list__item" data-id="${job.fullName}">
     <div class="app-build-item">
       <div class="app-build-item__icon">
         <j:choose>
@@ -55,19 +55,19 @@ THE SOFTWARE.
         </j:choose>
       </div>
 
-      <div class="app-temporary-list__item__details" href="${rootURL}/${job.url}">
-        <div class="app-temporary-list__item__details__text">
+      <div class="jenkins-item-list__item__details" href="${rootURL}/${job.url}">
+        <div class="jenkins-item-list__item__details__text">
           <j:set var="name" value="${attrs.relativeTo != null ? h.getRelativeDisplayNameFrom(job, attrs.relativeTo) : job.displayName}" />
           <j:choose>
             <j:when test="${attrs.expandable}">
-              <button type="button" class="app-temporary-list__item__label app-dashboard-items__toggle"
+              <button type="button" class="jenkins-item-list__item__label app-dashboard-items__toggle"
                       aria-expanded="false">
                 <l:icon src="symbol-chevron-forward" class="app-dashboard-items__chevron" />
                 <span class="app-dashboard-items__name" title="${name}">${name}</span>
               </button>
             </j:when>
             <j:otherwise>
-              <a class="app-temporary-list__item__label" href="${rootURL}/${job.url}">
+              <a class="jenkins-item-list__item__label" href="${rootURL}/${job.url}">
                 <span class="app-dashboard-items__name" title="${name}">${name}</span>
               </a>
             </j:otherwise>
@@ -75,14 +75,14 @@ THE SOFTWARE.
 
           <j:set var="lastBuild" value="${job.lastBuild}" />
           <j:if test="${lastBuild != null}">
-            <div class="app-temporary-list__item__description">
+            <div class="jenkins-item-list__item__description">
               ${%Description(lastBuild.timestampString, lastBuild.durationString)}
             </div>
           </j:if>
         </div>
       </div>
 
-      <div class="app-temporary-list__item__actions">
+      <div class="jenkins-item-list__item__actions">
         <j:if test="${attrs.expandable}">
           <a class="jenkins-button jenkins-button--tertiary" href="${rootURL}/${job.url}" tooltip="${%Open(name)}"
              aria-label="${%Open(name)}">
