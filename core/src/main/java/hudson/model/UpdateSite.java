@@ -191,8 +191,7 @@ public class UpdateSite {
      */
     @Deprecated
     public @CheckForNull Future<FormValidation> updateDirectly(final boolean signatureCheck) {
-        // Block ALL updates when disableAllUpdates is enabled, regardless of cache state.
-        // Operators must pre-seed the cache before enabling this property.
+        // See {@link #disableAllUpdates} for behavior and cache requirements
         if (disableAllUpdates) {
             ensureTimestampInitialized();
             return null;
@@ -237,8 +236,7 @@ public class UpdateSite {
 
     @Restricted(NoExternalUse.class)
     public @NonNull FormValidation updateDirectlyNow(boolean signatureCheck) throws IOException {
-        // Block ALL updates when disableAllUpdates is enabled, regardless of cache state.
-        // Operators must pre-seed the cache before enabling this property.
+        // See {@link #disableAllUpdates} for behavior and cache requirements
         if (disableAllUpdates) {
             ensureTimestampInitialized();
             return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
@@ -1887,10 +1885,19 @@ public class UpdateSite {
      * Blocking tool metadata downloads is outside the scope of this property and would require
      * separate network-level controls or modifications to {@link hudson.model.DownloadService}.
      * <p>
-     * <strong>Required usage:</strong> You MUST pre-seed the update-site cache files before enabling
-     * this property. The cache is located at {@code $JENKINS_HOME/updates/<site-id>.json} (normally
-     * {@code $JENKINS_HOME/updates/default.json} for the default update site). Without pre-seeding,
-     * Jenkins will not have any plugin data available, and all update attempts will be blocked.
+     * <strong>Cache behavior:</strong> This property blocks updates regardless of cache state.
+     * The cache is located at {@code $JENKINS_HOME/updates/<site-id>.json} (normally
+     * {@code $JENKINS_HOME/updates/default.json} for the default update site).
+     * <p>
+     * Without a pre-seeded cache:
+     * <ul>
+     *   <li>Installed plugins remain visible and functional</li>
+     *   <li>The "Available" plugins UI shows nothing (prevents browsing/discovery)</li>
+     *   <li>Manual .hpi upload still works</li>
+     * </ul>
+     * To allow viewing (but not updating) available plugins, pre-seed the cache by starting once
+     * without this property enabled, or by manually copying update-center.json to the cache location
+     * before first start.
      * <p>
      * Set via system property: {@code hudson.model.UpdateCenter.disableAllUpdates=true}
      *
