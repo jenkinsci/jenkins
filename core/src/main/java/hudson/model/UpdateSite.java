@@ -1897,7 +1897,6 @@ public class UpdateSite {
      * @since TODO
      */
     @Restricted(NoExternalUse.class)
-    @SuppressFBWarnings(value = "MS_SHOULD_BE_FINAL", justification = "for script console")
     public static /* Script Console modifiable */ volatile boolean disableAllUpdates = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".disableAllUpdates");
 
     /**
