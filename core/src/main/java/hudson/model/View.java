@@ -95,6 +95,7 @@ import jenkins.model.Jenkins;
 import jenkins.model.ModelObjectWithChildren;
 import jenkins.model.ModelObjectWithContextMenu;
 import jenkins.model.dashboard.Dashboard;
+import jenkins.model.dashboard.ViewTab;
 import jenkins.model.experimentalflags.NewDashboardPageUserExperimentalFlag;
 import jenkins.model.item_category.Categories;
 import jenkins.model.item_category.Category;
@@ -265,6 +266,7 @@ public abstract class View extends AbstractModelObject implements AccessControll
         String oldName = name;
         name = newName;
         owner.onViewRenamed(this, oldName, newName);
+        ViewTab.onRenamed(this, oldName);
     }
 
     /**
@@ -785,7 +787,10 @@ public abstract class View extends AbstractModelObject implements AccessControll
 
         save();
 
-        FormApply.success("../" + Util.rawEncode(name)).generateResponse(req, rsp, this);
+        String target = "dashboard".equals(req.getParameter("from"))
+                ? req.getContextPath() + '/' + ViewTab.dashboardUrlOf(this)
+                : "../" + Util.rawEncode(name);
+        FormApply.success(target).generateResponse(req, rsp, this);
     }
 
     /**
