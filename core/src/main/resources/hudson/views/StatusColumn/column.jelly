@@ -28,7 +28,7 @@ THE SOFTWARE.
     <j:when test="${job.iconColor.iconName != null}">
       <td class="jenkins-table__cell--tight jenkins-table__icon" data="${job.iconColor.ordinal()}">
         <div class="jenkins-table__cell__button-wrapper">
-          <l:icon src="symbol-status-${job.iconColor.iconName}" tooltip="${job.iconColor.description}" />
+          <l:icon src="symbol-status-${job.iconColor.iconName}" alt="${job.iconColor.description}" tooltip="${job.iconColor.description}" />
         </div>
       </td>
     </j:when>
