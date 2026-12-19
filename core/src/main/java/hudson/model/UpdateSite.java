@@ -134,6 +134,13 @@ public class UpdateSite {
     private transient Data data;
 
     /**
+     * Last modified time of the data file when we last attempted to parse it and failed.
+     * Used to prevent repeated parse attempts of the same malformed cache file.
+     * 0 means no failed parse tracked.
+     */
+    private transient volatile long lastFailedParseFileTime;
+
+    /**
      * ID string for this update source.
      */
     private final String id;
@@ -435,7 +442,17 @@ public class UpdateSite {
      */
     // Internal use only
     boolean hasUnparsedData() {
-        return data == null && getDataFile().exists();
+        TextFile df = getDataFile();
+        if (!df.exists()) {
+            return false;
+        }
+        if (data != null) {
+            return false;
+        }
+        // If we've already tried to parse this exact file and failed, treat it as "parsed"
+        // to prevent infinite readiness loops when disableAllUpdates retains malformed caches
+        long currentFileTime = df.file.lastModified();
+        return currentFileTime != lastFailedParseFileTime;
     }
 
     /**
@@ -448,6 +465,8 @@ public class UpdateSite {
             try {
                 JSONObject o = JSONObject.fromObject(df.read());
                 LOGGER.fine(() -> String.format("Loaded and parsed %s in %.01fs", df, (System.nanoTime() - start) / 1_000_000_000.0));
+                // Clear any failed parse tracking on successful parse
+                lastFailedParseFileTime = 0;
                 return o;
             } catch (JSONException | IOException e) {
                 LOGGER.log(Level.SEVERE, "Failed to parse " + df, e);
@@ -460,6 +479,9 @@ public class UpdateSite {
                     } catch (IOException e2) {
                         LOGGER.log(Level.SEVERE, "Failed to delete " + df, e2);
                     }
+                } else {
+                    // Track this failed parse so hasUnparsedData() doesn't keep triggering retries
+                    lastFailedParseFileTime = df.file.lastModified();
                 }
                 return null;
             }

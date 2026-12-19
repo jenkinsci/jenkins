@@ -750,5 +750,112 @@ public class UpdateSiteTest {
         }
     }
 
+    @Test
+    @Issue("JENKINS-27963")
+    void malformedCacheDoesNotBlockReadinessWithDisableAllUpdates() throws Exception {
+        // Test that a malformed cache file retained by disableAllUpdates doesn't cause
+        // infinite readiness loops and doesn't affect other valid sites
+
+        Server testServer = new Server();
+        ServerConnector connector = new ServerConnector(testServer);
+        testServer.addConnector(connector);
+        testServer.setHandler(new Handler.Abstract() {
+            @Override
+            public boolean handle(Request request, Response response, Callback callback) throws IOException {
+                String target = request.getHttpURI().getPath();
+                if (target.startsWith(RELATIVE_BASE)) {
+                    target = target.substring(RELATIVE_BASE.length());
+                }
+                String responseBody = getResource(target);
+                if (responseBody != null) {
+                    response.getHeaders().add(HttpHeader.CONTENT_TYPE, "text/plain; charset=utf-8");
+                    response.setStatus(HttpStatus.OK_200);
+                    Content.Sink.write(response, true, responseBody, callback);
+                    return true;
+                }
+                return false;
+            }
+        });
+        testServer.start();
+        URL testUrl = new URI("http", null, "localhost", connector.getLocalPort(), RELATIVE_BASE, null, null).toURL();
+
+        try {
+            // Create two sites: one with valid cache, one with malformed cache
+            URL validUrl = new URL(testUrl, "update-center.json");
+            UpdateSite validSite = new UpdateSite("test-valid", validUrl.toString());
+
+            URL malformedUrl = new URL(testUrl, "update-center.json");
+            UpdateSite malformedSite = new UpdateSite("test-malformed", malformedUrl.toString());
+
+            overrideUpdateSite(validSite, malformedSite);
+
+            // Seed valid cache first
+            assertEquals(FormValidation.ok(), validSite.updateDirectly(false).get());
+            assertNotNull(validSite.getData(), "Valid site should have data");
+
+            // Create malformed cache for second site
+            File malformedCacheFile = new File(j.jenkins.getRootDir(), "updates/" + malformedSite.getId() + ".json");
+            malformedCacheFile.getParentFile().mkdirs();
+            Files.writeString(malformedCacheFile.toPath(), "{ malformed json content without proper structure");
+            long malformedFileTime = malformedCacheFile.lastModified();
+
+            boolean originalDisableValue = UpdateSite.disableAllUpdates;
+
+            try {
+                // Test 1: With disableAllUpdates OFF, malformed cache is deleted and readiness works
+                UpdateSite.disableAllUpdates = false;
+
+                assertNull(malformedSite.getJSONObject(), "Malformed cache should return null");
+                assertFalse(malformedCacheFile.exists(), "Malformed cache should be deleted when updates enabled");
+
+                // Recreate malformed cache for next test
+                Files.writeString(malformedCacheFile.toPath(), "{ malformed json content without proper structure");
+                assertTrue(malformedCacheFile.setLastModified(malformedFileTime), "Should be able to set file time");
+
+                // Test 2: With disableAllUpdates ON, malformed cache is retained
+                UpdateSite.disableAllUpdates = true;
+
+                assertNull(malformedSite.getJSONObject(), "Malformed cache should return null");
+                assertTrue(malformedCacheFile.exists(), "Malformed cache should be retained when updates disabled");
+
+                // Test 3: Readiness should settle (not infinite loop)
+                // First call to hasUnparsedData returns true, triggers getData which fails
+                assertTrue(malformedSite.hasUnparsedData(), "Should have unparsed data on first check");
+                assertNull(malformedSite.getData(), "getData should return null for malformed cache");
+
+                // Second call should return false (file hasn't changed, so don't reparse)
+                assertFalse(malformedSite.hasUnparsedData(),
+                    "Should not have unparsed data on second check - prevents infinite readiness loop");
+
+                // Test 4: Valid site should still work (not affected by malformed site)
+                assertNotNull(validSite.getData(), "Valid site should still have data");
+                assertFalse(validSite.hasUnparsedData(), "Valid site should not have unparsed data");
+
+                // Test 5: UpdateCenter readiness should work
+                assertTrue(j.jenkins.getUpdateCenter().isSiteDataReady(),
+                    "UpdateCenter should report ready despite one malformed cache");
+
+                // Test 6: If the malformed file is updated/repaired, it should be reparsed
+                Files.writeString(malformedCacheFile.toPath(), getResource("update-center.json"));
+                // File modification time should change
+                long newFileTime = malformedCacheFile.lastModified();
+                assertNotEquals(malformedFileTime, newFileTime, "File time should change after rewrite");
+
+                // Now hasUnparsedData should return true again (new file to parse)
+                assertTrue(malformedSite.hasUnparsedData(),
+                    "Should have unparsed data after file is updated");
+                // And getData should succeed this time
+                assertNotNull(malformedSite.getData(),
+                    "getData should succeed after file is repaired");
+
+            } finally {
+                UpdateSite.disableAllUpdates = originalDisableValue;
+            }
+
+        } finally {
+            testServer.stop();
+        }
+    }
+
 
 }
