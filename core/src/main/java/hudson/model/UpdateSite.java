@@ -451,10 +451,15 @@ public class UpdateSite {
                 return o;
             } catch (JSONException | IOException e) {
                 LOGGER.log(Level.SEVERE, "Failed to parse " + df, e);
-                try {
-                    df.delete(); // if we keep this file, it will cause repeated failures
-                } catch (IOException e2) {
-                    LOGGER.log(Level.SEVERE, "Failed to delete " + df, e2);
+                // Only delete corrupted cache files if updates are enabled - with updates disabled,
+                // operators may need to manually repair the seeded file and auto-deletion would
+                // prevent recovery since no refresh can recreate it
+                if (!disableAllUpdates) {
+                    try {
+                        df.delete(); // if we keep this file, it will cause repeated failures
+                    } catch (IOException e2) {
+                        LOGGER.log(Level.SEVERE, "Failed to delete " + df, e2);
+                    }
                 }
                 return null;
             }

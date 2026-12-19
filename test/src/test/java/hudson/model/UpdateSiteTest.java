@@ -433,10 +433,29 @@ public class UpdateSiteTest {
                     warningMessage, containsString("Remove property"));
 
                 // Test 4: updateAllSites() should complete without errors but make no HTTP requests
-                List<FormValidation> results = j.jenkins.getUpdateCenter().updateAllSites();
-                // Both sites should return null from updateDirectly(), so results list should be empty
-                assertTrue(results.isEmpty(),
-                    "updateAllSites() should return empty list when disableAllUpdates is enabled");
+                // Make caches stale so they would normally be due for refresh
+                Field dataTimestampField = UpdateSite.class.getDeclaredField("dataTimestamp");
+                dataTimestampField.setAccessible(true);
+                Field lastAttemptField = UpdateSite.class.getDeclaredField("lastAttempt");
+                lastAttemptField.setAccessible(true);
+                long staleCacheTime = System.currentTimeMillis() - (2 * TimeUnit.DAYS.toMillis(1));
+                dataTimestampField.setLong(site1, staleCacheTime);
+                lastAttemptField.setLong(site1, staleCacheTime);
+                dataTimestampField.setLong(site2, staleCacheTime);
+                lastAttemptField.setLong(site2, staleCacheTime);
+
+                // Temporarily disable neverUpdate so updateAllSites() would normally refresh stale caches
+                boolean originalNeverUpdate = UpdateSite.neverUpdate;
+                try {
+                    UpdateSite.neverUpdate = false;
+
+                    List<FormValidation> results = j.jenkins.getUpdateCenter().updateAllSites();
+                    // Both sites should return null from updateDirectly(), so results list should be empty
+                    assertTrue(results.isEmpty(),
+                        "updateAllSites() should return empty list when disableAllUpdates is enabled");
+                } finally {
+                    UpdateSite.neverUpdate = originalNeverUpdate;
+                }
 
                 // Test 5: Verify NO HTTP requests were made
                 assertEquals(0, requestCount.get(),
@@ -701,16 +720,22 @@ public class UpdateSiteTest {
                 assertEquals(FormValidation.ok(), fetchFuture.get(), "Fetch should complete successfully");
                 assertTrue(requestCount.get() > 0, "Should have made HTTP request when cache is missing and flag is off");
 
-                // Clear any cached data and reset counter
+                // Test 2: With disableAllUpdates ON, missing cache should still be blocked
+                // Clear cached data and reset counter
                 cacheFile.delete();
                 requestCount.set(0);
 
-                // Test 2: With disableAllUpdates ON, missing cache should still be blocked
+                // Create a NEW UpdateSite instance to test true fresh install (no in-memory state)
+                UpdateSite freshSite = new UpdateSite("test-missing-cache-fresh", siteUrl.toString());
+                overrideUpdateSite(freshSite);
+                File freshCacheFile = new File(j.jenkins.getRootDir(), "updates/" + freshSite.getId() + ".json");
+                assertFalse(freshCacheFile.exists(), "Fresh site cache file should not exist");
+
                 UpdateSite.disableAllUpdates = true;
                 UpdateSite.neverUpdate = false;
 
-                assertNull(site.updateDirectly(false), "updateDirectly() should return null when disableAllUpdates is enabled, even for missing cache");
-                FormValidation validation = site.updateDirectlyNow(false);
+                assertNull(freshSite.updateDirectly(false), "updateDirectly() should return null when disableAllUpdates is enabled, even for missing cache");
+                FormValidation validation = freshSite.updateDirectlyNow(false);
                 assertEquals(FormValidation.Kind.WARNING, validation.kind,
                     "updateDirectlyNow() should return WARNING when disableAllUpdates is enabled, even for missing cache");
                 assertEquals(0, requestCount.get(), "No HTTP requests should be made for missing cache when disableAllUpdates is enabled");
