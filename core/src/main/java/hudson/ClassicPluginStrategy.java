@@ -48,10 +48,14 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.jar.Attributes;
@@ -160,8 +164,7 @@ public class ClassicPluginStrategy implements PluginStrategy {
             if (archive.isDirectory()) { // already expanded
                 expandDir = archive;
             } else {
-                File f = pluginManager.getWorkDir();
-                expandDir =  new File(f == null ? archive.getParentFile() : f, getBaseName(archive.getName()));
+                expandDir = getExpandDir(archive);
                 explode(archive, expandDir);
             }
 
@@ -462,16 +465,96 @@ public class ClassicPluginStrategy implements PluginStrategy {
         }
     }
 
+    private File getExpandDir(File archive) {
+        File workDir = pluginManager.getWorkDir();
+        return new File(workDir == null ? archive.getParentFile() : workDir, getBaseName(archive.getName()));
+    }
+
+    /**
+     * Selects the archives that {@link #expandAhead} can expand at the same time as each other and before
+     * any plugin is inspected: archives whose expansion directory does not overlap a listed plugin or the
+     * expansion directory of another archive, and that are not expanded already.
+     * Paths are compared both as given and canonically, ignoring case.
+     * No archive is selected if a path is invalid or cannot be made canonical, or if a linked plugin or a plugin directory
+     * is listed, as when developing a plugin: those can refer to files anywhere.
+     */
+    List<File> getArchivesToExpandAhead(Collection<File> archives) {
+        List<String> listed = new ArrayList<>();
+        Map<File, List<String>> expandDirs = new LinkedHashMap<>();
+        try {
+            for (File archive : archives) {
+                if (archive.isDirectory() || isLinked(archive)) {
+                    return List.of();
+                }
+                listed.addAll(comparablePaths(archive));
+                expandDirs.put(archive, comparablePaths(getExpandDir(archive)));
+            }
+        } catch (IOException | InvalidPathException e) {
+            LOGGER.log(Level.FINE, "Not expanding plugin archives ahead of loading them", e);
+            return List.of();
+        }
+        List<File> result = new ArrayList<>();
+        for (Map.Entry<File, List<String>> entry : expandDirs.entrySet()) {
+            List<String> expandDir = entry.getValue();
+            boolean overlaps = overlap(listed, expandDir)
+                    || expandDirs.entrySet().stream().anyMatch(other -> other != entry && overlap(other.getValue(), expandDir));
+            // an archive expanded already needs no task
+            if (!overlaps && !isExpanded(entry.getKey(), getExpandDir(entry.getKey()))) {
+                result.add(entry.getKey());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * The path as given and the canonical path, in lower case, so that a symbolic link is compared both
+     * where it is and where it points, and paths differing only in case are taken as the same,
+     * as they are on some file systems.
+     */
+    private static List<String> comparablePaths(File file) throws IOException {
+        return List.of(
+                file.toPath().toAbsolutePath().normalize().toString().toLowerCase(Locale.ROOT),
+                file.getCanonicalPath().toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean overlap(List<String> paths, List<String> others) {
+        return paths.stream().anyMatch(path -> others.stream().anyMatch(other -> overlap(path, other)));
+    }
+
+    private static boolean overlap(String path, String other) {
+        return path.equals(other) || path.startsWith(other + File.separator) || other.startsWith(path + File.separator);
+    }
+
+    /**
+     * Expands an archive before {@link #createPluginWrapper} needs it, so that archives can be expanded in parallel.
+     * A failure is left for {@link #createPluginWrapper} to report, as it tries again.
+     */
+    void expandAhead(File archive) {
+        try {
+            explode(archive, getExpandDir(archive));
+        } catch (IOException | RuntimeException e) {
+            LOGGER.log(Level.FINE, e, () -> "Failed to expand " + archive + " ahead of loading it");
+        }
+    }
+
+    /**
+     * Whether the archive was expanded into the directory since it last changed.
+     */
+    private static boolean isExpanded(File archive, File destDir) {
+        File explodeTime = new File(destDir, ".timestamp2");
+        return explodeTime.exists() && explodeTime.lastModified() == archive.lastModified();
+    }
+
     /**
      * Explodes the plugin into a directory, if necessary.
      */
     private static void explode(File archive, File destDir) throws IOException {
         Util.createDirectories(Util.fileToPath(destDir));
 
-        // timestamp check
+        if (isExpanded(archive, destDir)) {
+            return;
+        }
         File explodeTime = new File(destDir, ".timestamp2");
-        if (explodeTime.exists() && explodeTime.lastModified() == archive.lastModified())
-            return; // no need to expand
 
         // delete the contents so that old files won't interfere with new files
         Util.deleteRecursive(destDir);
