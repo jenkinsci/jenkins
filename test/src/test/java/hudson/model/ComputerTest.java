@@ -105,6 +105,17 @@ class ComputerTest {
         assertTrue(keep.toComputer().getLogFile().exists(), "Slave log should be kept");
     }
 
+    @Test
+    void labelLinksOfTheAgentPageEncodeTheLabelName() throws Exception {
+        DumbSlave agent = j.createSlave("agent", "c# windows", null);
+
+        try (WebClient wc = j.createWebClient()) {
+            Page label = wc.goTo(agent.toComputer().getUrl()).getAnchorByText("c#").click();
+
+            assertEquals(j.contextPath + "/label/c%23/", label.getUrl().getPath());
+        }
+    }
+
     /**
      * Verify we can't rename a node over an existing node.
      */
