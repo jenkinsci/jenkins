@@ -226,6 +226,18 @@ div.listview-jobs {
   display: flex;
   flex-direction: column;
   gap: var(--section-padding);
+
+  .app-build-item {
+    min-width: 0;
+  }
+
+  .jenkins-item-list__item__details__text {
+    grid-column: 1 / -1;
+  }
+
+  .jenkins-item-list__item__description .jenkins-details__item {
+    white-space: normal;
+  }
 }
 
 .app-dashboard-section {
@@ -290,7 +302,6 @@ div.listview-jobs {
 }
 
 .app-dashboard-involvement {
-  margin-left: 0.5rem;
   vertical-align: middle;
 }
 
