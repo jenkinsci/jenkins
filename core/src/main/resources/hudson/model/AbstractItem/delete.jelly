@@ -28,7 +28,7 @@ THE SOFTWARE.
 		Deprecated. Instead use a <l:confirmationLink/> directly to /job/*/doDelete.
 	]]>
 	</st:documentation>
-  <l:layout>
+  <l:layout title="${%Delete}">
 		<st:include page="sidepanel.jelly" />
 		<l:breadcrumb title="${%Delete}" />
 		<l:main-panel>
