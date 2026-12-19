@@ -1,5 +1,4 @@
 import behaviorShim from "@/util/behavior-shim";
-import { BUILD_SCHEDULED_EVENT } from "@/components/build-scheduled";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const RING_ATTRIBUTE = "data-build-progress-ring";
@@ -158,7 +157,7 @@ function pollProgress(element) {
 
   function poll() {
     if (!element.isConnected) {
-      document.removeEventListener(BUILD_SCHEDULED_EVENT, onBuildScheduled);
+      document.removeEventListener("jenkins:build-scheduled", onBuildScheduled);
       return;
     }
 
@@ -188,7 +187,7 @@ function pollProgress(element) {
     poll();
   }
 
-  document.addEventListener(BUILD_SCHEDULED_EVENT, onBuildScheduled);
+  document.addEventListener("jenkins:build-scheduled", onBuildScheduled);
   schedule();
 }
 

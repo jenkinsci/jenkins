@@ -1,7 +1,5 @@
 import behaviorShim from "@/util/behavior-shim";
 
-export const BUILD_SCHEDULED_EVENT = "jenkins:build-scheduled";
-
 const REFRESH_INTERVAL = 1000;
 const MAX_REFRESHES = 10;
 
@@ -37,8 +35,11 @@ function refreshRunControls() {
   refresh();
 }
 
+/**
+ * Refreshes the build bar's controls when a new build is scheduled from a job or build page.
+ */
 function init() {
-  document.addEventListener(BUILD_SCHEDULED_EVENT, refreshRunControls);
+  document.addEventListener("jenkins:build-scheduled", refreshRunControls);
 }
 
-export default { init };
+init();

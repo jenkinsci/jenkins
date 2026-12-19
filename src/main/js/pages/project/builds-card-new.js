@@ -2,7 +2,6 @@ import debounce from "lodash/debounce";
 import BehaviorShim from "@/util/behavior-shim";
 import { observeBuildColumns } from "@/pages/project/build-columns";
 import { updateEntries } from "@/pages/project/build-entries";
-import { BUILD_SCHEDULED_EVENT } from "@/components/build-scheduled";
 
 const STATUS_ITEM_CLASS = "jenkins-search__filter-item";
 const MUTED_STATUS_ITEM_CLASS = `${STATUS_ITEM_CLASS}--muted`;
@@ -315,7 +314,7 @@ BehaviorShim.specify(
       load();
     });
 
-    document.addEventListener(BUILD_SCHEDULED_EVENT, function () {
+    document.addEventListener("jenkins:build-scheduled", function () {
       fastRefreshUntil = Date.now() + fastRefreshDuration;
       load();
     });

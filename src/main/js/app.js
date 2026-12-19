@@ -11,7 +11,6 @@ import Defer from "@/components/defer";
 import RelativeTime from "@/components/relative-time";
 import SidePanel from "@/components/side-panel";
 import BuildProgress from "@/components/build-progress";
-import BuildScheduled from "@/components/build-scheduled";
 import Tabs from "@/components/tabs";
 
 AppBar.init();
@@ -27,5 +26,4 @@ Dialogs.init();
 RelativeTime.init();
 SidePanel.init();
 BuildProgress.init();
-BuildScheduled.init();
 Tabs.init();

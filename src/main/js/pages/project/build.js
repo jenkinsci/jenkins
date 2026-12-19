@@ -1,5 +1,4 @@
 import behaviorShim from "@/util/behavior-shim";
-import { BUILD_SCHEDULED_EVENT } from "@/components/build-scheduled";
 
 /**
  * Attaches click behavior to "Build Now" buttons to trigger a POST
@@ -20,7 +19,7 @@ behaviorShim.specify(
       }).then((rsp) => {
         if (rsp.status === 201) {
           notificationBar.show(success, notificationBar.SUCCESS);
-          document.dispatchEvent(new CustomEvent(BUILD_SCHEDULED_EVENT));
+          document.dispatchEvent(new CustomEvent("jenkins:build-scheduled"));
         } else {
           notificationBar.show(failure, notificationBar.ERROR);
         }

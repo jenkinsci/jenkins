@@ -75,6 +75,7 @@ THE SOFTWARE.
               <st:adjunct includes="lib.hudson.app-build-bar" />
             </j:if>
           </div>
+          <script src="${resURL}/jsbundles/pages/shared/build-scheduled.js" type="text/javascript" defer="true" />
 
           <div class="app-build-content">
             <d:invokeBody />
