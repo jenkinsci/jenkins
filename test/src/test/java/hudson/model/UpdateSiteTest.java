@@ -815,13 +815,10 @@ public class UpdateSiteTest {
                 // Test 2: With disableAllUpdates ON, malformed cache is retained
                 UpdateSite.disableAllUpdates = true;
 
-                assertNull(malformedSite.getJSONObject(), "Malformed cache should return null");
-                assertTrue(malformedCacheFile.exists(), "Malformed cache should be retained when updates disabled");
-
-                // Test 3: Readiness should settle (not infinite loop)
-                // First call to hasUnparsedData returns true, triggers getData which fails
-                assertTrue(malformedSite.hasUnparsedData(), "Should have unparsed data on first check");
+                // Test 3: Readiness should settle after the first failed parse
+                assertTrue(malformedSite.hasUnparsedData(), "Should have unparsed data before the first parse");
                 assertNull(malformedSite.getData(), "getData should return null for malformed cache");
+                assertTrue(malformedCacheFile.exists(), "Malformed cache should be retained when updates disabled");
 
                 // Second call should return false (file hasn't changed, so don't reparse)
                 assertFalse(malformedSite.hasUnparsedData(),
@@ -836,8 +833,10 @@ public class UpdateSiteTest {
                     "UpdateCenter should report ready despite one malformed cache");
 
                 // Test 6: If the malformed file is updated/repaired, it should be reparsed
-                Files.writeString(malformedCacheFile.toPath(), getResource("update-center.json"));
-                // File modification time should change
+                Files.copy(new File(j.jenkins.getRootDir(), "updates/" + validSite.getId() + ".json").toPath(),
+                    malformedCacheFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                assertTrue(malformedCacheFile.setLastModified(malformedFileTime + TimeUnit.SECONDS.toMillis(2)),
+                    "Should be able to advance cache file time");
                 long newFileTime = malformedCacheFile.lastModified();
                 assertNotEquals(malformedFileTime, newFileTime, "File time should change after rewrite");
 
