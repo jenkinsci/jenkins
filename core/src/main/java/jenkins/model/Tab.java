@@ -24,8 +24,14 @@
 
 package jenkins.model;
 
+import hudson.Util;
 import hudson.model.Action;
 import hudson.model.Actionable;
+import hudson.search.SearchIndex;
+import hudson.search.SearchItem;
+import jenkins.search.SearchGroup;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Represents a tab element shown on {@link Actionable} views.
@@ -41,7 +47,7 @@ import hudson.model.Actionable;
  *
  * @since 2.532
  */
-public abstract class Tab implements Action, Badgeable {
+public abstract class Tab implements Action, Badgeable, SearchItem {
 
     protected transient Actionable object;
 
@@ -51,5 +57,35 @@ public abstract class Tab implements Action, Badgeable {
 
     public Actionable getObject() {
         return object;
+    }
+
+    @Override
+    @Restricted(NoExternalUse.class)
+    public String getSearchName() {
+        return getDisplayName();
+    }
+
+    @Override
+    @Restricted(NoExternalUse.class)
+    public String getSearchUrl() {
+        return Util.fixNull(getUrlName());
+    }
+
+    @Override
+    @Restricted(NoExternalUse.class)
+    public String getSearchIcon() {
+        return getIconFileName();
+    }
+
+    @Override
+    @Restricted(NoExternalUse.class)
+    public SearchGroup getSearchGroup() {
+        return SearchGroup.get(SearchGroup.TabSearchGroup.class);
+    }
+
+    @Override
+    @Restricted(NoExternalUse.class)
+    public SearchIndex getSearchIndex() {
+        return SearchIndex.EMPTY;
     }
 }

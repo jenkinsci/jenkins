@@ -73,9 +73,9 @@ THE SOFTWARE.
   </issueManagement>
 
   <properties>
-    <revision>2.586</revision>
+    <revision>2.596</revision>
     <changelist>-SNAPSHOT</changelist>
-    <project.build.outputTimestamp>2026-10-06T06:08:30Z</project.build.outputTimestamp>
+    <project.build.outputTimestamp>2026-12-15T06:11:10Z</project.build.outputTimestamp>
 
     <!-- configuration for patch tracker plugin  -->
     <project.patchManagement.system>github</project.patchManagement.system>
@@ -87,7 +87,7 @@ THE SOFTWARE.
     <changelog.url>https://www.jenkins.io/changelog</changelog.url>
 
     <!-- Bundled Remoting version -->
-    <remoting.version>3391.va_37fa_a_305d6d</remoting.version>
+    <remoting.version>3398.v6017b_7079644</remoting.version>
 
     <spotbugs.effort>Max</spotbugs.effort>
     <spotbugs.threshold>Medium</spotbugs.threshold>
@@ -103,8 +103,13 @@ THE SOFTWARE.
     <!-- Skips node installation, "yarn install" and "yarn build". Only safe when
          war/src/main/webapp/jsbundles is already populated from an earlier build. -->
     <skip.frontend>false</skip.frontend>
-    <winstone.version>8.1053.v85e6c1a_3b_278</winstone.version>
-    <node.version>24.21.0</node.version>
+    <winstone.version>8.1058.v6376f4709c7b_</winstone.version>
+    <node.version>26.15.1</node.version>
+    <nodeDownloadRoot>https://repo.jenkins-ci.org/nodejs-dist/</nodeDownloadRoot>
+    <!-- Corepack is no longer distributed with Node.js as of 25.0.0, so it is downloaded from the npm registry. -->
+    <corepack.version>0.37.0</corepack.version>
+    <!-- Apache Maven 3.10.3 needs most recent enforcer version -->
+    <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
   </properties>
 
   <!--
@@ -274,7 +279,7 @@ THE SOFTWARE.
             <dependency>
               <groupId>com.puppycrawl.tools</groupId>
               <artifactId>checkstyle</artifactId>
-              <version>14.3.0</version>
+              <version>14.5.0</version>
             </dependency>
           </dependencies>
           <executions>
@@ -290,7 +295,7 @@ THE SOFTWARE.
         <plugin>
           <groupId>org.jacoco</groupId>
           <artifactId>jacoco-maven-plugin</artifactId>
-          <version>0.8.15</version>
+          <version>0.8.16</version>
         </plugin>
       </plugins>
     </pluginManagement>
@@ -474,7 +479,8 @@ THE SOFTWARE.
                 <phase>initialize</phase>
                 <configuration>
                   <nodeVersion>v${node.version}</nodeVersion>
-                  <nodeDownloadRoot>https://repo.jenkins-ci.org/nodejs-dist/</nodeDownloadRoot>
+                  <corepackVersion>${corepack.version}</corepackVersion>
+                  <nodeDownloadRoot>${nodeDownloadRoot}</nodeDownloadRoot>
                   <skip>${skip.frontend}</skip>
                 </configuration>
               </execution>

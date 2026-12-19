@@ -148,6 +148,26 @@ public class JenkinsTest {
     }
 
     @Test
+    @Issue("JENKINS-67184")
+    void doIconSizeWithoutQueryStringIsBadRequest() throws Exception {
+        try (WebClient wc = j.createWebClient()) {
+            final FailingHttpStatusCodeException ex = assertThrows(FailingHttpStatusCodeException.class, () -> wc.goTo("iconSize"));
+            assertEquals(HttpServletResponse.SC_BAD_REQUEST, ex.getStatusCode());
+        }
+    }
+
+    @Test
+    @Issue("JENKINS-56357")
+    void doJnlpJarsWithoutFileNameIsNotFound() throws Exception {
+        try (WebClient wc = j.createWebClient()) {
+            for (String path : new String[] {"jnlpJars", "jnlpJars/"}) {
+                final FailingHttpStatusCodeException ex = assertThrows(FailingHttpStatusCodeException.class, () -> wc.goTo(path, null));
+                assertEquals(HttpServletResponse.SC_NOT_FOUND, ex.getStatusCode(), path);
+            }
+        }
+    }
+
+    @Test
     @Issue("SECURITY-3073")
     void verifyUploadedFingerprintFilePermission() throws Exception {
         assumeFalse(Functions.isWindows());
