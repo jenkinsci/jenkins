@@ -4293,7 +4293,7 @@ __metadata:
     sortablejs: "npm:1.15.7"
     style-loader: "npm:4.0.0"
     stylelint: "npm:18.2.0"
-    stylelint-checkstyle-reporter: "npm:2.0.0"
+    stylelint-checkstyle-reporter: "npm:2.1.0"
     stylelint-config-standard-scss: "npm:18.0.0"
     tippy.js: "npm:6.3.7"
     vite: "npm:^8.2.2"
@@ -6283,15 +6283,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"stylelint-checkstyle-reporter@npm:2.0.0":
-  version: 2.0.0
-  resolution: "stylelint-checkstyle-reporter@npm:2.0.0"
+"stylelint-checkstyle-reporter@npm:2.1.0":
+  version: 2.1.0
+  resolution: "stylelint-checkstyle-reporter@npm:2.1.0"
   dependencies:
     get-stdin: "npm:9.0.0"
     xmlbuilder2: "npm:4.0.3"
   bin:
     stylelint-checkstyle-reporter: dist/reporter-with-stdin.mjs
-  checksum: 10c0/53660568a299532adfe0bf954c7df42b54d067116eb722e0e35ac09f10ce3784981e9363fea0ea095cb9e18e781e6f277c10cfdd8dabd8ee25a74cd902a38b3c
+  checksum: 10c0/833d102d7b364408d0eebe31f1f81a79b79c93d07bc6ca1949ef8c3f9de223925803265c0298666bf74f58a4926967a4b4e7087d32f44bf7a99839599a6acd9e
   languageName: node
   linkType: hard
 
