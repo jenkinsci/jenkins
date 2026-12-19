@@ -1667,55 +1667,70 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
             isPendingDelete = true;
         }
 
-        File rootDir = getRootDir();
-        if (!rootDir.isDirectory()) {
-            //No root directory found to delete. Somebody seems to have nuked
-            //it externally. Logging a warning before dropping the build
-            LOGGER.warning(String.format(
-                    "%s: %s looks to have already been deleted, assuming build dir was already cleaned up",
-                    this, rootDir
-            ));
-            //Still firing the delete listeners; just no need to clean up rootDir
+        boolean deleted = false;
+        try {
+            File rootDir = getRootDir();
+            File tmp = new File(rootDir.getParentFile(), '.' + rootDir.getName());
+            if (!rootDir.isDirectory()) {
+                if (!tmp.exists()) {
+                    //No root directory found to delete. Somebody seems to have nuked
+                    //it externally. Logging a warning before dropping the build
+                    LOGGER.warning(String.format(
+                            "%s: %s looks to have already been deleted, assuming build dir was already cleaned up",
+                            this, rootDir
+                    ));
+                }
+                //Still firing the delete listeners; just no need to clean up rootDir
+                RunListener.fireDeleted(this);
+                SaveableListener.fireOnDeleted(this, getDataFile());
+                synchronized (this) { // avoid holding a lock while calling plugin impls of onDeleted
+                    if (tmp.exists()) {
+                        Util.deleteRecursive(tmp);
+                    }
+                    removeRunFromParent();
+                    deleted = true;
+                }
+                return;
+            }
+
+            //The root dir exists and is a directory that needs to be purged
             RunListener.fireDeleted(this);
             SaveableListener.fireOnDeleted(this, getDataFile());
+
+            if (artifactManager != null) {
+                deleteArtifacts();
+            } // for StandardArtifactManager, deleting the whole build dir suffices
+
             synchronized (this) { // avoid holding a lock while calling plugin impls of onDeleted
-                removeRunFromParent();
-            }
-            return;
-        }
+                if (tmp.exists()) {
+                    Util.deleteRecursive(tmp);
+                }
+                try {
+                    Files.move(
+                            Util.fileToPath(rootDir),
+                            Util.fileToPath(tmp),
+                            StandardCopyOption.ATOMIC_MOVE
+                    );
+                } catch (UnsupportedOperationException | SecurityException ex) {
+                    throw new IOException(rootDir + " is in use", ex);
+                }
 
-        //The root dir exists and is a directory that needs to be purged
-        RunListener.fireDeleted(this);
-        SaveableListener.fireOnDeleted(this, getDataFile());
-
-        if (artifactManager != null) {
-            deleteArtifacts();
-        } // for StandardArtifactManager, deleting the whole build dir suffices
-
-        synchronized (this) { // avoid holding a lock while calling plugin impls of onDeleted
-            File tmp = new File(rootDir.getParentFile(), '.' + rootDir.getName());
-
-            if (tmp.exists()) {
                 Util.deleteRecursive(tmp);
+                // some user reported that they see some left-over .xyz files in the workspace,
+                // so just to make sure we've really deleted it, schedule the deletion on VM exit, too.
+                if (tmp.exists()) {
+                    tmp.deleteOnExit();
+                }
+                LOGGER.log(FINE, "{0}: {1} successfully deleted", new Object[] {this, rootDir});
+                removeRunFromParent();
+                deleted = true;
             }
-            try {
-                Files.move(
-                        Util.fileToPath(rootDir),
-                        Util.fileToPath(tmp),
-                        StandardCopyOption.ATOMIC_MOVE
-                );
-            } catch (UnsupportedOperationException | SecurityException ex) {
-                throw new IOException(rootDir + " is in use", ex);
+        } finally {
+            if (!deleted) {
+                synchronized (this) {
+                    isPendingDelete = false;
+                }
             }
-
-            Util.deleteRecursive(tmp);
-            // some user reported that they see some left-over .xyz files in the workspace,
-            // so just to make sure we've really deleted it, schedule the deletion on VM exit, too.
-            if (tmp.exists()) {
-                tmp.deleteOnExit();
-            }
-            LOGGER.log(FINE, "{0}: {1} successfully deleted", new Object[] {this, rootDir});
-            removeRunFromParent();
         }
     }
 
