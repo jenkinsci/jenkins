@@ -28,23 +28,39 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.Util;
+import hudson.model.Descriptor;
+import hudson.model.Failure;
+import hudson.model.ModifiableViewGroup;
+import hudson.model.MyViewsProperty;
 import hudson.model.User;
 import hudson.model.UserProperty;
 import hudson.model.UserPropertyDescriptor;
+import hudson.model.View;
+import hudson.model.ViewDescriptor;
 import hudson.model.userproperty.UserPropertyCategory;
 import hudson.util.ListBoxModel;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
+import net.sf.json.JSONObject;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
+import org.kohsuke.stapler.QueryParameter;
+import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.StaplerResponse2;
+import org.kohsuke.stapler.interceptor.RequirePOST;
+import org.kohsuke.stapler.verb.POST;
 
 /**
- * A user's preferences for the experimental {@link Dashboard}: which tab it opens on, and how many items its lists
- * load at a time.
+ * A user's preferences for the experimental {@link Dashboard}: which tab it opens on, how many items its lists
+ * load at a time, and which views it shows as tabs.
  */
 @Restricted(NoExternalUse.class)
 public class DashboardUserProperty extends UserProperty {
@@ -69,6 +85,12 @@ public class DashboardUserProperty extends UserProperty {
      */
     private int itemsPerPage;
 
+    /**
+     * The views the root dashboard shows as tabs, in order, as {@linkplain ViewTab#keyOf(hudson.model.View) keys}.
+     * Views that no longer exist, or that the user can no longer see, are left out of the tabs.
+     */
+    private List<String> pinnedViews;
+
     @DataBoundConstructor
     public DashboardUserProperty() {}
 
@@ -88,6 +110,31 @@ public class DashboardUserProperty extends UserProperty {
     @DataBoundSetter
     public void setItemsPerPage(int itemsPerPage) {
         this.itemsPerPage = itemsPerPage == ALL_AT_ONCE || itemsPerPage > 0 ? itemsPerPage : 0;
+    }
+
+    public @NonNull List<String> getPinnedViews() {
+        return pinnedViews == null ? List.of() : List.copyOf(pinnedViews);
+    }
+
+    @DataBoundSetter
+    public void setPinnedViews(@CheckForNull List<String> pinnedViews) {
+        // Not trimmed, as view names can start or end with spaces
+        List<String> keys = pinnedViews == null ? List.of() : new ArrayList<>(new LinkedHashSet<>(pinnedViews.stream()
+                .filter(key -> key != null && !key.isBlank())
+                .toList()));
+        this.pinnedViews = keys.isEmpty() ? null : keys;
+    }
+
+    /**
+     * Keeps the pinned views, which the preferences form does not include.
+     */
+    @Override
+    public UserProperty reconfigure(StaplerRequest2 req, JSONObject form) throws Descriptor.FormException {
+        UserProperty property = super.reconfigure(req, form);
+        if (property instanceof DashboardUserProperty dashboard) {
+            dashboard.pinnedViews = pinnedViews;
+        }
+        return property;
     }
 
     /**
@@ -136,7 +183,16 @@ public class DashboardUserProperty extends UserProperty {
             return UserPropertyCategory.get(UserPropertyCategory.Preferences.class);
         }
 
-        public ListBoxModel doFillDefaultTabItems() {
+        /**
+         * The tabs the user whose preferences are configured can open on: those of the dashboard, with the views that
+         * user pinned rather than those of the current user, such as an administrator configuring them.
+         */
+        @POST
+        public ListBoxModel doFillDefaultTabItems(@AncestorInPath User user) {
+            User configured = user != null ? user : User.current();
+            if (configured != null) {
+                configured.checkPermission(Jenkins.ADMINISTER);
+            }
             ListBoxModel items = new ListBoxModel();
             Dashboard dashboard = Dashboard.of(Jenkins.get());
             Tab defaultTab = dashboard == null ? null : dashboard.getDefaultTabWithoutPreference();
@@ -144,18 +200,99 @@ public class DashboardUserProperty extends UserProperty {
                     ? Messages.DashboardUserProperty_DefaultTab_Default()
                     : Messages.DashboardUserProperty_DefaultTab_DefaultNamed(defaultTab.getDisplayName()), "");
             if (dashboard != null) {
-                List<Tab> tabs = dashboard.getDashboardTabs();
+                List<Tab> tabs = new ArrayList<>(dashboard.getDashboardTabs());
+                // The view tabs follow the built-in tabs, as on the dashboard
+                tabs.removeIf(t -> t instanceof ViewTab);
+                int afterBuiltIn = 0;
+                while (afterBuiltIn < tabs.size()
+                        && (tabs.get(afterBuiltIn) instanceof RecentTab || tabs.get(afterBuiltIn) instanceof AllTab)) {
+                    afterBuiltIn++;
+                }
+                tabs.addAll(afterBuiltIn, ViewTab.pinnedFor(dashboard, configured));
                 Tab unnamed = Dashboard.getUnnamedTab(tabs);
                 for (Tab tab : tabs) {
                     // Of the tabs without a URL name, only the first can be reached, by the same token as its URL
                     String value = tab == unnamed ? Dashboard.UNNAMED_TAB : tab.getUrlName();
-                    if (value != null) {
+                    if (value != null && Dashboard.isShownHere(tab)) {
                         String displayName = tab.getDisplayName();
                         items.add(displayName != null ? displayName : value, value);
                     }
                 }
             }
             return items;
+        }
+
+        /**
+         * Replaces the views the current user pinned to the root dashboard with the {@code view} parameters, in
+         * order, then goes back to the dashboard.
+         */
+        @RequirePOST
+        public void doPinViews(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
+            User user = User.current();
+            if (user == null) {
+                rsp.sendError(StaplerResponse2.SC_FORBIDDEN);
+                return;
+            }
+            String[] views = req.getParameterValues("view");
+            DashboardUserProperty property = user.getProperty(DashboardUserProperty.class);
+            if (property == null) {
+                property = new DashboardUserProperty();
+                property.setPinnedViews(views == null ? null : List.of(views));
+                user.addProperty(property);
+            } else {
+                property.setPinnedViews(views == null ? null : List.of(views));
+                user.save();
+            }
+            rsp.sendRedirect2(req.getContextPath() + '/');
+        }
+
+        /**
+         * Creates a view, for everyone or, if {@code personal}, for the current user only, pins it for the current
+         * user, and opens its configuration page, which goes back to the dashboard when the view is
+         * {@linkplain ViewTab#isListed() listed} there.
+         *
+         * @param mode the ID of the type of the view
+         */
+        @RequirePOST
+        public void doCreateView(StaplerRequest2 req, StaplerResponse2 rsp, @QueryParameter String name,
+                @QueryParameter String mode, @QueryParameter boolean personal) throws IOException, Descriptor.FormException {
+            User user = User.current();
+            ModifiableViewGroup owner = user == null ? null
+                    : personal ? user.getProperty(MyViewsProperty.class) : Jenkins.get();
+            if (owner == null) {
+                rsp.sendError(StaplerResponse2.SC_FORBIDDEN);
+                return;
+            }
+            owner.checkPermission(View.CREATE);
+            name = Util.fixEmptyAndTrim(name);
+            Jenkins.checkGoodName(name);
+            ViewDescriptor descriptor = ViewTab.viewTypes(owner).stream()
+                    .filter(d -> d.getId().equals(mode))
+                    .findFirst()
+                    .orElseThrow(() -> new Failure(Messages.DashboardUserProperty_UnknownViewType()));
+            owner.getACL().checkCreatePermission(owner, descriptor);
+            View view;
+            // The lock that Jenkins and MyViewsProperty hold to create views, so that two views cannot get one name
+            synchronized (owner) {
+                if (owner.getView(name) != null) {
+                    throw new Failure(hudson.model.Messages.Hudson_ViewAlreadyExists(name));
+                }
+                view = descriptor.newInstance(req, new JSONObject().element("name", name));
+                owner.addView(view);
+            }
+
+            DashboardUserProperty property = user.getProperty(DashboardUserProperty.class);
+            if (property == null) {
+                property = new DashboardUserProperty();
+            }
+            List<String> pinned = new ArrayList<>(property.getPinnedViews());
+            pinned.add(ViewTab.keyOf(view, personal));
+            property.setPinnedViews(pinned);
+            user.addProperty(property);
+
+            // A view the dashboard lists is configured from there, and goes back to it
+            rsp.sendRedirect2(req.getContextPath() + '/' + view.getViewUrl()
+                    + (ViewTab.isListed(view) ? "configure?from=dashboard" : view.getPostConstructLandingPage()));
         }
 
         public ListBoxModel doFillItemsPerPageItems() {
