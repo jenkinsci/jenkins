@@ -26,6 +26,7 @@ package hudson.model;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.FilePath;
+import hudson.PluginWrapper;
 import hudson.Util;
 import io.jenkins.servlet.ServletExceptionWrapper;
 import jakarta.servlet.ServletException;
@@ -48,8 +49,10 @@ import java.util.Calendar;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.GregorianCalendar;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.StringTokenizer;
 import java.util.logging.Level;
@@ -62,10 +65,13 @@ import jenkins.model.Jenkins;
 import jenkins.security.ResourceDomainConfiguration;
 import jenkins.security.ResourceDomainRootAction;
 import jenkins.security.csp.CspHeader;
+import jenkins.util.FileIconProvider;
 import jenkins.util.SystemProperties;
 import jenkins.util.VirtualFile;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
+import org.jenkins.ui.symbol.Symbol;
+import org.jenkins.ui.symbol.SymbolRequest;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.HttpResponse;
@@ -646,6 +652,9 @@ public final class DirectoryBrowserSupport implements HttpResponse {
         }
         JSONArray entries = new JSONArray();
         boolean truncated = tree.truncated();
+        // the explorer lists a truncated tree again folder by folder, so its icons would go unused
+        boolean withIcons = !(recursive && tree.truncated());
+        Map<String, String> icons = new HashMap<>();
         for (TreeEntry entry : tree.entries()) {
             // the listing may come from an agent or a storage plugin: only plain relative paths, and no more than asked for
             if (!isRelativePath(entry.path())) {
@@ -669,6 +678,11 @@ public final class DirectoryBrowserSupport implements HttpResponse {
                 if (isBinaryType(name)) {
                     json.put("binary", true);
                 }
+                String icon = withIcons ? FileIconProvider.iconFor(name) : null;
+                // a symbol that isn't there is left out, so the file gets the generic icon
+                if (icon != null && !icons.computeIfAbsent(icon, DirectoryBrowserSupport::symbol).isEmpty()) {
+                    json.put("icon", icon);
+                }
             }
             entries.add(json);
         }
@@ -677,6 +691,9 @@ public final class DirectoryBrowserSupport implements HttpResponse {
         json.put("truncated", truncated);
         json.put("limit", TREE_LIMIT);
         json.put("entries", entries);
+        // each icon once, however many files use it
+        icons.values().removeIf(String::isEmpty);
+        json.put("icons", icons);
         rsp.setHeader("Cache-Control", "no-cache, private");
         rsp.setContentType("application/json;charset=UTF-8");
         try (OutputStream out = rsp.getCompressedOutputStream(req)) {
@@ -695,6 +712,33 @@ public final class DirectoryBrowserSupport implements HttpResponse {
             }
         }
         return true;
+    }
+
+    /**
+     * The markup of a symbol, or an empty string when there is no such symbol. Only symbols that exist are looked up
+     * with {@link Symbol}, which caches every name it is asked for.
+     */
+    private static String symbol(String icon) {
+        try {
+            SymbolRequest request = new SymbolRequest.Builder().withRaw(icon).build();
+            String plugin = request.getPluginName();
+            ClassLoader loader;
+            if (plugin == null || plugin.isBlank() || plugin.equals("core")) {
+                // the namespace of Jenkins’ own symbols, as Symbol reads it
+                loader = Symbol.class.getClassLoader();
+            } else {
+                PluginWrapper wrapper = Jenkins.get().getPluginManager().getPlugin(plugin);
+                loader = wrapper == null ? null : wrapper.classLoader;
+            }
+            if (loader == null || loader.getResource("images/symbols/" + request.getName() + ".svg") == null) {
+                LOGGER.fine(() -> "No symbol " + icon);
+                return "";
+            }
+            return Symbol.get(request);
+        } catch (RuntimeException x) {
+            LOGGER.log(Level.WARNING, "Could not load the icon " + icon, x);
+            return "";
+        }
     }
 
     private record TreeEntry(String path, boolean folder, long size, long lastModified) implements Serializable {}
