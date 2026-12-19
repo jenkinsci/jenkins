@@ -33,8 +33,7 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.concurrent.ConcurrentSkipListMap;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import jenkins.telemetry.Telemetry;
 import jenkins.util.HttpServletFilter;
@@ -46,7 +45,7 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
 @Restricted(NoExternalUse.class)
 public class UserLanguages extends Telemetry {
 
-    private static final Map<String, AtomicLong> requestsByLanguage = new ConcurrentSkipListMap<>();
+    private static final Map<String, Long> requestsByLanguage = new ConcurrentHashMap<>();
     private static Logger LOGGER = Logger.getLogger(UserLanguages.class.getName());
 
     @NonNull
@@ -78,14 +77,26 @@ public class UserLanguages extends Telemetry {
         if (requestsByLanguage.isEmpty()) {
             return null;
         }
-        Map<String, AtomicLong> currentRequests = new TreeMap<>(requestsByLanguage);
-        requestsByLanguage.clear();
+        Map<String, Long> currentRequests = new TreeMap<>();
+        for (String key : requestsByLanguage.keySet()) {
+            Long count = requestsByLanguage.remove(key);
+            if (count != null && count > 0) {
+                currentRequests.put(key, count);
+            }
+        }
+        if (currentRequests.isEmpty()) {
+            return null;
+        }
 
         JSONObject payload = new JSONObject();
-        for (Map.Entry<String, AtomicLong> entry : currentRequests.entrySet()) {
-            payload.put(entry.getKey(), entry.getValue().longValue());
+        for (Map.Entry<String, Long> entry : currentRequests.entrySet()) {
+            payload.put(entry.getKey(), entry.getValue());
         }
         return payload;
+    }
+
+    static void recordRequest(String language) {
+        requestsByLanguage.merge(language, 1L, Long::sum);
     }
 
     @Extension
@@ -96,10 +107,7 @@ public class UserLanguages extends Telemetry {
             if (!Telemetry.isDisabled()) {
                 String language = req.getHeader("Accept-Language");
                 if (language != null) {
-                    if (!requestsByLanguage.containsKey(language)) {
-                        requestsByLanguage.put(language, new AtomicLong(0));
-                    }
-                    requestsByLanguage.get(language).incrementAndGet();
+                    recordRequest(language);
                 }
             }
             return false;
