@@ -102,19 +102,22 @@ function applyProgress(element) {
 }
 
 function replaceIcon(element, responseText) {
-  const template = document.createElement("template");
-  template.innerHTML = responseText.trim();
-  const nextIcon = template.content.querySelector("svg");
-  const currentIcon = element.querySelector("svg");
-  if (!nextIcon || !currentIcon) {
+  if (!responseText.includes("<svg")) {
     return;
   }
 
-  currentIcon.replaceWith(nextIcon);
-  behaviorShim.applySubtree(nextIcon, true);
+  element.innerHTML = responseText.trim();
+  behaviorShim.applySubtree(element, false);
 }
 
 function updateFromStatus(element, responseText, building, progress) {
+  element.dispatchEvent(
+    new CustomEvent("jenkins:build-progress", {
+      bubbles: true,
+      detail: { building, progress },
+    }),
+  );
+
   if (responseText !== element.lastStatusResponse) {
     element.lastStatusResponse = responseText;
     replaceIcon(element, responseText);
@@ -144,7 +147,6 @@ function updateFromStatus(element, responseText, building, progress) {
 }
 
 function pollProgress(element) {
-  const url = element.dataset.buildProgressUrl;
   let pollTimeout;
   let fastPollUntil = 0;
 
@@ -156,7 +158,8 @@ function pollProgress(element) {
   }
 
   function poll() {
-    if (!element.isConnected) {
+    const url = element.dataset.buildProgressUrl;
+    if (!element.isConnected || !url) {
       document.removeEventListener("jenkins:build-scheduled", onBuildScheduled);
       return;
     }
