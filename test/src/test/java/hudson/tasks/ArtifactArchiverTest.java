@@ -144,55 +144,115 @@ class ArtifactArchiverTest {
     @Test
     @Issue("JENKINS-51913")
     void testFileMaskNoMatchesFoundException() throws Exception {
-        hudson.FilePath.VALIDATE_ANT_FILE_MASK_BOUND = 1;
+        int prevBound = FilePath.VALIDATE_ANT_FILE_MASK_BOUND;
+        FilePath.VALIDATE_ANT_FILE_MASK_BOUND = 1;
+        try {
+            FreeStyleProject project = j.createFreeStyleProject();
+            project.getBuildersList().replaceBy(Collections.singleton(new TestBuilder() {
+                @Override
+                public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
+                    FilePath dir = build.getWorkspace().child("dir");
+                    dir.child("file").write("content", "UTF-8");
+                    dir.child("file2").write("content", "UTF-8");
+                    dir.child("file3").write("content", "UTF-8");
+                    return true;
+                }
+            }));
+
+            String pattern = "dir/*.log";
+            ArtifactArchiver aa = new ArtifactArchiver(pattern);
+            aa.setAllowEmptyArchive(false);
+            project.getPublishersList().replaceBy(Collections.singleton(aa));
+            FreeStyleBuild build = j.buildAndAssertStatus(Result.FAILURE, project);
+            assertFalse(project.getBuildByNumber(1).getHasArtifacts());
+            j.assertLogContains("No artifacts found that match the file pattern \"" + pattern + "\"", build);
+            assertThat("No stacktrace shown", build.getLog(31), Matchers.iterableWithSize(lessThan(30)));
+        } finally {
+            FilePath.VALIDATE_ANT_FILE_MASK_BOUND = prevBound;
+        }
+    }
+
+    @Test
+    @Issue("JENKINS-61368")
+    void allowEmptyArchiveTrueSkipsValidation() throws Exception {
         FreeStyleProject project = j.createFreeStyleProject();
-        project.getBuildersList().replaceBy(Collections.singleton(new TestBuilder() {
+        project.getBuildersList().add(new TestBuilder() {
             @Override
             public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
-                FilePath dir = build.getWorkspace().child("dir");
-                dir.child("file").write("content", "UTF-8");
-                dir.child("file2").write("content", "UTF-8");
-                dir.child("file3").write("content", "UTF-8");
+                FilePath nested = build.getWorkspace().child("unrelated/bsoe/publish");
+                nested.mkdirs();
+                nested.child("artifact.bsfw.sha1.txt").write("content", "UTF-8");
                 return true;
             }
-        }));
+        });
 
-        String pattern = "dir/*.log";
+        String pattern = "bsoe/publish/*.bsfw.sha1.txt";
         ArtifactArchiver aa = new ArtifactArchiver(pattern);
         aa.setAllowEmptyArchive(true);
-        project.getPublishersList().replaceBy(Collections.singleton(aa));
+        project.getPublishersList().add(aa);
+
         FreeStyleBuild build = j.buildAndAssertSuccess(project);
-        assertFalse(project.getBuildByNumber(1).getHasArtifacts());
-        j.assertLogContains("No artifacts found that match the file pattern \"" + pattern + "\"", build);
-        assertThat("No stacktrace shown", build.getLog(31), Matchers.iterableWithSize(lessThan(30)));
+        assertFalse(build.getHasArtifacts());
+        j.assertLogContains(Messages.ArtifactArchiver_NoMatchFound(pattern), build);
+        j.assertLogNotContains("unrelated/bsoe/publish/*.bsfw.sha1.txt", build);
+    }
+
+    @Test
+    @Issue("JENKINS-61368")
+    void allowEmptyArchiveFalseRunsValidationAndFails() throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
+                FilePath nested = build.getWorkspace().child("unrelated/bsoe/publish");
+                nested.mkdirs();
+                nested.child("artifact.bsfw.sha1.txt").write("content", "UTF-8");
+                return true;
+            }
+        });
+
+        String pattern = "bsoe/publish/*.bsfw.sha1.txt";
+        ArtifactArchiver aa = new ArtifactArchiver(pattern);
+        assertFalse(aa.getAllowEmptyArchive());
+        project.getPublishersList().add(aa);
+
+        FreeStyleBuild build = j.buildAndAssertStatus(Result.FAILURE, project);
+        assertFalse(build.getHasArtifacts());
+        j.assertLogContains("unrelated/bsoe/publish/*.bsfw.sha1.txt", build);
+        j.assertLogContains(Messages.ArtifactArchiver_NoMatchFound(pattern), build);
     }
 
     @Test
     @Issue("JENKINS-71700")
     void testFileMaskNoMatchesFoundExceptionOnAgent() throws Exception {
         Slave agent = j.createOnlineSlave();
-        hudson.FilePath.VALIDATE_ANT_FILE_MASK_BOUND = 1;
-        FreeStyleProject project = j.createFreeStyleProject();
-        project.setAssignedNode(agent);
-        project.getBuildersList().replaceBy(Collections.singleton(new TestBuilder() {
-            @Override
-            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
-                FilePath dir = build.getWorkspace().child("dir");
-                dir.child("file").write("content", "UTF-8");
-                dir.child("file2").write("content", "UTF-8");
-                dir.child("file3").write("content", "UTF-8");
-                return true;
-            }
-        }));
+        int prevBound = FilePath.VALIDATE_ANT_FILE_MASK_BOUND;
+        FilePath.VALIDATE_ANT_FILE_MASK_BOUND = 1;
+        try {
+            FreeStyleProject project = j.createFreeStyleProject();
+            project.setAssignedNode(agent);
+            project.getBuildersList().replaceBy(Collections.singleton(new TestBuilder() {
+                @Override
+                public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
+                    FilePath dir = build.getWorkspace().child("dir");
+                    dir.child("file").write("content", "UTF-8");
+                    dir.child("file2").write("content", "UTF-8");
+                    dir.child("file3").write("content", "UTF-8");
+                    return true;
+                }
+            }));
 
-        String pattern = "dir/*.log";
-        ArtifactArchiver aa = new ArtifactArchiver(pattern);
-        aa.setAllowEmptyArchive(true);
-        project.getPublishersList().replaceBy(Collections.singleton(aa));
-        FreeStyleBuild build = j.buildAndAssertSuccess(project);
-        assertFalse(project.getBuildByNumber(1).getHasArtifacts());
-        j.assertLogContains("No artifacts found that match the file pattern \"" + pattern + "\"", build);
-        assertThat("No stacktrace shown", build.getLog(31), Matchers.iterableWithSize(lessThan(30)));
+            String pattern = "dir/*.log";
+            ArtifactArchiver aa = new ArtifactArchiver(pattern);
+            aa.setAllowEmptyArchive(false);
+            project.getPublishersList().replaceBy(Collections.singleton(aa));
+            FreeStyleBuild build = j.buildAndAssertStatus(Result.FAILURE, project);
+            assertFalse(project.getBuildByNumber(1).getHasArtifacts());
+            j.assertLogContains("No artifacts found that match the file pattern \"" + pattern + "\"", build);
+            assertThat("No stacktrace shown", build.getLog(31), Matchers.iterableWithSize(lessThan(30)));
+        } finally {
+            FilePath.VALIDATE_ANT_FILE_MASK_BOUND = prevBound;
+        }
     }
 
     @Issue("JENKINS-21958")
