@@ -28,14 +28,14 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Functions;
 import hudson.Util;
-import hudson.model.Cause;
 import hudson.model.Computer;
 import hudson.model.Executor;
 import hudson.model.Item;
+import hudson.model.Job;
 import hudson.model.Queue;
 import hudson.model.Run;
 import hudson.model.User;
-import hudson.scm.ChangeLogSet;
+import hudson.widgets.HistoryWidget;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
@@ -52,14 +52,18 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import jenkins.management.Badge;
+import jenkins.model.HistoricalBuild;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
-import jenkins.scm.RunWithSCM;
+import jenkins.widgets.HistoryPageEntry;
+import jenkins.widgets.HistoryPageEntryDecorator;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.ResponseImpl;
@@ -70,7 +74,9 @@ import org.kohsuke.stapler.verb.GET;
 
 /**
  * Shows what is happening now: running builds, then queued builds, then recently finished builds, of the jobs inside
- * the owner of the dashboard. Within each group, builds the current user started or contributed changes to come first.
+ * the owner of the dashboard. Within each group, builds that involve the current user, as decided by
+ * {@link RunInvolvement}, come first. The recently finished builds also include the latest build of each job of
+ * interest to the user.
  */
 @Restricted(NoExternalUse.class)
 public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
@@ -87,6 +93,13 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
      * How many queued builds show before the user expands the list.
      */
     static final int COLLAPSED_QUEUE_SIZE = 3;
+
+    /**
+     * How many jobs named by {@link RunInvolvement#getJobsOfInterest(User)} can add their latest build to the
+     * finished candidates. Their builds involve the user, so they are listed first however old they are, and this
+     * leaves the rest of the {@link #LIMIT} to builds that finished recently.
+     */
+    static /* non-final for Groovy */ int JOBS_OF_INTEREST = 20;
 
     public RecentTab(@NonNull Dashboard dashboard) {
         super(dashboard);
@@ -147,6 +160,33 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
 
     public int getCollapsedQueueSize() {
         return COLLAPSED_QUEUE_SIZE;
+    }
+
+    /**
+     * The columns a build's row shows, one per registered {@link HistoryPageEntryDecorator}, in extension order, so
+     * that a decorator renders the same on a row as it does on the build's entry in its job's build history.
+     * Decorators that aren't applicable to the build are {@code null}.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<HistoryPageEntryDecorator.EntryContext> getEntryDecorators(@NonNull Run<?, ?> run) {
+        Job<?, ?> job = run.getParent();
+        // Owned by the build's job, as on the job's page, with the job's URL, as the job is not an ancestor of this
+        // request. The widget only reads the builds when it renders itself.
+        StaplerRequest2 request = Stapler.getCurrentRequest2();
+        String jobUrl = (request == null ? "" : request.getContextPath()) + "/" + Util.removeTrailingSlash(job.getUrl());
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        HistoryWidget<Job<?, ?>, HistoricalBuild> widget =
+                new HistoryWidget<>(job, (Iterable) job.getBuilds(), Job.HISTORY_ADAPTER, jobUrl);
+        return widget.getEntryDecorators(new HistoryPageEntry<>(run));
+    }
+
+    /**
+     * Every registered {@link HistoryPageEntryDecorator}, whose {@code entryResources.jelly} views the tab includes
+     * once on the page.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<HistoryPageEntryDecorator> getEntryDecoratorTypes() {
+        return HistoryPageEntryDecorator.all();
     }
 
     /**
@@ -234,23 +274,16 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
     }
 
     /**
-     * How a build relates to the current user.
+     * A build or queued build, with how it involves the current user.
+     *
+     * @see RunInvolvement
      */
     @Restricted(NoExternalUse.class)
-    public enum Involvement {
-        /** The user started it. */
-        STARTED,
-        /** It includes changes by the user. */
-        CHANGES,
-        NONE;
-
+    public record Entry<T>(@NonNull T value, @NonNull RunInvolvement.Match involvement) {
         public boolean isInvolved() {
-            return this != NONE;
+            return involvement.isInvolved();
         }
     }
-
-    @Restricted(NoExternalUse.class)
-    public record Entry<T>(@NonNull T value, @NonNull Involvement involvement) {}
 
     /**
      * The groups shown on the tab, each capped at {@link #LIMIT} entries.
@@ -281,17 +314,15 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
      */
     public @NonNull Model getModel() {
         User user = User.current();
-        String userId = user == null ? null : user.getId();
         Dashboard dashboard = getDashboard();
         Map<Run<?, ?>, Executor> running = getRunningExecutors(dashboard);
         List<Queue.Item> queued = getQueued(dashboard);
         return new Model(
-                rank(sortedByStart(running.keySet()), run -> involvement(run, userId)),
+                rank(sortedByStart(running.keySet()), run -> involvement(run, user)),
                 running.size(),
-                rank(queued, item -> startedBy(item.getCauses(), userId) ? Involvement.STARTED : Involvement.NONE),
+                rank(queued, item -> involvement(item, user)),
                 queued.size(),
-                rank(RecentRuns.get().getCompleted(FINISHED_CANDIDATES, dashboard.getItemPrefix()),
-                        run -> involvement(run, userId)),
+                rank(getFinishedCandidates(user, dashboard), run -> involvement(run, user)),
                 running);
     }
 
@@ -311,6 +342,45 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
     @Restricted(NoExternalUse.class)
     public @NonNull <T> List<T> shown(@NonNull String section, @NonNull List<T> entries) {
         return isExpanded(section) || entries.size() <= COLLAPSED_QUEUE_SIZE ? entries : entries.subList(0, COLLAPSED_QUEUE_SIZE);
+    }
+
+    /**
+     * The most recently finished builds in the dashboard that the current user can see, plus the latest completed
+     * build of each job in it of interest to them, newest first, one per job.
+     */
+    private static List<Run<?, ?>> getFinishedCandidates(@CheckForNull User user, Dashboard dashboard) {
+        List<Run<?, ?>> recent = RecentRuns.get().getCompleted(FINISHED_CANDIDATES, dashboard.getItemPrefix());
+        if (user == null) {
+            return recent;
+        }
+        Set<String> listed = new HashSet<>();
+        for (Run<?, ?> run : recent) {
+            listed.add(run.getParent().getFullName());
+        }
+        String prefix = dashboard.getItemPrefix();
+        List<Run<?, ?>> result = new ArrayList<>(recent);
+        RunInvolvement.forEachJobOfInterest(user, name -> {
+            // The cheap checks first, as an implementation may name many jobs, most of them elsewhere. Names are
+            // looked up ignoring case and leading slashes, so the checks do too.
+            String fullName = name.replaceFirst("^/+", "");
+            if (!fullName.regionMatches(true, 0, prefix, 0, prefix.length()) || listed.contains(fullName)) {
+                return true;
+            }
+            // Then by the job the name resolves to, which another name may already have listed
+            Job<?, ?> job = Dashboard.visible(fullName, Job.class);
+            if (job == null || !dashboard.contains(job) || !listed.add(job.getFullName())) {
+                return true;
+            }
+            Run<?, ?> last = job.getLastCompletedBuild();
+            if (last != null) {
+                result.add(last);
+            }
+            return result.size() - recent.size() < JOBS_OF_INTEREST;
+        });
+        if (result.size() > recent.size()) {
+            result.sort(RecentRuns.NEWEST_RUN_FIRST);
+        }
+        return result;
     }
 
     /**
@@ -389,61 +459,22 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
     /**
      * Puts the entries involving the user first, keeping the original order otherwise, then caps the list.
      */
-    private static <T> List<Entry<T>> rank(List<T> values, Function<T, Involvement> involvement) {
+    private static <T> List<Entry<T>> rank(List<T> values, Function<T, RunInvolvement.Match> involvement) {
         List<Entry<T>> entries = new ArrayList<>(values.size());
         for (T value : values) {
             entries.add(new Entry<>(value, involvement.apply(value)));
         }
         // Stable, so the original order is kept within each group
-        entries.sort(Comparator.comparing(e -> !e.involvement().isInvolved()));
+        entries.sort(Comparator.comparing(e -> !e.isInvolved()));
         return entries.size() > LIMIT ? new ArrayList<>(entries.subList(0, LIMIT)) : entries;
     }
 
-    static @NonNull Involvement involvement(@NonNull Run<?, ?> run, @CheckForNull String userId) {
-        if (userId == null) {
-            return Involvement.NONE;
-        }
-        if (startedBy(run.getCauses(), userId)) {
-            return Involvement.STARTED;
-        }
-        if (run instanceof RunWithSCM<?, ?> withScm) {
-            try {
-                // The culprits of a completed build are stored with it and include the authors of its changes,
-                // so they rule out most builds without reading the changes
-                if (!run.isBuilding() && !withScm.shouldCalculateCulprits() && !containsUser(withScm.getCulpritIds(), userId)) {
-                    return Involvement.NONE;
-                }
-                // The build's own changes, unlike culprits, which include changes from earlier failed builds
-                for (ChangeLogSet<? extends ChangeLogSet.Entry> changeSet : withScm.getChangeSets()) {
-                    for (ChangeLogSet.Entry entry : changeSet) {
-                        if (sameUser(entry.getAuthor().getId(), userId)) {
-                            return Involvement.CHANGES;
-                        }
-                    }
-                }
-            } catch (RuntimeException e) {
-                // A broken SCM integration must not break the dashboard
-                return Involvement.NONE;
-            }
-        }
-        return Involvement.NONE;
+    static @NonNull RunInvolvement.Match involvement(@NonNull Run<?, ?> run, @CheckForNull User user) {
+        return user == null ? RunInvolvement.Match.NONE : RunInvolvement.match(run, user);
     }
 
-    private static boolean startedBy(List<Cause> causes, @CheckForNull String userId) {
-        return userId != null && causes.stream()
-                .anyMatch(cause -> cause instanceof Cause.UserIdCause userIdCause && sameUser(userIdCause.getUserId(), userId));
-    }
-
-    /**
-     * Whether two user IDs name the same user. A cause records the name the user signed in with, which can differ
-     * in case from their ID with a security realm that ignores case.
-     */
-    private static boolean sameUser(@CheckForNull String a, @NonNull String b) {
-        return a != null && User.idStrategy().equals(a, b);
-    }
-
-    private static boolean containsUser(@CheckForNull Collection<String> ids, @NonNull String userId) {
-        return ids != null && ids.stream().anyMatch(id -> sameUser(id, userId));
+    private static @NonNull RunInvolvement.Match involvement(@NonNull Queue.Item item, @CheckForNull User user) {
+        return user == null ? RunInvolvement.Match.NONE : RunInvolvement.match(item, user);
     }
 
     /**
