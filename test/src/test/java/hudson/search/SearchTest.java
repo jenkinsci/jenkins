@@ -521,6 +521,43 @@ public class SearchTest {
         assertEquals(Jenkins.VERSION, about.getString("description"));
     }
 
+    @Test
+    @Issue("JENKINS-75725")
+    void settingsAreSearchable() throws Exception {
+        JSONArray proxy = suggestions(j.createWebClient(), "proxy", 100);
+        JSONObject proxySetting = findSuggestion(proxy, "Settings", "HTTP Proxy Configuration");
+        assertNotNull(proxySetting);
+        assertEquals("/manage/configure#proxy", proxySetting.getString("url"));
+
+        JSONArray stats = suggestions(j.createWebClient(), "usage%20statistics", 100);
+        JSONObject statsSetting = findSuggestion(stats, "Settings", "Usage Statistics");
+        assertNotNull(statsSetting);
+        assertEquals("/manage/configure#usage-statistics", statsSetting.getString("url"));
+    }
+
+    @Test
+    @Issue("JENKINS-75725")
+    void settingsAreSearchableWithinManageJenkins() throws Exception {
+        JSONArray suggestions = getSearchJson(j.createWebClient().goTo("manage/search/suggest?query=proxy&scoped=true", "application/json"));
+
+        JSONObject setting = findSuggestion(suggestions, "Settings", "HTTP Proxy Configuration");
+        assertNotNull(setting);
+        assertEquals("/manage/configure#proxy", setting.getString("url"));
+    }
+
+    @Test
+    @Issue("JENKINS-75725")
+    void settingsRespectPermissions() throws Exception {
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        MockAuthorizationStrategy mas = new MockAuthorizationStrategy();
+        mas.grant(Jenkins.READ).everywhere().to("alice");
+        mas.grant(Jenkins.READ, Jenkins.SYSTEM_READ).everywhere().to("bob");
+        j.jenkins.setAuthorizationStrategy(mas);
+
+        assertTrue(namesInGroup(suggestions(j.createWebClient().login("alice"), "proxy", 100), "Settings").isEmpty());
+        assertTrue(namesInGroup(suggestions(j.createWebClient().login("bob"), "proxy", 100), "Settings").contains("HTTP Proxy Configuration"));
+    }
+
     private JSONArray suggestions(WebClient wc, String query, int max) throws Exception {
         return getSearchJson(wc.goTo("search/suggest?query=" + query + "&max=" + max, "application/json"));
     }

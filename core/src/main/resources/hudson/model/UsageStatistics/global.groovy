@@ -6,7 +6,7 @@ import hudson.Functions
 
 def f=namespace(lib.FormTagLib)
 
-f.section(title: _("Usage Statistics")) {
+f.section(title: _("Usage Statistics"), id: "usage-statistics") {
     if (UsageStatistics.DISABLED) {
         div(class: "jenkins-not-applicable jenkins-description") {
             raw(_("disabledBySystemProperty"))

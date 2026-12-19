@@ -48,7 +48,7 @@ THE SOFTWARE.
       <j:set var="instance" value="${it}" />
       <j:set var="descriptor" value="${instance.descriptor}" />
 
-      <f:section title="${%General}">
+      <f:section title="${%General}" id="general">
         <f:entry title="${%Home directory}" description="${%homeDirectory.description}" help="/help/system-config/homeDirectory.html">
           <div class="jenkins-quote jenkins-quote--monospace">
             ${it.rootDir}
