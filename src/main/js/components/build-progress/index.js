@@ -76,6 +76,17 @@ function renderRing(icon, percentage) {
   return { ring, radius };
 }
 
+function animateRing(icon, from, to) {
+  const { ring, radius } = renderRing(icon, from);
+  if (from === to) {
+    return;
+  }
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => setRingProgress(ring, radius, to));
+  });
+}
+
 function applyProgress(element) {
   const icon = element.querySelector("svg");
   const percentage = parseProgress(element.dataset.buildProgress);
@@ -91,14 +102,7 @@ function applyProgress(element) {
     lastProgress.set(key, percentage);
   }
 
-  const { ring, radius } = renderRing(icon, previous ?? percentage);
-  if (previous === undefined || previous === percentage) {
-    return;
-  }
-
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => setRingProgress(ring, radius, percentage));
-  });
+  animateRing(icon, previous ?? percentage, percentage);
 }
 
 function replaceIcon(element, responseText) {
@@ -136,14 +140,11 @@ function updateFromStatus(element, responseText, building, progress) {
 
   const existingRing = icon.querySelector(`[${RING_ATTRIBUTE}]`);
   if (existingRing) {
-    setRingProgress(existingRing, getIconRadius(icon), percentage);
+    setRingProgress(existingRing, existingRing.getAttribute("r"), percentage);
     return;
   }
 
-  const { ring, radius } = renderRing(icon, previous ?? percentage);
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => setRingProgress(ring, radius, percentage));
-  });
+  animateRing(icon, previous ?? percentage, percentage);
 }
 
 function pollProgress(element) {
