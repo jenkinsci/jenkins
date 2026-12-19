@@ -1,0 +1,6 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:entry title="Nested Option" help="/help-area-test/help?id=nested">
+    <f:textbox field="value" />
+  </f:entry>
+</j:jelly>

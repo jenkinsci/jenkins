@@ -526,6 +526,29 @@ function isTR(tr, nodeClass) {
   );
 }
 
+function isDirectRowChild(container, element) {
+  if (container.classList.contains("setting-main")) {
+    return false;
+  }
+
+  for (
+    var parent = element.parentElement;
+    parent && parent !== container;
+    parent = parent.parentElement
+  ) {
+    if (
+      isTR(parent) ||
+      parent.classList.contains("setting-main") ||
+      parent.classList.contains("repeated-chunk") ||
+      parent.classList.contains("help-sibling")
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 function findFollowingTR(node, className, nodeClass) {
   // identify the parent TR
   var tr = node;
@@ -541,14 +564,15 @@ function findFollowingTR(node, className, nodeClass) {
     // Supports plugins with custom variants of <f:entry> that call
     // findFollowingTR(element, 'validation-error-area') and haven't migrated
     // to use querySelector
-    if (className === "validation-error-area" || className === "help-area") {
+    if (
+      (className === "validation-error-area" || className === "help-area") &&
+      !tr.classList.contains("setting-main")
+    ) {
       var queryChildren = tr.getElementsByClassName(className);
-      if (
-        queryChildren.length > 0 &&
-        (isTR(queryChildren[0]) ||
-          queryChildren[0].classList.contains(className))
-      ) {
-        return queryChildren[0];
+      for (var i = 0; i < queryChildren.length; i++) {
+        if (isDirectRowChild(tr, queryChildren[i])) {
+          return queryChildren[i];
+        }
       }
     }
 
@@ -1191,13 +1215,23 @@ function helpButtonOnClick() {
   let helpArea;
 
   // Custom condition for repeatable chunks
-  if (this.parentNode.classList.contains("repeated-chunk__header")) {
-    helpArea = this.closest(".repeated-chunk").querySelector(".help-area");
-  } else {
+  const chunkHeader = this.closest(".repeated-chunk__header");
+  if (chunkHeader) {
+    const chunk = chunkHeader.closest(".repeated-chunk");
+    if (chunk) {
+      helpArea = Array.from(chunk.children).find((el) =>
+        el.classList.contains("help-area"),
+      );
+    }
+  }
+  if (!helpArea) {
     helpArea =
       findFollowingTR(this, "help-area", "help-sibling") ||
       findFollowingTR(this, "help-area", "setting-help") ||
       findFollowingTR(this, "help-area");
+  }
+  if (!helpArea) {
+    return;
   }
 
   var div = helpArea.firstElementChild;
