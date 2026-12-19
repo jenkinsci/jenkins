@@ -231,12 +231,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    margin-block: 0.5rem;
     grid-column: 2;
 
     @media (width < 740px) {
       @include mixins.overlay-surface($opacity: 75%);
 
+      margin-block: 0.5rem;
       position: fixed;
       bottom: calc(var(--section-padding) / 2);
       left: 50%;
