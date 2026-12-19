@@ -294,6 +294,8 @@ THE SOFTWARE.
               </j:when>
 
               <j:otherwise>
+                <!-- included before the link so that its click handler is in place as soon as the link can be clicked -->
+                <st:adjunct includes="lib.layout.task.task" />
                 <m:a xmlns:m="jelly:hudson.util.jelly.MorphTagLibrary"
                      href="${href}"
                      class="task-link task-link-no-confirm ${isCurrent ? 'task-link--active' : ''}"
@@ -309,7 +311,6 @@ THE SOFTWARE.
                   <span class="task-link-text">${title}</span>
                   <l:badge badge="${attrs.badge}" class="task-icon-badge"/>
                 </m:a>
-                <st:adjunct includes="lib.layout.task.task" />
               </j:otherwise>
             </j:choose>
           </span>
