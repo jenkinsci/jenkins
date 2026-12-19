@@ -36,6 +36,7 @@ import java.math.BigDecimal;
 import java.text.ParseException;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import jenkins.MasterToSlaveFileCallable;
 import org.kohsuke.accmod.Restricted;
@@ -51,6 +52,14 @@ import org.kohsuke.stapler.export.ExportedBean;
  * @since 1.520
 */
 public abstract class DiskSpaceMonitorDescriptor extends AbstractAsyncNodeMonitorDescriptor<DiskSpace> {
+
+    public DiskSpaceMonitorDescriptor() {
+        this(TimeUnit.MINUTES.toMillis(15));
+    }
+
+    public DiskSpaceMonitorDescriptor(long interval) {
+        super(interval);
+    }
 
     private static final Logger LOGGER = Logger.getLogger(DiskSpaceMonitorDescriptor.class.getName());
 
