@@ -88,7 +88,7 @@ THE SOFTWARE.
            disabled="${readOnlyMode or attrs.readonly=='true' ? 'true' : null}"
            checked="${value ? 'true' : null}"/>
     <label class="attach-previous ${attrs.title == null ? 'js-checkbox-label-empty' : ''}"
-           title="${attrs.tooltip}">${attrs.title}</label>
+           tooltip="${attrs.tooltip}">${attrs.title}</label>
   </span>
   <j:if test="${attrs.description != null}">
     <div class="jenkins-checkbox__description">

@@ -12,7 +12,7 @@ import java.util.Collection;
  * <p>
  * Item URLs are resolved relative to the Jenkins root URL.
  *
- * @since TODO
+ * @since 2.593
  */
 public interface SearchItemProvider extends ExtensionPoint {
 

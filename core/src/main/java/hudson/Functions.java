@@ -109,6 +109,7 @@ import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.Serializable;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.lang.management.LockInfo;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MonitorInfo;
@@ -174,6 +175,7 @@ import jenkins.model.details.Detail;
 import jenkins.model.details.DetailFactory;
 import jenkins.model.details.DetailGroup;
 import jenkins.model.menu.Group;
+import jenkins.model.menu.MenuActions;
 import jenkins.telemetry.impl.PasswordMasking;
 import jenkins.util.SystemProperties;
 import net.sf.json.JSONObject;
@@ -185,7 +187,6 @@ import org.apache.commons.jexl.parser.ASTSizeFunction;
 import org.apache.commons.jexl.util.Introspector;
 import org.jenkins.ui.icon.Icon;
 import org.jenkins.ui.icon.IconSet;
-import org.jenkins.ui.icon.IconSpec;
 import org.jvnet.localizer.LocaleProvider;
 import org.jvnet.localizer.ResourceBundleHolder;
 import org.jvnet.tiger_types.Types;
@@ -197,6 +198,10 @@ import org.kohsuke.stapler.RawHtmlArgument;
 import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest;
 import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.export.Exported;
+import org.kohsuke.stapler.export.ExportedBean;
+import org.kohsuke.stapler.export.Flavor;
+import org.kohsuke.stapler.export.ModelBuilder;
 import org.springframework.security.access.AccessDeniedException;
 
 /**
@@ -2833,14 +2838,35 @@ public class Functions {
         ModelObjectWithContextMenu.ContextMenu contextMenu = new ModelObjectWithContextMenu.ContextMenu();
         contextMenu.addAll(actions
                 .stream()
-                .filter(action ->
-                        action.getIconFileName() != null
-                                || (action instanceof IconSpec iconSpec && iconSpec.getIconClassName() != null)
-                ).filter(action -> action.getGroup().getOrder() < Group.FIRST_IN_MENU.getOrder())
+                .filter(MenuActions::hasIcon)
+                .filter(action -> action.getGroup().getOrder() < Group.FIRST_IN_MENU.getOrder())
                 .toList());
-        JSONObject jsonObject = JSONObject.fromObject(contextMenu);
-        jsonObject.put("url", Util.ensureEndsWith(baseUrl, "/"));
-        return jsonObject.toString();
+        AppBarActions appBarActions = new AppBarActions(contextMenu.items, Util.ensureEndsWith(baseUrl, "/"));
+        StringWriter writer = new StringWriter();
+        try {
+            APP_BAR_MODEL_BUILDER.get(AppBarActions.class)
+                    .writeTo(appBarActions, Flavor.JSON.createDataWriter(appBarActions, writer));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return writer.toString();
+    }
+
+    private static final ModelBuilder APP_BAR_MODEL_BUILDER = new ModelBuilder();
+
+    @ExportedBean
+    @Restricted(NoExternalUse.class)
+    public static final class AppBarActions {
+        @Exported(inline = true)
+        public final List<ModelObjectWithContextMenu.MenuItem> items;
+
+        @Exported
+        public final String url;
+
+        AppBarActions(List<ModelObjectWithContextMenu.MenuItem> items, String url) {
+            this.items = items;
+            this.url = url;
+        }
     }
 
     /**
@@ -2917,5 +2943,42 @@ public class Functions {
     @Restricted(NoExternalUse.class)
     public static String getActionEventType(Action action) {
         return action.getEvent().getClass().getSimpleName();
+    }
+
+    private static final Pattern HTML_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
+    /**
+     * Elements that show something, or make something show up, even when they have no text.
+     */
+    private static final Pattern CONTENT_ELEMENT = Pattern.compile(
+            "<(?:script|iframe|canvas|textarea|video|audio|object|embed|img|svg|input|select|button|hr)\\b",
+            Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Whether rendered markup shows nothing, so the container around it can be left out.
+     * Markup is empty when, leaving out comments, it has no text outside tags and none of the elements that show
+     * something without text, such as {@code <img>}, {@code <svg>}, {@code <input>} or {@code <script>}.
+     * Empty wrappers such as {@code <div style="float:right"></div>} or {@code <table></table>} are empty.
+     */
+    @Restricted(NoExternalUse.class)
+    public static boolean isEmptyMarkup(@CheckForNull String html) {
+        if (html == null) {
+            return true;
+        }
+        String markup = html.contains("<!--") ? HTML_COMMENT.matcher(html).replaceAll("") : html;
+        if (CONTENT_ELEMENT.matcher(markup).find()) {
+            return false;
+        }
+        boolean inTag = false;
+        for (int i = 0; i < markup.length(); i++) {
+            char c = markup.charAt(i);
+            if (inTag) {
+                inTag = c != '>';
+            } else if (c == '<') {
+                inTag = true;
+            } else if (!Character.isWhitespace(c)) {
+                return false;
+            }
+        }
+        return true;
     }
 }
