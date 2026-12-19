@@ -63,7 +63,7 @@ THE SOFTWARE.
           </t:thirdPartyLicenses>
         </j:when>
         <j:otherwise>
-          <p>${%No information recorded}</p>
+          <l:notice icon="symbol-none" title="${%No information recorded}" />
         </j:otherwise>
       </j:choose>
     </div>

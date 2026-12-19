@@ -43,6 +43,8 @@ import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.HttpResponse;
 import org.kohsuke.stapler.QueryParameter;
+import org.kohsuke.stapler.Stapler;
+import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
 /**
@@ -105,7 +107,29 @@ public class UpdateSiteWarningsMonitor extends AdministrativeMonitor {
         return CoreWarnings;
     }
 
+    private static final String WARNINGS_BY_PLUGIN_ATTRIBUTE = UpdateSiteWarningsMonitor.class.getName() + ".warningsByPlugin";
+
+    /**
+     * Gets the active warnings of each installed plugin.
+     * Within a request, the result is computed once: pages listing plugins ask for each plugin's warnings,
+     * and each computation checks every warning from the update sites.
+     */
     public Map<PluginWrapper, List<UpdateSite.Warning>> getActivePluginWarningsByPlugin() {
+        StaplerRequest2 req = Stapler.getCurrentRequest2();
+        if (req == null) {
+            return computeActivePluginWarningsByPlugin();
+        }
+        @SuppressWarnings("unchecked")
+        Map<PluginWrapper, List<UpdateSite.Warning>> warnings =
+                (Map<PluginWrapper, List<UpdateSite.Warning>>) req.getAttribute(WARNINGS_BY_PLUGIN_ATTRIBUTE);
+        if (warnings == null) {
+            warnings = computeActivePluginWarningsByPlugin();
+            req.setAttribute(WARNINGS_BY_PLUGIN_ATTRIBUTE, warnings);
+        }
+        return warnings;
+    }
+
+    private Map<PluginWrapper, List<UpdateSite.Warning>> computeActivePluginWarningsByPlugin() {
         Map<PluginWrapper, List<UpdateSite.Warning>> activePluginWarningsByPlugin = new HashMap<>();
 
         for (UpdateSite.Warning warning : getActiveWarnings()) {

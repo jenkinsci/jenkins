@@ -382,26 +382,31 @@ function tryConfirmationPost(element, opt, context) {
   }
 
   element.addEventListener("click", () => {
-    dialog
-      .confirm(opt.event.title, {
-        message: opt.event.description,
-        type: opt.semantic?.toLowerCase() ?? "default",
-      })
-      .then(
-        () => {
-          const form = document.createElement("form");
-          form.setAttribute("method", "POST");
-          if (opt.event.postTo.startsWith("/")) {
-            form.setAttribute("action", xmlEscape(opt.event.postTo));
-          } else {
-            form.setAttribute("action", context + xmlEscape(opt.event.postTo));
-          }
-          crumb.appendToForm(form);
-          document.body.appendChild(form);
-          form.submit();
-        },
-        () => {},
-      );
+    const options = {
+      message: opt.event.description,
+      type: opt.semantic?.toLowerCase() ?? "default",
+    };
+    if (opt.event.okText) {
+      options.okText = opt.event.okText;
+    }
+    if (opt.event.cancelText) {
+      options.cancelText = opt.event.cancelText;
+    }
+    dialog.confirm(opt.event.title, options).then(
+      () => {
+        const form = document.createElement("form");
+        form.setAttribute("method", "POST");
+        if (opt.event.postTo.startsWith("/")) {
+          form.setAttribute("action", xmlEscape(opt.event.postTo));
+        } else {
+          form.setAttribute("action", context + xmlEscape(opt.event.postTo));
+        }
+        crumb.appendToForm(form);
+        document.body.appendChild(form);
+        form.submit();
+      },
+      () => {},
+    );
   });
 }
 

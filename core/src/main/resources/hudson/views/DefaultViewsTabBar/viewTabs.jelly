@@ -28,10 +28,10 @@ THE SOFTWARE.
 
   <j:choose>
     <j:when test="${newDashboardPage}">
-      <div class="app-build-tabs">
+      <div class="jenkins-tabs">
         <j:forEach var="tab" items="${it.sort(views)}">
           <a href="${rootURL}/${tab.url}"
-             class="jenkins-button ${tab == currentView ? '' : 'jenkins-button--tertiary'}">
+             class="jenkins-tabs__tab ${tab == currentView ? 'jenkins-tabs__tab--selected' : ''}">
             <j:if test="${tab.iconFileName != null}">
               <l:icon src="${tab.iconFileName}" />
             </j:if>
@@ -41,7 +41,7 @@ THE SOFTWARE.
         </j:forEach>
 
         <j:if test="${currentView.hasPermission(currentView.CREATE)}">
-          <a href="${rootURL}/${currentView.owner.url}newView" tooltip="${%New View}" class="jenkins-button jenkins-button--tertiary">
+          <a href="${rootURL}/${currentView.owner.url}newView" tooltip="${%New View}" class="jenkins-tabs__tab">
             <l:icon src="symbol-add" />
           </a>
         </j:if>
