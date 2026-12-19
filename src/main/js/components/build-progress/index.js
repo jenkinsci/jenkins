@@ -147,9 +147,9 @@ function updateFromStatus(element, responseText, building, progress) {
   animateRing(icon, previous ?? percentage, percentage);
 }
 
-function pollProgress(element) {
+function pollProgress(element, fast) {
   let pollTimeout;
-  let fastPollUntil = 0;
+  let fastPollUntil = fast ? Date.now() + FAST_POLL_DURATION : 0;
 
   function schedule() {
     clearTimeout(pollTimeout);
@@ -167,7 +167,7 @@ function pollProgress(element) {
 
     schedule();
 
-    if (document.hidden) {
+    if (document.hidden && !element.dataset.buildProgressBackground) {
       return;
     }
 
@@ -192,7 +192,31 @@ function pollProgress(element) {
   }
 
   document.addEventListener("jenkins:build-scheduled", onBuildScheduled);
+  if (fast) {
+    poll();
+    return;
+  }
+
   schedule();
+}
+
+function startPollingScheduledJob(event) {
+  const jobUrl = event.detail?.url;
+  if (!jobUrl) {
+    return;
+  }
+
+  document.querySelectorAll("[data-build-progress-job]").forEach((element) => {
+    if (
+      element.dataset.buildProgressJob !== jobUrl ||
+      element.dataset.buildProgressUrl
+    ) {
+      return;
+    }
+
+    element.dataset.buildProgressUrl = jobUrl + "lastBuild/statusIcon";
+    pollProgress(element, true);
+  });
 }
 
 function init() {
@@ -206,6 +230,11 @@ function init() {
         pollProgress(element);
       }
     },
+  );
+
+  document.addEventListener(
+    "jenkins:build-scheduled",
+    startPollingScheduledJob,
   );
 }
 

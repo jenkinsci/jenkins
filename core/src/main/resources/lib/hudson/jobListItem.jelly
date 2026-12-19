@@ -46,7 +46,8 @@ THE SOFTWARE.
     <div class="app-build-item">
       <div class="app-build-item__icon"
            data-build-progress="${lastBuild.building ? lastBuild.executor.progress : null}"
-           data-build-progress-url="${lastBuild.building ? rootURL + '/' + job.url + 'lastBuild/statusIcon' : null}">
+           data-build-progress-url="${lastBuild.building ? rootURL + '/' + job.url + 'lastBuild/statusIcon' : null}"
+           data-build-progress-job="${rootURL}/${job.url}">
         <j:choose>
           <j:when test="${job.iconColor.iconName != null}">
             <l:icon src="symbol-status-${job.iconColor.iconName}" alt="${job.iconColor.description}" />
