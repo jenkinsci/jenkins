@@ -880,4 +880,58 @@ class PluginManagerCheckUpdateCenterTest {
         }
     }
 
+    /**
+     * Tests that non-policy warnings from update sites are properly captured and returned.
+     * This covers the branch at PluginManager.java:2207-2209 where firstWarning is set
+     * for warnings that are NOT the disableAllUpdates policy warning.
+     */
+    @Test
+    void nonPolicyWarningFromUpdateSiteIsReturned() throws Exception {
+        boolean oldValueSignatureCheck = DownloadService.signatureCheck;
+        boolean oldValueNeverUpdateDownload = DownloadService.neverUpdate;
+
+        // Save original update sites to restore later
+        java.util.List<UpdateSite> originalSites = new java.util.ArrayList<>(
+            Jenkins.get().getUpdateCenter().getSites()
+        );
+
+        try {
+            // Disable signature check for test
+            DownloadService.signatureCheck = false;
+            DownloadService.neverUpdate = true; // Prevent tool metadata requests
+
+            // Create a custom UpdateSite that returns a non-policy warning
+            UpdateSite customSite = new UpdateSite("custom-warning-site", "http://example.com/update-center.json") {
+                @Override
+                public hudson.util.FormValidation updateDirectlyNow(boolean signatureCheck) {
+                    return hudson.util.FormValidation.warning("Custom warning from update site");
+                }
+            };
+
+            // Replace all sites with our custom site
+            Jenkins.get().getUpdateCenter().getSites().clear();
+            Jenkins.get().getUpdateCenter().getSites().add(customSite);
+
+            // Call checkUpdatesServer via reflection
+            java.lang.reflect.Method method = PluginManager.class.getDeclaredMethod("checkUpdatesServer");
+            method.setAccessible(true);
+            hudson.util.FormValidation result = (hudson.util.FormValidation) method.invoke(j.jenkins.getPluginManager());
+
+            // Verify it returns the custom warning (proving the firstWarning branch was executed)
+            assertThat("Should return WARNING from update site",
+                result.kind, is(hudson.util.FormValidation.Kind.WARNING));
+            assertThat("Should return custom warning message (not policy warning)",
+                result.getMessage(), is("Custom warning from update site"));
+            assertNotEquals("Should NOT be the policy warning message",
+                UpdateSite.DISABLE_ALL_UPDATES_WARNING, result.getMessage());
+
+        } finally {
+            // Restore all original state
+            Jenkins.get().getUpdateCenter().getSites().clear();
+            Jenkins.get().getUpdateCenter().getSites().addAll(originalSites);
+            DownloadService.signatureCheck = oldValueSignatureCheck;
+            DownloadService.neverUpdate = oldValueNeverUpdateDownload;
+        }
+    }
+
 }
