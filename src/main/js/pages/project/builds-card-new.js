@@ -37,6 +37,9 @@ BehaviorShim.specify(
     // Refresh variables
     let buildRefreshTimeout;
     const updateBuildsRefreshInterval = 5000;
+    const fastBuildsRefreshInterval = 1000;
+    const fastRefreshDuration = 10000;
+    let fastRefreshUntil = 0;
 
     // Status filter state. Empty means "show everything".
     let selectedStatuses = new Set();
@@ -169,10 +172,11 @@ BehaviorShim.specify(
 
     function createRefreshTimeout() {
       cancelRefreshTimeout();
-      buildRefreshTimeout = window.setTimeout(
-        () => load(),
-        updateBuildsRefreshInterval,
-      );
+      const interval =
+        Date.now() < fastRefreshUntil
+          ? fastBuildsRefreshInterval
+          : updateBuildsRefreshInterval;
+      buildRefreshTimeout = window.setTimeout(() => load(), interval);
     }
 
     function cancelRefreshTimeout() {
@@ -307,6 +311,11 @@ BehaviorShim.specify(
     load();
 
     window.addEventListener("focus", function () {
+      load();
+    });
+
+    document.addEventListener("jenkins:build-scheduled", function () {
+      fastRefreshUntil = Date.now() + fastRefreshDuration;
       load();
     });
   },
