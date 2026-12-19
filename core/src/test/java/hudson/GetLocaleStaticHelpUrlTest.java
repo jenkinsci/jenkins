@@ -26,7 +26,12 @@ package hudson;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import hudson.model.Descriptor;
@@ -35,6 +40,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 import org.kohsuke.stapler.StaplerRequest2;
@@ -209,6 +215,51 @@ class GetLocaleStaticHelpUrlTest {
         URL id = Descriptor.getStaticHelpUrl(req, klass, "-id");
         assertThatLocaleResourceIs(id, "help-id.html");
     }
+
+    @Test
+    void helpFilesOfAClassAreLookedUpOncePerLocales() {
+        Klass klass = mockKlass("help-id_de.html");
+        when(klass.toJavaClass()).thenReturn(HelpFilesLookedUpOnce.class);
+
+        URL german = Descriptor.getStaticHelpUrl(mockStaplerRequest2(Locale.GERMAN), klass, "-id");
+        assertThatLocaleResourceIs(german, "help-id_de.html");
+        assertThat(Descriptor.getStaticHelpUrl(mockStaplerRequest2(Locale.FRENCH), klass, "-id"), nullValue());
+
+        clearInvocations(klass);
+        assertThat(Descriptor.getStaticHelpUrl(mockStaplerRequest2(Locale.GERMAN), klass, "-id"), equalTo(german));
+        assertThat(Descriptor.getStaticHelpUrl(mockStaplerRequest2(Locale.FRENCH), klass, "-id"), nullValue());
+        verify(klass, never()).getResource(anyString());
+    }
+
+    private static final class HelpFilesLookedUpOnce {}
+
+    @Test
+    void helpFilesOfAClassAreCachedUpToALimit() {
+        AtomicInteger lookups = new AtomicInteger();
+        Klass klass = mock(Klass.class);
+        when(klass.toJavaClass()).thenReturn(HelpFilesCachedUpToALimit.class);
+        when(klass.getResource(anyString())).thenAnswer(invocation -> {
+            lookups.incrementAndGet();
+            return null;
+        });
+
+        int suffixes = 300;
+        for (int i = 0; i < suffixes; i++) {
+            Descriptor.getStaticHelpUrl(mockStaplerRequest2(Locale.GERMAN), klass, "-field" + i);
+        }
+
+        int cached = 0;
+        for (int i = 0; i < suffixes; i++) {
+            int before = lookups.get();
+            Descriptor.getStaticHelpUrl(mockStaplerRequest2(Locale.GERMAN), klass, "-field" + i);
+            if (lookups.get() == before) {
+                cached++;
+            }
+        }
+        assertThat(cached, equalTo(256));
+    }
+
+    private static final class HelpFilesCachedUpToALimit {}
 
     private StaplerRequest2 mockStaplerRequest2(Locale... localeArr) {
         StaplerRequest2 req = mock(StaplerRequest2.class);

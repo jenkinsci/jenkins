@@ -62,15 +62,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Enumeration;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.GlobalConfiguration;
@@ -90,6 +92,7 @@ import org.kohsuke.stapler.Ancestor;
 import org.kohsuke.stapler.BindInterceptor;
 import org.kohsuke.stapler.Facet;
 import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.MetaClass;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest;
@@ -937,7 +940,58 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
         return getViewPage(clazz, Set.of(pageName), defaultValue);
     }
 
+    /**
+     * View pages found by {@link #getViewPage(Class, Collection, String)}, by class and page names.
+     */
+    private static final ClassValue<Map<String, Optional<String>>> VIEW_PAGES = new ResourceCache<>();
+
+    /**
+     * Help files found by {@link #getStaticHelpUrl(StaplerRequest2, Klass, String)}, by class, suffix and locales.
+     */
+    private static final ClassValue<Map<String, Optional<URL>>> HELP_URLS = new ResourceCache<>();
+
+    /**
+     * Caches resource lookups per class. Finding a resource searches every jar of a plugin and of its dependencies,
+     * and pages look up the same resources each time they are shown. Each class keeps at most
+     * {@link #MAX_SIZE} results, as part of the key comes from the request.
+     */
+    private static final class ResourceCache<V> extends ClassValue<Map<String, Optional<V>>> {
+        private static final int MAX_SIZE = 256;
+
+        @Override
+        protected Map<String, Optional<V>> computeValue(Class<?> type) {
+            return new ConcurrentHashMap<>();
+        }
+
+        static <V> V get(ClassValue<Map<String, Optional<V>>> cache, Class<?> type, String key, Supplier<V> lookup) {
+            if (MetaClass.NO_CACHE) {
+                // views are being edited
+                return lookup.get();
+            }
+            Map<String, Optional<V>> results = cache.get(type);
+            Optional<V> result = results.get(key);
+            if (result == null) {
+                result = Optional.ofNullable(lookup.get());
+                // checked and added together, so that concurrent lookups cannot take the cache past its limit
+                synchronized (results) {
+                    if (results.size() < MAX_SIZE) {
+                        results.putIfAbsent(key, result);
+                    }
+                }
+            }
+            return result.orElse(null);
+        }
+    }
+
     private String getViewPage(Class<?> clazz, Collection<String> pageNames, String defaultValue) {
+        if (clazz == null) {
+            return defaultValue;
+        }
+        String page = ResourceCache.get(VIEW_PAGES, clazz, String.join("/", pageNames), () -> findViewPage(clazz, pageNames));
+        return page != null ? page : defaultValue;
+    }
+
+    private static String findViewPage(Class<?> clazz, Collection<String> pageNames) {
         while (clazz != Object.class && clazz != null) {
             for (String pageName : pageNames) {
                 String name = clazz.getName().replace('.', '/').replace('$', '/') + "/" + pageName;
@@ -946,7 +1000,7 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
             }
             clazz = clazz.getSuperclass();
         }
-        return defaultValue;
+        return null;
     }
 
     protected final String getViewPage(Class<?> clazz, String pageName) {
@@ -1087,13 +1141,20 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
      */
     @Restricted(NoExternalUse.class)
     public static URL getStaticHelpUrl(StaplerRequest2 req, Klass<?> c, String suffix) {
+        List<Locale> locales = Collections.list(req.getLocales());
+        Class<?> clazz = c.toJavaClass();
+        if (clazz == null) {
+            return findStaticHelpUrl(locales, c, suffix);
+        }
+        String key = suffix.length() + ":" + suffix + locales;
+        return ResourceCache.get(HELP_URLS, clazz, key, () -> findStaticHelpUrl(locales, c, suffix));
+    }
 
+    private static URL findStaticHelpUrl(List<Locale> locales, Klass<?> c, String suffix) {
         String base = "help" + suffix;
         URL url;
 
-        Enumeration<Locale> locales = req.getLocales();
-        while (locales.hasMoreElements()) {
-            Locale locale = locales.nextElement();
+        for (Locale locale : locales) {
             url = c.getResource(base + '_' + locale.getLanguage() + '_' + locale.getCountry() + '_' + locale.getVariant() + ".html");
             if (url != null)    return url;
             url = c.getResource(base + '_' + locale.getLanguage() + '_' + locale.getCountry() + ".html");
