@@ -1895,9 +1895,14 @@ public class UpdateSite {
      *   <li>The "Available" plugins UI shows nothing (prevents browsing/discovery)</li>
      *   <li>Manual .hpi upload still works</li>
      * </ul>
-     * To allow viewing (but not updating) available plugins, pre-seed the cache by starting once
-     * without this property enabled, or by manually copying update-center.json to the cache location
-     * before first start.
+     * To allow viewing (but not updating) available plugins, pre-seed the cache by:
+     * <ul>
+     *   <li>Starting once without this property enabled, then setting it and restarting; or</li>
+     *   <li>Manually placing a <strong>raw JSON</strong> update-center file at
+     *       {@code $JENKINS_HOME/updates/<site-id>.json} before first start. If copying from
+     *       the published update center, strip the JSONP wrapper {@code updateCenter.post(...)}
+     *       and save only the inner JSON object.</li>
+     * </ul>
      * <p>
      * Set via system property: {@code hudson.model.UpdateCenter.disableAllUpdates=true}
      *
