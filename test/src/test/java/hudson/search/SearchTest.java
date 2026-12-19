@@ -32,6 +32,7 @@ import static org.jvnet.hudson.test.QueryUtils.waitUntilStringIsPresent;
 
 import hudson.model.FreeStyleProject;
 import hudson.model.ListView;
+import hudson.model.UnprotectedRootAction;
 import hudson.model.User;
 import hudson.model.View;
 import hudson.security.ACL;
@@ -59,7 +60,9 @@ import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.JenkinsRule.WebClient;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockFolder;
+import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.kohsuke.stapler.StaplerRequest2;
 
 /**
  * @author Kohsuke Kawaguchi
@@ -124,6 +127,167 @@ public class SearchTest {
         // make sure we've fetched the testSearchByDisplayName project page
         String contents = result.getWebResponse().getContentAsString();
         assertTrue(contents.contains(String.format("<title>%s - Jenkins</title>", projectName)));
+    }
+
+    @Test
+    void shouldRedirectToSingleSuggestedItem() throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject("job-config-scroll-test");
+
+        Page result = j.search("job-config-scroll");
+
+        assertNotNull(result);
+        j.assertGoodStatus(result);
+
+        assertEquals(
+                j.getURL().toString() + project.getUrl(),
+                result.getUrl().toString()
+        );
+    }
+
+    @Test
+    void shouldNotRedirectWhenMultipleSuggestionsMatch() throws Exception {
+        j.createFreeStyleProject("job-config-scroll-one");
+        j.createFreeStyleProject("job-config-scroll-two");
+
+        WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
+        HtmlPage result = wc.goTo("search/?q=job-config-scroll");
+
+        assertEquals(404, result.getWebResponse().getStatusCode());
+        assertEquals(j.getURL().toString() + "search/?q=job-config-scroll", result.getUrl().toString());
+        assertNotNull(result.getElementById("item_job-config-scroll-one"));
+        assertNotNull(result.getElementById("item_job-config-scroll-two"));
+    }
+
+    @Test
+    void shouldStillRedirectToExactMatchWhenSuggestionsAlsoExist() throws Exception {
+        FreeStyleProject exact = j.createFreeStyleProject("job-config-scroll");
+        j.createFreeStyleProject("job-config-scroll-test");
+
+        Page result = j.search("job-config-scroll");
+
+        assertNotNull(result);
+        j.assertGoodStatus(result);
+        assertEquals(j.getURL().toString() + exact.getUrl(), result.getUrl().toString());
+    }
+
+    @Test
+    void shouldShowSearchFailedWhenNoSuggestionsMatch() throws Exception {
+        WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
+        HtmlPage result = wc.goTo("search/?q=zzzz-no-such-item");
+
+        assertEquals(404, result.getWebResponse().getStatusCode());
+        assertEquals(j.getURL().toString() + "search/?q=zzzz-no-such-item", result.getUrl().toString());
+        assertTrue(result.getWebResponse().getContentAsString().contains("Nothing seems to match."));
+    }
+
+    @Test
+    void shouldNotRedirectWhenSingleAncestorSuggestionHasMultipleMergedSuggestions() throws Exception {
+        MockFolder folder = j.createFolder("my-folder");
+        folder.createProject(FreeStyleProject.class, "alpha-one");
+        j.createFreeStyleProject("alpha-two");
+
+        WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
+        HtmlPage result = wc.goTo(folder.getUrl() + "search/?q=alpha");
+
+        assertEquals(404, result.getWebResponse().getStatusCode());
+        assertEquals(j.getURL().toString() + folder.getUrl() + "search/?q=alpha", result.getUrl().toString());
+        assertNotNull(result.getElementById("item_my-folder » alpha-one"));
+        assertNotNull(result.getElementById("item_alpha-two"));
+    }
+
+    @Test
+    void shouldNotRedirectWhenSingleSuggestionIsTruncated() throws Exception {
+        j.createFreeStyleProject("trunc-one");
+        j.createFreeStyleProject("trunc-two");
+
+        WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
+        HtmlPage result = wc.goTo("search/?q=trunc&max=1");
+
+        assertEquals(404, result.getWebResponse().getStatusCode());
+        assertEquals(j.getURL().toString() + "search/?q=trunc&max=1", result.getUrl().toString());
+        assertTrue(result.getWebResponse().getContentAsString().contains("result has been truncated"));
+    }
+
+    @Test
+    void shouldCacheSuggestionsAcrossSearchAndFailureView() throws Exception {
+        CountingSearchAction action = j.jenkins.getExtensionList(CountingSearchAction.class).getFirst();
+
+        WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
+        HtmlPage result = wc.goTo("counting-search/search?q=multi");
+
+        assertEquals(404, result.getWebResponse().getStatusCode());
+        assertNotNull(result.getElementById("item_multi-one"));
+        assertNotNull(result.getElementById("item_multi-two"));
+        assertEquals(1, action.suggestCallsOnRender);
+        assertEquals(2, action.suggestCalls);
+        assertEquals(2, action.multiQueryCalls);
+        assertEquals(1, action.missCalls);
+    }
+
+    @TestExtension("shouldCacheSuggestionsAcrossSearchAndFailureView")
+    public static class CountingSearchAction implements UnprotectedRootAction, SearchableModelObject {
+        int suggestCalls;
+        int suggestCallsOnRender;
+        int multiQueryCalls;
+        int missCalls;
+        private final SearchIndex index = new SearchIndex() {
+            @Override
+            public void find(String token, List<SearchItem> result) {}
+
+            @Override
+            public void suggest(String token, List<SearchItem> result) {
+                suggestCalls++;
+                result.add(SearchItems.create("multi-one", "multi-one", SearchIndex.EMPTY));
+                result.add(SearchItems.create("multi-two", "multi-two", SearchIndex.EMPTY));
+            }
+        };
+
+        @Override
+        public String getIconFileName() {
+            return null;
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Counting Search";
+        }
+
+        @Override
+        public String getUrlName() {
+            return "counting-search";
+        }
+
+        @Override
+        public String getSearchName() {
+            return getDisplayName();
+        }
+
+        @Override
+        public String getSearchUrl() {
+            return getUrlName();
+        }
+
+        @Override
+        public SearchIndex getSearchIndex() {
+            return index;
+        }
+
+        @Override
+        public Search getSearch() {
+            return new Search() {
+                @Override
+                public SearchResult getSuggestions(StaplerRequest2 req, String query) {
+                    SearchResult result = super.getSuggestions(req, query);
+                    if ("multi".equals(query) && ++multiQueryCalls == 2) {
+                        suggestCallsOnRender = suggestCalls;
+                        if (super.getSuggestions(req, "other") != result) {
+                            missCalls = 1;
+                        }
+                    }
+                    return result;
+                }
+            };
+        }
     }
 
     @Issue("JENKINS-24433")
