@@ -193,7 +193,7 @@ THE SOFTWARE.
       <groupId>org.jenkins-ci.main</groupId>
       <artifactId>jenkins-test-harness</artifactId>
       <!-- TODO: https://github.com/jenkinsci/jenkins-test-harness/pull/1203 -->
-      <version>2591.vf0a_eb_0d5742f</version>
+      <version>2596.vfe05ee614086</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>

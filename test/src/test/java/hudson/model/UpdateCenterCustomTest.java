@@ -74,18 +74,24 @@ class UpdateCenterCustomTest {
         }
 
         @Override
-        public void then(Step s) throws Throwable {
+        public void then(Step s) {
             CustomJenkinsRule r = new CustomJenkinsRule(updateCenterClassName, getHome(), port);
-            r.apply(
-                    new org.junit.runners.model.Statement() {
-                        @Override
-                        public void evaluate() throws Throwable {
-                            port = r.getPort();
-                            s.run(r);
-                        }
-                    },
-                    description
-            ).evaluate();
+            try {
+                r.apply(
+                                new org.junit.runners.model.Statement() {
+                                    @Override
+                                    public void evaluate() throws Throwable {
+                                        port = r.getPort();
+                                        s.run(r);
+                                    }
+                                },
+                                description)
+                        .evaluate();
+            } catch (RuntimeException | Error e) {
+                throw e;
+            } catch (Throwable t) {
+                throw new RuntimeException(t);
+            }
         }
 
         private static final class CustomJenkinsRule extends JenkinsRule {
