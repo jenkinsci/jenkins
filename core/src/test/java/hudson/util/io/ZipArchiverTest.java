@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import hudson.FilePath;
 import hudson.Functions;
+import hudson.util.DirScanner;
+import hudson.util.FileVisitor;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -23,7 +25,6 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.Issue;
@@ -114,7 +115,6 @@ class ZipArchiverTest {
         }
     }
 
-    @Disabled("TODO fails to add empty directories to archive")
     @Issue("JENKINS-49296")
     @Test
     void emptyDirectory() throws Exception {
@@ -135,6 +135,33 @@ class ZipArchiverTest {
             }
         }
         assertEquals(Set.of("foo/", "bar/", "bar/file.txt"), names);
+    }
+
+    @Test
+    void customGlobScanIsKept() throws Exception {
+        Path zip = File.createTempFile("test.zip", null, tmp).toPath();
+        Path root = newFolder(tmp, "junit").toPath();
+        Files.createDirectory(root.resolve("foo"));
+        Files.writeString(root.resolve("keep.txt"), "keep", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("skip.txt"), "skip", StandardCharsets.UTF_8);
+        DirScanner scanner = new DirScanner.Glob("**", null) {
+            @Override
+            public void scan(File dir, FileVisitor visitor) throws IOException {
+                super.scan(dir, visitor.with(f -> !f.getName().equals("skip.txt")));
+            }
+        };
+        try (OutputStream out = Files.newOutputStream(zip)) {
+            new FilePath(root.toFile()).zip(out, scanner);
+        }
+        Set<String> names = new HashSet<>();
+        try (InputStream is = Files.newInputStream(zip);
+             ZipInputStream zis = new ZipInputStream(is, StandardCharsets.UTF_8)) {
+            ZipEntry ze;
+            while ((ze = zis.getNextEntry()) != null) {
+                names.add(ze.getName());
+            }
+        }
+        assertEquals(Set.of("keep.txt"), names);
     }
 
     private static File newFolder(File root, String... subDirs) throws IOException {
