@@ -23,9 +23,10 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout">
   <st:documentation>
     Renders one item as a row of an experimental item list. Internal, not to be used outside of core.
+    The body, if any, is shown before the item's actions.
 
     <st:attribute name="job" use="required" type="hudson.model.Item">
       The item to show.
@@ -83,6 +84,7 @@ THE SOFTWARE.
       </div>
 
       <div class="jenkins-item-list__item__actions">
+        <d:invokeBody />
         <j:if test="${attrs.expandable}">
           <a class="jenkins-button jenkins-button--tertiary" href="${rootURL}/${job.url}" tooltip="${%Open(name)}"
              aria-label="${%Open(name)}">
