@@ -1,6 +1,8 @@
 package hudson.cli;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -14,6 +16,10 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -109,6 +115,49 @@ class ConsoleCommandTailTest {
                 Arguments.of("append to an empty log", "", "after\n", "after\n"),
                 Arguments.of("UTF-8 snapshot offset", "पहले\n", "最后\n", "最后\n"),
                 Arguments.of("completed log without appended output", "before\n", "", ""));
+    }
+
+    @Test
+    void followWaitsBetweenPollsWhileTheBuildIsQuiet() throws Exception {
+        AtomicInteger polls = new AtomicInteger();
+        long quietUntil = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500);
+        try (ByteBuffer log = new ByteBuffer()) {
+            log.write("started\n".getBytes(UTF_8));
+            when(build.getLogText()).thenAnswer(ignored -> {
+                polls.incrementAndGet();
+                boolean complete = System.nanoTime() >= quietUntil;
+                return new AnnotatedLargeText<>(log, UTF_8, complete, null);
+            });
+            command.follow = true;
+
+            assertEquals(0, command.run());
+        }
+
+        assertEquals("started\n", stdout.toString(UTF_8));
+        // Polling once a second over a 1.5 second quiet period reads the log three times.
+        // Without a pause between polls this would be thousands of reads.
+        assertThat(polls.get(), lessThanOrEqualTo(4));
+    }
+
+    @Test
+    void followSendsOutputBeforeWaitingForMore() throws Exception {
+        try (ByteBuffer running = new ByteBuffer(); ByteBuffer finished = new ByteBuffer()) {
+            running.write("first\n".getBytes(UTF_8));
+            finished.write("first\nsecond\n".getBytes(UTF_8));
+            List<String> seenByClient = new ArrayList<>();
+            when(build.getLogText()).thenAnswer(ignored -> {
+                seenByClient.add(stdout.toString(UTF_8));
+                if (seenByClient.size() == 1) {
+                    return new AnnotatedLargeText<>(running, UTF_8, false, null);
+                }
+                return new AnnotatedLargeText<>(finished, UTF_8, true, null);
+            });
+            command.follow = true;
+
+            assertEquals(0, command.run());
+            assertEquals(List.of("", "first\n"), seenByClient);
+            assertEquals("first\nsecond\n", stdout.toString(UTF_8));
+        }
     }
 
     @Test
