@@ -64,6 +64,10 @@ module.exports = (env, argv) => ({
     "pages/project/builds-card-new": [
       path.join(__dirname, "src/main/js/pages/project/builds-card-new.js"),
     ],
+    "pages/run/artifacts": [
+      path.join(__dirname, "src/main/js/pages/run/artifacts.js"),
+      path.join(__dirname, "src/main/js/pages/run/artifacts.scss"),
+    ],
     "pages/project/build": [
       path.join(__dirname, "src/main/js/pages/project/build.js"),
     ],

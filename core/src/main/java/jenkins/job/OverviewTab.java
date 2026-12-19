@@ -26,6 +26,7 @@ package jenkins.job;
 
 import hudson.model.Actionable;
 import java.util.List;
+import jenkins.model.ParameterizedJobMixIn;
 import jenkins.model.Tab;
 import jenkins.widgets.BuildStatusFilter;
 import org.kohsuke.accmod.Restricted;
@@ -50,6 +51,16 @@ public class OverviewTab extends Tab {
     @Override
     public String getUrlName() {
         return null;
+    }
+
+    /**
+     * Whether the job is disabled, and so shows the disabled banner.
+     */
+    @Restricted(NoExternalUse.class)
+    public boolean isDisabled() {
+        return getObject() instanceof ParameterizedJobMixIn.ParameterizedJob<?, ?> job
+                && job.supportsMakeDisabled()
+                && job.isDisabled();
     }
 
     /**
