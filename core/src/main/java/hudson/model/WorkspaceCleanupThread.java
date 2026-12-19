@@ -67,7 +67,7 @@ public class WorkspaceCleanupThread extends AsyncPeriodicWork {
     }
 
     public static void invoke() {
-        ExtensionList.lookup(AsyncPeriodicWork.class).get(WorkspaceCleanupThread.class).run();
+        ExtensionList.lookupSingleton(WorkspaceCleanupThread.class).run();
     }
 
     @Override protected void execute(TaskListener listener) throws InterruptedException, IOException {
