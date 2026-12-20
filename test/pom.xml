@@ -89,7 +89,7 @@ THE SOFTWARE.
       <dependency>
         <groupId>io.jenkins.plugins</groupId>
         <artifactId>ionicons-api</artifactId>
-        <version>94.vcc3065403257</version>
+        <version>113.ve4e1b_0b_09616</version>
       </dependency>
       <dependency>
         <groupId>io.jenkins.plugins</groupId>
@@ -99,7 +99,7 @@ THE SOFTWARE.
       <dependency>
         <groupId>io.jenkins.plugins</groupId>
         <artifactId>plugin-util-api</artifactId>
-        <version>7.1403.vd380b_c42e90c</version>
+        <version>7.1450.v332b_9d8a_c2df</version>
       </dependency>
       <dependency>
         <groupId>org.jenkins-ci.plugins</groupId>
@@ -137,7 +137,7 @@ THE SOFTWARE.
       <dependency>
         <groupId>org.jenkins-ci.plugins.workflow</groupId>
         <artifactId>workflow-step-api</artifactId>
-        <version>730.vdc9cb_b_1ea_43a_</version>
+        <version>741.v5263d8b_93a_2b_</version>
       </dependency>
       <dependency>
         <!-- Required by plugin-util-api -->
@@ -176,7 +176,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>
-      <version>4.4.0</version>
+      <version>4.4.1</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -192,7 +192,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.main</groupId>
       <artifactId>jenkins-test-harness</artifactId>
-      <version>2587.v9791b_4544b_b_2</version>
+      <version>2594.v0eb_b_94e4c85d</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>
@@ -238,13 +238,13 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>credentials</artifactId>
-      <version>1522.v3c31b_8ea_06fe</version>
+      <version>1525.va_cb_e1fa_4cc2a_</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>junit</artifactId>
-      <version>1468.v4c2819b_c82de</version>
+      <version>1473.v10fcb_ddb_b_f89</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -381,7 +381,7 @@ THE SOFTWARE.
                 <artifactItem>
                   <groupId>io.jenkins.plugins</groupId>
                   <artifactId>design-library</artifactId>
-                  <version>497.v273d9d8c28fe</version>
+                  <version>510.vb_e6ee985332b_</version>
                   <type>hpi</type>
                   <outputDirectory>${project.build.outputDirectory}/plugins</outputDirectory>
                   <destFileName>design-library.jpi</destFileName>

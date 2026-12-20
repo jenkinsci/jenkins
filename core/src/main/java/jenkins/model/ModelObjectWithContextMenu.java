@@ -9,6 +9,7 @@ import hudson.model.Actionable;
 import hudson.model.Computer;
 import hudson.model.ItemGroup;
 import hudson.model.Job;
+import hudson.model.Label;
 import hudson.model.ModelObject;
 import hudson.model.Node;
 import hudson.model.Run;
@@ -364,6 +365,10 @@ public interface ModelObjectWithContextMenu extends ModelObject {
 
             if (self instanceof Computer computer && new NewAgentPageUserExperimentalFlag().getFlagValue()) {
                 return computer.getAppBarActions();
+            }
+
+            if (self instanceof Label label) {
+                return label.getAppBarActions();
             }
 
             if (self instanceof ItemGroup<?> group && Dashboard.isEnabled()) {

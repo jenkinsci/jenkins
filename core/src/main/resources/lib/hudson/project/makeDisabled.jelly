@@ -27,11 +27,28 @@ THE SOFTWARE.
 -->
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:f="/lib/form" xmlns:i="jelly:fmt" xmlns:p="/lib/hudson/project">
+  <st:documentation>
+    <st:attribute name="banner" use="optional">
+      If true, renders the banner of the new job page instead of the classic notice.
+      The classic notice is omitted when the new job page is enabled.
+    </st:attribute>
+  </st:documentation>
+  <l:userExperimentalFlag var="newJobPage" flagClassName="jenkins.model.experimentalflags.NewJobPageUserExperimentalFlag" />
   <j:choose>
-    <j:when test="${!it.supportsMakeDisabled()}">
-      <!-- for now, quietly omit the option -->
+    <j:when test="${!it.supportsMakeDisabled() or !it.disabled}" />
+    <j:when test="${attrs.banner}">
+      <div class="jenkins-alert jenkins-alert-warning app-disabled-banner" id="disabled-banner">
+        <l:icon src="symbol-status-disabled" />
+        <strong class="app-disabled-banner__title">${%This project is currently disabled}</strong>
+        <l:hasPermission permission="${it.CONFIGURE}">
+          <st:adjunct includes="lib.hudson.project.makeDisabled-banner" />
+          <form method="post" id="enable-project" action="${rootURL}/${it.url}enable">
+            <p:config-disableBuild />
+          </form>
+        </l:hasPermission>
+      </div>
     </j:when>
-    <j:when test="${it.disabled}">
+    <j:when test="${!newJobPage}">
       <div class="warning">
         <form method="post" id='enable-project' action="enable">
           ${%This project is currently disabled}
