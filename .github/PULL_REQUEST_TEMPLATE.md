@@ -113,14 +113,15 @@ The changelog generator relies on the presence of the upgrade guidelines section
 @mention
 
 <!-- Comment:
+Please do not @mention specific core maintainers unless you need an accelerated review process by that maintainer.
 If you need an accelerated review process by the community (e.g., for critical bugs), mention @jenkinsci/core-pr-reviewers.
 -->
 
-Before the changes are marked as `ready-for-merge`:
-
 ### Maintainer checklist
 
-- [ ] There are at least two (2) approvals for the pull request and no outstanding requests for change.
+Before the changes are marked as `ready-for-merge`:
+
+- [ ] There is at least one approval for the pull request and no outstanding requests for change.
 - [ ] Conversations in the pull request are over, or it is explicit that a reviewer is not blocking the change.
 - [ ] Changelog entries in the pull request title and/or **Proposed changelog entries** are accurate, human-readable, and in the imperative mood.
 - [ ] Proper changelog labels are set so that the changelog can be generated automatically.

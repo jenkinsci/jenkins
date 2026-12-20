@@ -23,35 +23,38 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
   <st:documentation>
     Generates a strip of actions based on the given Actionable.
 
     <st:attribute name="it" use="required" type="hudson.model.Actionable">
       The object to display actions for.
     </st:attribute>
+    <st:attribute name="url">
+      The base URL to resolve action links against. Defaults to the nearest ancestor URL.
+    </st:attribute>
+    <st:attribute name="compact">
+      If true, renders buttons in a compact manner. For use in dense contexts such as list rows rather than the app bar.
+    </st:attribute>
   </st:documentation>
 
-  <j:set var="url" value="${h.getNearestAncestorUrl(request2, it)}/" />
+  <j:set var="url" value="${attrs.url ?: h.getNearestAncestorUrl(request2, it) + '/'}" />
   <j:set var="actions" value="${attrs.it.appBarActions}" />
 
-  <j:if test="${actions != null}">
+  <j:if test="${actions != null and not actions.isEmpty()}">
     <button data-type="auto-overflow"
-            class="jenkins-button jenkins-jumplist-link"
+            class="jenkins-button jenkins-jumplist-link ${attrs.compact ? 'jenkins-button--tertiary' : ''}"
             tooltip="${%More actions}"
             data-href="${url}"
             data-jumplist-type="menu"
             data-testid="app-bar-overflow-button"
+            data-compact="${attrs.compact}"
             type="button">
-      <div class="jenkins-overflow-button__ellipsis">
-        <span />
-        <span />
-        <span />
-      </div>
+      <l:icon src="symbol-menu" />
     </button>
 
     <template>
-      ${h.convertActionsToJson(url, attrs.it.appBarActions)}
+      ${h.convertActionsToJson(url, actions)}
     </template>
   </j:if>
 </j:jelly>
