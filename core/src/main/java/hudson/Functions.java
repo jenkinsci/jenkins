@@ -2924,7 +2924,7 @@ public class Functions {
         String userAgent = currentRequest.getHeader("User-Agent");
         if (userAgent != null) {
           List<String> platformsThatUseCommand = List.of("MAC", "IPHONE", "IPAD");
-          boolean useCmdKey = platformsThatUseCommand.stream().anyMatch(e -> userAgent.toUpperCase().contains(e));
+          boolean useCmdKey = platformsThatUseCommand.stream().anyMatch(e -> userAgent.toUpperCase(Locale.ROOT).contains(e));
           return keyboardShortcut.replace("CMD", useCmdKey ? "⌘" : "CTRL");
         } else {
           return keyboardShortcut;
