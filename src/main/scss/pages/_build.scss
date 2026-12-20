@@ -245,16 +245,14 @@
       border-radius: 100px;
       overflow: hidden;
 
-      .app-build-tabs {
+      .jenkins-tabs {
         overflow-x: auto;
         justify-content: start;
         flex-wrap: nowrap;
         min-width: 0;
+        max-width: 100%;
+        margin: 0;
         padding: 0.25rem;
-
-        &::before {
-          display: none;
-        }
       }
 
       &:empty {
