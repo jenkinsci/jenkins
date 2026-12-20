@@ -118,6 +118,8 @@ export function addEntries(folder, entries) {
         // The server knows the type by its name: an image, or not text
         image: entry.image === true,
         binary: entry.binary === true,
+        // A plugin renders it as a page
+        render: entry.render === true,
         icon: entry.icon || null,
       });
     }
@@ -666,9 +668,9 @@ export function initArtifacts(root, options = {}) {
     }
     const href = fileUrl(node.path);
     const parent = node.path.substring(0, node.path.lastIndexOf("/"));
-    const kind = previewKind(node);
+    const kind = node.render ? "render" : previewKind(node);
     let view = "";
-    if (kind === "image") {
+    if (kind === "image" || kind === "render") {
       view = action(
         href,
         "view",
@@ -799,6 +801,7 @@ export function initArtifacts(root, options = {}) {
 
     // New tabs get what the dialog shows, as the browser may download the file itself
     const pages = {
+      render: href + "/*render*/",
       image: href,
       text: href + "/*view*/",
     };
@@ -826,20 +829,66 @@ export function initArtifacts(root, options = {}) {
       body.innerHTML = `<p class="app-artifacts__preview-message">${xmlEscape(i18n.previewFailed)}</p>`;
     };
 
+    // Each view of the preview is a load of its own; only the latest may fill the body
+    let loads = 0;
     const show = (shown) => {
+      const current = ++loads;
       body.replaceChildren();
       body.removeAttribute("aria-busy");
       open.href = pages[shown];
-      if (shown === "image") {
+      if (shown === "render") {
+        // Served like the file itself: sandboxed, without scripts
+        const frame = document.createElement("iframe");
+        frame.className = "app-artifacts__preview-frame";
+        frame.title = name;
+        frame.setAttribute("sandbox", "allow-same-origin");
+        // Pages that follow the color scheme follow the theme rather than the operating system
+        const scheme = getComputedStyle(document.documentElement).colorScheme;
+        frame.style.colorScheme =
+          scheme && scheme !== "normal" ? scheme : "light";
+        frame.src = pages.render;
+        body.append(frame);
+      } else if (shown === "image") {
         const image = document.createElement("img");
         image.alt = name;
         image.addEventListener("error", failed);
         image.src = href;
         body.append(image);
       } else {
-        showText(body, href, Number(link.dataset.size), failed);
+        showText(
+          body,
+          href,
+          Number(link.dataset.size),
+          failed,
+          () => current === loads,
+        );
       }
     };
+
+    if (kind === "render") {
+      content.classList.add("app-artifacts__preview--page");
+      // The text behind the rendered page
+      const source = document.createElement("button");
+      source.type = "button";
+      source.className = "jenkins-button jenkins-dialog__title__button";
+      source.innerHTML = icons.source;
+      // Behaviours, such as its tooltip, apply to an element that has a parent, as the title's links do
+      document.createDocumentFragment().append(source);
+      // A toggle keeps its name, which aria-pressed says is on or off; the tooltip says what a click does
+      source.setAttribute("aria-label", i18n.source);
+      const label = (pressed) => {
+        source.setAttribute("aria-pressed", String(pressed));
+        source.setAttribute("tooltip", pressed ? i18n.rendered : i18n.source);
+        behaviorShim.applySubtree(source, true);
+      };
+      label(false);
+      source.addEventListener("click", () => {
+        const pressed = source.getAttribute("aria-pressed") !== "true";
+        label(pressed);
+        show(pressed ? "text" : "render");
+      });
+      titleActions.unshift(source);
+    }
 
     show(kind);
 
@@ -852,7 +901,7 @@ export function initArtifacts(root, options = {}) {
   }
 
   // size: the size the listing gave, for stores that don't tell the browser
-  function showText(body, href, size, failed) {
+  function showText(body, href, size, failed, active) {
     body.setAttribute("aria-busy", "true");
     // An empty file has no first byte to ask for
     fetchImpl(href + "/*view*/", {
@@ -879,7 +928,7 @@ export function initArtifacts(root, options = {}) {
         );
       })
       .then(({ text, clipped, total }) => {
-        if (!body.hasAttribute("aria-busy")) {
+        if (!active()) {
           // Switched away while loading
           return;
         }
@@ -900,7 +949,7 @@ export function initArtifacts(root, options = {}) {
         }
       })
       .catch(() => {
-        if (body.hasAttribute("aria-busy")) {
+        if (active()) {
           body.removeAttribute("aria-busy");
           failed();
         }

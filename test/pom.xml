@@ -193,7 +193,7 @@ THE SOFTWARE.
       <groupId>org.jenkins-ci.main</groupId>
       <artifactId>jenkins-test-harness</artifactId>
       <!-- TODO: https://github.com/jenkinsci/jenkins-test-harness/pull/1203 -->
-      <version>2596.vfe05ee614086</version>
+      <version>2597.v66769b_778d51</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>
@@ -239,13 +239,13 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>credentials</artifactId>
-      <version>1525.va_cb_e1fa_4cc2a_</version>
+      <version>1526.v40935b_b_7199d</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>junit</artifactId>
-      <version>1473.v10fcb_ddb_b_f89</version>
+      <version>1474.va_7f529db_3255</version>
       <scope>test</scope>
     </dependency>
     <dependency>

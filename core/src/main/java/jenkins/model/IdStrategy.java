@@ -248,7 +248,7 @@ public abstract class IdStrategy implements Describable<IdStrategy>, ExtensionPo
         }
 
         private Character convertCapitalizedAscii(String encoded) {
-            return encoded.toUpperCase().charAt(1);
+            return encoded.toUpperCase(Locale.ROOT).charAt(1);
         }
 
         @Override
