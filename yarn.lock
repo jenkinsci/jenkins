@@ -5,21 +5,21 @@ __metadata:
   version: 10
   cacheKey: 10c0
 
-"@babel/cli@npm:8.1.5":
-  version: 8.1.5
-  resolution: "@babel/cli@npm:8.1.5"
+"@babel/cli@npm:8.1.8":
+  version: 8.1.8
+  resolution: "@babel/cli@npm:8.1.8"
   dependencies:
     "@jridgewell/trace-mapping": "npm:^0.3.31"
-    chokidar: "npm:^5.0.0"
-    commander: "npm:^14.0.2"
+    chokidar: "npm:^6.0.1"
+    commander: "npm:^15.1.0"
     convert-source-map: "npm:^2.0.0"
-    glob: "npm:^14.0.0"
+    glob: "npm:^15.0.3"
     slash: "npm:^5.1.0"
   peerDependencies:
     "@babel/core": ^8.0.0
   bin:
     babel: bin/babel.js
-  checksum: 10c0/f63ca192624ad633724759df444ead40d029deeef9e66528e8c68dd593afc0cbea2e5303f014a12061600da412ad84d36ab347ad6fdcc6f11dca3215055b45c9
+  checksum: 10c0/1c05d96fc54aa4fc496167cf63deec316f59000efa863f082bc7187949f6bbae959117fdd79a720490eba2f03735b14163560b761db711b8bbf4699dd286ced1
   languageName: node
   linkType: hard
 
@@ -51,18 +51,18 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@babel/core@npm:8.1.5":
-  version: 8.1.5
-  resolution: "@babel/core@npm:8.1.5"
+"@babel/core@npm:8.1.8":
+  version: 8.1.8
+  resolution: "@babel/core@npm:8.1.8"
   dependencies:
-    "@babel/code-frame": "npm:^8.1.5"
-    "@babel/generator": "npm:^8.1.5"
+    "@babel/code-frame": "npm:^8.1.8"
+    "@babel/generator": "npm:^8.1.8"
     "@babel/helper-compilation-targets": "npm:^8.1.5"
-    "@babel/helpers": "npm:^8.1.5"
-    "@babel/parser": "npm:^8.1.5"
+    "@babel/helpers": "npm:^8.1.8"
+    "@babel/parser": "npm:^8.1.8"
     "@babel/template": "npm:^8.1.5"
-    "@babel/traverse": "npm:^8.1.5"
-    "@babel/types": "npm:^8.1.5"
+    "@babel/traverse": "npm:^8.1.8"
+    "@babel/types": "npm:^8.1.8"
     "@types/convert-source-map": "npm:^2.0.0"
     "@types/gensync": "npm:^1.0.5"
     convert-source-map: "npm:^2.0.0"
@@ -72,11 +72,11 @@ __metadata:
     json5: "npm:^2.2.3"
     obug: "npm:^3.0.0"
     verkit: "npm:^0.5.0"
-  checksum: 10c0/7cb1418a6887015b4c9a3fe80301ca7faa69ddd6f9049ac209c202e5a82db9963822a12d19eb308a006a621da1d86de55807dd73b4f9c2866632b508221a5fc8
+  checksum: 10c0/c45cd974e77b2a95e7ff2a249d15293a7c8275dfd7a425d3d957bf141332b7bef63226200a403e9bf072eb2529a90da61ac908d626509424c6c566c2078d49c3
   languageName: node
   linkType: hard
 
-"@babel/generator@npm:^8.1.5, @babel/generator@npm:^8.1.8":
+"@babel/generator@npm:^8.1.8":
   version: 8.1.8
   resolution: "@babel/generator@npm:8.1.8"
   dependencies:
@@ -277,7 +277,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@babel/helpers@npm:^8.1.5":
+"@babel/helpers@npm:^8.1.8":
   version: 8.1.8
   resolution: "@babel/helpers@npm:8.1.8"
   dependencies:
@@ -3074,6 +3074,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"chokidar@npm:^6.0.1":
+  version: 6.0.1
+  resolution: "chokidar@npm:6.0.1"
+  dependencies:
+    readdirp: "npm:^5.1.1"
+  checksum: 10c0/ee86c3ff04447f367a59f9b2233f2d3940d53a3a634c4e48a681df0d7829b957dfe2d7b60328bea5553eb763a2a8785aa67f8b65ee70a085fe60050068dd3b7a
+  languageName: node
+  linkType: hard
+
 "chrome-trace-event@npm:^1.0.2":
   version: 1.0.4
   resolution: "chrome-trace-event@npm:1.0.4"
@@ -3140,10 +3149,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"commander@npm:^14.0.2, commander@npm:^14.0.3":
+"commander@npm:^14.0.3":
   version: 14.0.3
   resolution: "commander@npm:14.0.3"
   checksum: 10c0/755652564bbf56ff2ff083313912b326450d3f8d8c85f4b71416539c9a05c3c67dbd206821ca72635bf6b160e2afdefcb458e86b317827d5cb333b69ce7f1a24
+  languageName: node
+  linkType: hard
+
+"commander@npm:^15.1.0":
+  version: 15.1.0
+  resolution: "commander@npm:15.1.0"
+  checksum: 10c0/dd1013291d3e8779c726313616fa23174abc962182d0894ac73017c55d8b1ffe4a72401d91a1173974050536576896dc5279db07d37f929dbad469a16a12c54e
   languageName: node
   linkType: hard
 
@@ -3921,14 +3937,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"glob@npm:^14.0.0":
-  version: 14.0.9
-  resolution: "glob@npm:14.0.9"
+"glob@npm:^15.0.3":
+  version: 15.0.5
+  resolution: "glob@npm:15.0.5"
   dependencies:
-    minimatch: "npm:^11.0.8"
-    minipass: "npm:^7.1.3"
-    path-scurry: "npm:^3.0.0"
-  checksum: 10c0/61f17b5cdf8dc26d3e6a5d98a407bf97fcec862fb6c1fb06c3531b348a309431f6c9c1622ce499dee13ecf454e92a06507139f5e14ddad53caadd3ff7c0ed4ac
+    minimatch: "npm:^11.0.13"
+    path-scurry: "npm:^4.1.2"
+  checksum: 10c0/c9be7e7a5e4eaacd4aad4f7758978b2301e73e0470d6e8a5454cc4b7c9118f7174a7b671aa457d305bf298f9eb91f356b60bbce1ed00efce62bb74e506e9a888
   languageName: node
   linkType: hard
 
@@ -4249,8 +4264,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "jenkins-ui@workspace:."
   dependencies:
-    "@babel/cli": "npm:8.1.5"
-    "@babel/core": "npm:8.1.5"
+    "@babel/cli": "npm:8.1.8"
+    "@babel/core": "npm:8.1.8"
     "@babel/preset-env": "npm:8.1.5"
     "@eslint/js": "npm:10.0.1"
     babel-loader: "npm:10.1.1"
@@ -4278,7 +4293,7 @@ __metadata:
     sortablejs: "npm:1.15.7"
     style-loader: "npm:4.0.0"
     stylelint: "npm:18.2.0"
-    stylelint-checkstyle-reporter: "npm:2.0.0"
+    stylelint-checkstyle-reporter: "npm:2.1.0"
     stylelint-config-standard-scss: "npm:18.0.0"
     tippy.js: "npm:6.3.7"
     vite: "npm:^8.2.2"
@@ -4683,7 +4698,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lru-cache@npm:^11.0.0, lru-cache@npm:^11.6.0":
+"lru-cache@npm:^11.6.0":
   version: 11.6.0
   resolution: "lru-cache@npm:11.6.0"
   checksum: 10c0/ed8fa3a937130f927be3aca00c58293841bf516dea3fe1e7de11d685941fc9c090dc3345d8e664647af4d4b3c9d095913b7f7eb5ba345068903efb66c940c8a3
@@ -4739,7 +4754,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"minimatch@npm:^11.0.5, minimatch@npm:^11.0.8":
+"minimatch@npm:^11.0.13, minimatch@npm:^11.0.5":
   version: 11.0.13
   resolution: "minimatch@npm:11.0.13"
   dependencies:
@@ -4808,13 +4823,6 @@ __metadata:
     uglify-js:
       optional: true
   checksum: 10c0/bfa90a55ab47a206a86a1f80c606c71d7f7a55b54b3ea2c303a2ea80089a3e828a9000b93ba02c3c1aa37940477d6a4e1df293899b31ac8adcf12bb16021044c
-  languageName: node
-  linkType: hard
-
-"minipass@npm:^7.1.2, minipass@npm:^7.1.3":
-  version: 7.1.3
-  resolution: "minipass@npm:7.1.3"
-  checksum: 10c0/539da88daca16533211ea5a9ee98dc62ff5742f531f54640dd34429e621955e91cc280a91a776026264b7f9f6735947629f920944e9c1558369e8bf22eb33fbb
   languageName: node
   linkType: hard
 
@@ -5040,13 +5048,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"path-scurry@npm:^3.0.0":
-  version: 3.0.3
-  resolution: "path-scurry@npm:3.0.3"
-  dependencies:
-    lru-cache: "npm:^11.0.0"
-    minipass: "npm:^7.1.2"
-  checksum: 10c0/e8e932f7cc2406af6111528bead805a986cc01a572af3918f6ab167b467eb544dbd6f7fbdcf47460e6f4e80b4add5fa399ab341c65ca068f030f97ca63bc0ed0
+"path-scurry@npm:^4.1.2":
+  version: 4.1.2
+  resolution: "path-scurry@npm:4.1.2"
+  checksum: 10c0/0e053df25b514681262beed81c065c38b58ba01fac80372eab9d239752bd3b0f1103b1b3cd5bbe1ed62e6c3eaac1202e5bee48dc31504f052a0b5fe75a8d8b47
   languageName: node
   linkType: hard
 
@@ -5943,7 +5948,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"readdirp@npm:^5.0.0":
+"readdirp@npm:^5.0.0, readdirp@npm:^5.1.1":
   version: 5.1.1
   resolution: "readdirp@npm:5.1.1"
   checksum: 10c0/5e99755684b9104761e48801828f4d2614efa33b1698629929c5985184dc63a7f8233c827832c40dc7be16b00cc871d303cf9de396d2fb74b9465ee2aa2424a1
@@ -6278,15 +6283,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"stylelint-checkstyle-reporter@npm:2.0.0":
-  version: 2.0.0
-  resolution: "stylelint-checkstyle-reporter@npm:2.0.0"
+"stylelint-checkstyle-reporter@npm:2.1.0":
+  version: 2.1.0
+  resolution: "stylelint-checkstyle-reporter@npm:2.1.0"
   dependencies:
     get-stdin: "npm:9.0.0"
     xmlbuilder2: "npm:4.0.3"
   bin:
     stylelint-checkstyle-reporter: dist/reporter-with-stdin.mjs
-  checksum: 10c0/53660568a299532adfe0bf954c7df42b54d067116eb722e0e35ac09f10ce3784981e9363fea0ea095cb9e18e781e6f277c10cfdd8dabd8ee25a74cd902a38b3c
+  checksum: 10c0/833d102d7b364408d0eebe31f1f81a79b79c93d07bc6ca1949ef8c3f9de223925803265c0298666bf74f58a4926967a4b4e7087d32f44bf7a99839599a6acd9e
   languageName: node
   linkType: hard
 
