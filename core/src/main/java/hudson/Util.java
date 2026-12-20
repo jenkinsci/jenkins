@@ -739,11 +739,9 @@ public class Util {
         long months = duration / ONE_MONTH_MS;
         duration %= ONE_MONTH_MS;
         // If the remaining days make up 12 months, count them as another year.
-        boolean roundedUpToYear = false;
         if (months == 12) {
             years++;
             months = 0;
-            roundedUpToYear = true;
         }
         long days = duration / ONE_DAY_MS;
         duration %= ONE_DAY_MS;
@@ -756,7 +754,7 @@ public class Util {
         long millisecs = duration;
 
         if (years > 0) {
-            if (roundedUpToYear) {
+            if (months == 0) {
                 return Messages.Util_year(years);
             }
             return makeTimeSpanString(years, Messages.Util_year(years), months, Messages.Util_month(months));
