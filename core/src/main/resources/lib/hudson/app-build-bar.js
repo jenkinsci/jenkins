@@ -28,6 +28,9 @@
           controls.innerHTML = responseText;
           Behaviour.applySubtree(controls);
         });
+        if (headline) {
+          delete headline.dataset.buildProgressUrl;
+        }
       });
     });
   }
@@ -39,9 +42,6 @@
     }
 
     document.title = title;
-    if (headline) {
-      delete headline.dataset.buildProgressUrl;
-    }
     refreshControls();
   });
 

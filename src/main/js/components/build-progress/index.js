@@ -122,6 +122,13 @@ function updateFromStatus(element, responseText, building, progress) {
     }),
   );
 
+  if (building) {
+    element.seenBuilding = true;
+  } else if (element.seenBuilding && element.dataset.buildProgressJob) {
+    element.seenBuilding = false;
+    delete element.dataset.buildProgressUrl;
+  }
+
   if (responseText !== element.lastStatusResponse) {
     element.lastStatusResponse = responseText;
     replaceIcon(element, responseText);
@@ -149,6 +156,7 @@ function updateFromStatus(element, responseText, building, progress) {
 
 function pollProgress(element, fast) {
   let pollTimeout;
+  let inFlight = false;
   let fastPollUntil = fast ? Date.now() + FAST_POLL_DURATION : 0;
 
   function schedule() {
@@ -167,23 +175,36 @@ function pollProgress(element, fast) {
 
     schedule();
 
-    if (document.hidden && !element.dataset.buildProgressBackground) {
+    if (
+      inFlight ||
+      (document.hidden && !element.dataset.buildProgressBackground)
+    ) {
       return;
     }
 
-    fetch(url).then((rsp) => {
-      if (!rsp.ok) {
-        return;
-      }
+    inFlight = true;
+    fetch(url)
+      .then((rsp) => {
+        if (!rsp.ok) {
+          return;
+        }
 
-      const building = rsp.headers.get("X-Building") === "true";
-      const progress = rsp.headers.get("X-Progress");
-      rsp
-        .text()
-        .then((responseText) =>
-          updateFromStatus(element, responseText, building, progress),
-        );
-    });
+        const building = rsp.headers.get("X-Building") === "true";
+        const progress = rsp.headers.get("X-Progress");
+        return rsp
+          .text()
+          .then((responseText) =>
+            updateFromStatus(element, responseText, building, progress),
+          );
+      })
+      .then(
+        () => {
+          inFlight = false;
+        },
+        () => {
+          inFlight = false;
+        },
+      );
   }
 
   function onBuildScheduled() {
@@ -225,6 +246,7 @@ function init() {
     "build-progress",
     0,
     (element) => {
+      element.seenBuilding = Boolean(element.dataset.buildProgress);
       applyProgress(element);
       if (element.dataset.buildProgressUrl) {
         pollProgress(element);
