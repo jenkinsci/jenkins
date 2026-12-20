@@ -41,6 +41,8 @@ class OverviewTabDisabledTest {
             User.getById(user, true)
                     .addProperty(new UserExperimentalFlagsProperty(Map.of("new-job-page.flag", "true")));
         }
+        User.getById("legacy", true)
+                .addProperty(new UserExperimentalFlagsProperty(Map.of("new-job-page.flag", "false")));
     }
 
     /**
