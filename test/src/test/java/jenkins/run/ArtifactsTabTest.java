@@ -72,6 +72,7 @@ import jenkins.model.Jenkins;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import jenkins.security.ResourceDomainConfiguration;
 import jenkins.security.csp.CspBuilder;
+import jenkins.util.FileIconProvider;
 import jenkins.util.VirtualFile;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
@@ -421,6 +422,61 @@ class ArtifactsTabTest {
             assertThat(entry(tree, "notes.md").optBoolean("binary"), is(false));
             assertThat(entry(tree, "image.png").optBoolean("image"), is(true));
             assertThat(entry(tree, "app.jar").optBoolean("image"), is(false));
+        }
+    }
+
+    @Test
+    void pluginsChooseFileIcons() throws Exception {
+        buildWithArtifacts(FILES);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            JSONObject tree = tree(wc, "job/p/1/artifact/*tree*");
+            assertThat(entry(tree, "build/libs/app.jar").getString("icon"), is("symbol-cube"));
+            assertThat(entry(tree, "notes.txt").has("icon"), is(false));
+            // Jenkins' own symbols may be named with their namespace
+            assertThat(entry(tree, "reports/tests/index.html").getString("icon"), is("symbol-cube plugin-core"));
+            assertThat(tree.getJSONObject("icons").keySet(), containsInAnyOrder("symbol-cube", "symbol-cube plugin-core"));
+            assertThat(tree.getJSONObject("icons").getString("symbol-cube"), containsString("<svg"));
+            // a symbol that doesn't exist leaves the file with the generic icon
+            assertThat(entry(tree, "reports/coverage.xml").has("icon"), is(false));
+
+            // a tree that stops at the limit is listed again folder by folder, so it has no icons
+            DirectoryBrowserSupport.TREE_LIMIT = 3;
+            JSONObject truncated = tree(wc, "job/p/1/artifact/*tree*");
+            assertThat(truncated.getBoolean("truncated"), is(true));
+            assertThat(truncated.getJSONObject("icons").isEmpty(), is(true));
+            JSONObject libs = tree(wc, "job/p/1/artifact/build/libs/*tree*?recursive=false");
+            assertThat(entry(libs, "app.jar").getString("icon"), is("symbol-cube"));
+        }
+    }
+
+    @TestExtension("pluginsChooseFileIcons")
+    public static final class JarIcons extends FileIconProvider {
+        @Override
+        public String getIcon(@NonNull String fileName, String contentType) {
+            if (fileName.endsWith(".xml")) {
+                return "symbol-no-such-icon";
+            }
+            if (fileName.endsWith(".html")) {
+                return "symbol-cube plugin-core";
+            }
+            return "application/java-archive".equals(contentType) ? "symbol-cube" : null;
+        }
+    }
+
+    @TestExtension("pluginsChooseFileIcons")
+    public static final class BrokenIcons extends FileIconProvider {
+        @Override
+        public String getIcon(@NonNull String fileName, String contentType) {
+            if (fileName.endsWith(".txt")) {
+                throw new NoClassDefFoundError("a plugin's missing dependency doesn't break the listing");
+            }
+            throw new IllegalStateException("a plugin's bug doesn't break the listing");
+        }
+
+        @Override
+        public String toString() {
+            throw new IllegalStateException("nor does a bug in reporting the first one");
         }
     }
 
