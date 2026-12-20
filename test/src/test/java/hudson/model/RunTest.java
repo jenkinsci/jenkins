@@ -130,11 +130,11 @@ class RunTest  {
         FreeStyleBuild b = j.buildAndAssertSuccess(p);
 
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            TextPage defaultPage = wc.goTo(b.getUrl() + "buildTimestamp", "text/plain");
+            TextPage defaultPage = (TextPage) wc.goTo(b.getUrl() + "buildTimestamp", "text/plain");
             assertEquals(HttpURLConnection.HTTP_OK, defaultPage.getWebResponse().getStatusCode());
             assertFalse(defaultPage.getContent().isBlank());
 
-            TextPage formattedPage = wc.goTo(b.getUrl() + "buildTimestamp?format=yyyy/MM/dd", "text/plain");
+            TextPage formattedPage = (TextPage) wc.goTo(b.getUrl() + "buildTimestamp?format=yyyy/MM/dd", "text/plain");
             assertEquals(HttpURLConnection.HTTP_OK, formattedPage.getWebResponse().getStatusCode());
             assertEquals(
                     new SimpleDateFormat("yyyy/MM/dd", Locale.ENGLISH).format(b.getTime()),
