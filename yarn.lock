@@ -51,15 +51,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@babel/core@npm:8.1.8":
-  version: 8.1.8
-  resolution: "@babel/core@npm:8.1.8"
+"@babel/core@npm:8.1.9":
+  version: 8.1.9
+  resolution: "@babel/core@npm:8.1.9"
   dependencies:
     "@babel/code-frame": "npm:^8.1.8"
-    "@babel/generator": "npm:^8.1.8"
+    "@babel/generator": "npm:^8.1.9"
     "@babel/helper-compilation-targets": "npm:^8.1.5"
     "@babel/helpers": "npm:^8.1.8"
-    "@babel/parser": "npm:^8.1.8"
+    "@babel/parser": "npm:^8.1.9"
     "@babel/template": "npm:^8.1.5"
     "@babel/traverse": "npm:^8.1.8"
     "@babel/types": "npm:^8.1.8"
@@ -72,7 +72,7 @@ __metadata:
     json5: "npm:^2.2.3"
     obug: "npm:^3.0.0"
     verkit: "npm:^0.5.0"
-  checksum: 10c0/c45cd974e77b2a95e7ff2a249d15293a7c8275dfd7a425d3d957bf141332b7bef63226200a403e9bf072eb2529a90da61ac908d626509424c6c566c2078d49c3
+  checksum: 10c0/9f21356aa014727dbc00f70e2d2a264759f0f1a269dc86618f865139c661e72392ff45d269587ab55a0abae77513e8cce5ef9e5a9cadb014fd8f2527c1230a94
   languageName: node
   linkType: hard
 
@@ -87,6 +87,20 @@ __metadata:
     "@types/jsesc": "npm:^3.0.3"
     jsesc: "npm:^3.0.2"
   checksum: 10c0/6fe4d26efb0410f4098c4675e0a292b2d16ad7974b46c064f02381df153ee949530b4374b910fd01d6dfe84c234d4b5a2dc9315c19698134b7e763e523549c8b
+  languageName: node
+  linkType: hard
+
+"@babel/generator@npm:^8.1.9":
+  version: 8.1.9
+  resolution: "@babel/generator@npm:8.1.9"
+  dependencies:
+    "@babel/parser": "npm:^8.1.9"
+    "@babel/types": "npm:^8.1.8"
+    "@jridgewell/gen-mapping": "npm:0.4.0-beta.0"
+    "@jridgewell/trace-mapping": "npm:^0.3.31"
+    "@types/jsesc": "npm:^3.0.3"
+    jsesc: "npm:^3.0.2"
+  checksum: 10c0/25e2f5d8def5c7d1d916f5e64be61174d2597463089351c152d02994c2c11ddeeaf09fea0428c3dbe3be772a5dd53b8e1938a878cafec82b009d9a696282cf01
   languageName: node
   linkType: hard
 
@@ -295,6 +309,17 @@ __metadata:
   bin:
     parser: bin/babel-parser.js
   checksum: 10c0/c3b0ffb70ef9796e17a8233a1973d736a39d7958e053f7bb8a90c2d0627606bea553ee6319e58e71a2053750e6c1f8379364c4b609b9c58e8c6928f42a935351
+  languageName: node
+  linkType: hard
+
+"@babel/parser@npm:^8.1.9":
+  version: 8.1.9
+  resolution: "@babel/parser@npm:8.1.9"
+  dependencies:
+    "@babel/types": "npm:^8.1.8"
+  bin:
+    parser: bin/babel-parser.js
+  checksum: 10c0/2d43df0f01aff1de99011e1abe2603975f9dfa7a5cd6c69b73325320bed4850b517f3d2d6eb25b18b59062b813cab92a7d713f3304f74219433b8e3ecb11a068
   languageName: node
   linkType: hard
 
@@ -4265,7 +4290,7 @@ __metadata:
   resolution: "jenkins-ui@workspace:."
   dependencies:
     "@babel/cli": "npm:8.1.8"
-    "@babel/core": "npm:8.1.8"
+    "@babel/core": "npm:8.1.9"
     "@babel/preset-env": "npm:8.1.5"
     "@eslint/js": "npm:10.0.1"
     babel-loader: "npm:10.1.1"
