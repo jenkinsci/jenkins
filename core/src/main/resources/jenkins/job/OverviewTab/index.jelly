@@ -64,6 +64,8 @@ THE SOFTWARE.
 
     <t:editableDescription permission="${it.CONFIGURE}" hideButton="true"/>
 
+    <l:annotations it="${it}" />
+
     <j:forEach var="w" items="${it.widgets}">
       <j:choose>
         <j:when test="${w.class.name == 'hudson.widgets.BuildHistoryWidget'}">
