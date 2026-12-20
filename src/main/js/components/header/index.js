@@ -7,7 +7,7 @@ function init() {
 
   // Page content can introduce a scrollbar without resizing the window.
   const breadcrumbBar = document.querySelector("#breadcrumbBar");
-  if (breadcrumbBar) {
+  if (breadcrumbBar && typeof ResizeObserver === "function") {
     let lastWidth = breadcrumbBar.getBoundingClientRect().width;
     new ResizeObserver(() => {
       const width = breadcrumbBar.getBoundingClientRect().width;
@@ -16,6 +16,15 @@ function init() {
         computeOverflow();
       }
     }).observe(breadcrumbBar);
+  } else if (breadcrumbBar) {
+    // HtmlUnit and browsers without ResizeObserver still handle viewport resizes.
+    let lastWidth = window.innerWidth;
+    window.addEventListener("resize", () => {
+      if (window.innerWidth !== lastWidth) {
+        lastWidth = window.innerWidth;
+        computeOverflow();
+      }
+    });
   }
 
   window.addEventListener("computeHeaderOverflow", () => {
