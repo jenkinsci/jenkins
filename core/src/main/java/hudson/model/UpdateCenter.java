@@ -90,6 +90,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -2203,7 +2204,7 @@ public class UpdateCenter extends AbstractModelObject implements Loadable, Savea
                 return VerificationResult.PASS;
             }
         } else {
-            if (MessageDigest.isEqual(expectedDigest.toLowerCase().getBytes(StandardCharsets.US_ASCII), actualDigest.toLowerCase().getBytes(StandardCharsets.US_ASCII))) {
+            if (MessageDigest.isEqual(expectedDigest.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.US_ASCII), actualDigest.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.US_ASCII))) {
                 return VerificationResult.PASS;
             }
         }
