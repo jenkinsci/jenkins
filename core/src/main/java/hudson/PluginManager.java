@@ -1006,11 +1006,12 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                     // this plugin depends on the newly loaded one!
                     // recalculate dependencies!
                     getPluginStrategy().updateDependency(depender, dependee);
-                    Descriptor.clearResourceCaches();
                     break;
                 }
             }
         }
+        // views and help files that were missing may be found with the new plugins
+        Descriptor.clearResourceCaches();
 
         // Redo who depends on who.
         resolveDependentPlugins();

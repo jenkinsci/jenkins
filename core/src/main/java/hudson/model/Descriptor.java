@@ -1005,7 +1005,11 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
         if (clazz == null) {
             return defaultValue;
         }
-        String page = ResourceCache.get(resourceCaches.viewPages, clazz, String.join("/", pageNames), () -> findViewPage(clazz, pageNames));
+        StringBuilder key = new StringBuilder();
+        for (String pageName : pageNames) {
+            appendKeyPart(key, pageName);
+        }
+        String page = ResourceCache.get(resourceCaches.viewPages, clazz, key.toString(), () -> findViewPage(clazz, pageNames));
         return page != null ? page : defaultValue;
     }
 
@@ -1171,8 +1175,7 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
     }
 
     /**
-     * The suffix, and the language, country and variant of each locale, each preceded by its length, so that
-     * no two lookups share a key.
+     * The suffix, and the language, country and variant of each locale.
      */
     private static String helpUrlKey(String suffix, List<Locale> locales) {
         StringBuilder key = new StringBuilder();
@@ -1185,6 +1188,9 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
         return key.toString();
     }
 
+    /**
+     * Adds a part to a cache key, preceded by its length, so that no two lookups share a key.
+     */
     private static void appendKeyPart(StringBuilder key, String part) {
         key.append(part.length()).append(':').append(part);
     }
