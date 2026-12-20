@@ -19,10 +19,20 @@ public final class ConfirmationEvent implements Event {
 
     private final String postTo;
 
+    private final String okText;
+
+    private final String cancelText;
+
     private ConfirmationEvent(String title, String description, String postTo) {
+        this(title, description, postTo, null, null);
+    }
+
+    private ConfirmationEvent(String title, String description, String postTo, String okText, String cancelText) {
         this.title = title;
         this.description = description;
         this.postTo = postTo;
+        this.okText = okText;
+        this.cancelText = cancelText;
     }
 
     /**
@@ -55,6 +65,17 @@ public final class ConfirmationEvent implements Event {
         return new ConfirmationEvent(title, description, postTo);
     }
 
+    /**
+     * Returns a copy of this event with custom labels for the dialog's buttons.
+     *
+     * @param okText label of the button that confirms the action, or {@code null} for the default.
+     * @param cancelText label of the button that dismisses the dialog, or {@code null} for the default.
+     * @since TODO
+     */
+    public ConfirmationEvent withButtonText(String okText, String cancelText) {
+        return new ConfirmationEvent(title, description, postTo, okText, cancelText);
+    }
+
     @Exported
     public String getTitle() {
         return title;
@@ -68,5 +89,15 @@ public final class ConfirmationEvent implements Event {
     @Exported
     public String getPostTo() {
         return postTo;
+    }
+
+    @Exported
+    public String getOkText() {
+        return okText;
+    }
+
+    @Exported
+    public String getCancelText() {
+        return cancelText;
     }
 }

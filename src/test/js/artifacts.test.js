@@ -227,6 +227,80 @@ describe("artifacts page", () => {
     ).not.toBeNull();
   });
 
+  it("uses icons from plugins", async () => {
+    const fetch = vi.fn(() =>
+      response({
+        truncated: false,
+        limit: 10000,
+        icons: {
+          "symbol-archive plugin-icons": '<svg class="from-plugin"></svg>',
+        },
+        entries: [
+          {
+            path: "app.jar",
+            size: 1,
+            modified: 1,
+            binary: true,
+            icon: "symbol-archive plugin-icons",
+          },
+          { path: "notes.txt", size: 1, modified: 1 },
+        ],
+      }),
+    );
+    await initArtifacts(document.getElementById("artifacts"), {
+      fetch,
+      lang: "en",
+    }).ready;
+
+    const rows = document.querySelectorAll(
+      "#artifacts-list .jenkins-item-list__item",
+    );
+    const plugin = rows[0].querySelector(".app-artifacts__icon").shadowRoot;
+    expect(plugin.querySelector(".from-plugin")).not.toBeNull();
+    expect(rows[1].querySelector(".app-artifacts__icon").shadowRoot).toBeNull();
+  });
+
+  it("keeps the IDs and styles of each plugin icon to itself", async () => {
+    const a =
+      '<svg><style>.cls-1 { fill: url(#g); }</style><linearGradient id="g"></linearGradient><path class="cls-1"></path></svg>';
+    const b =
+      '<svg><style>.cls-1 { fill: red; }</style><clipPath id="g"></clipPath><use href="#g"></use></svg>';
+    const fetch = vi.fn(() =>
+      response({
+        truncated: false,
+        limit: 10000,
+        icons: { a, b },
+        entries: [
+          { path: "one.txt", size: 1, modified: 1, icon: "a" },
+          { path: "two.txt", size: 1, modified: 1, icon: "b" },
+          { path: "three.txt", size: 1, modified: 1, icon: "__proto__" },
+        ],
+      }),
+    );
+    await initArtifacts(document.getElementById("artifacts"), {
+      fetch,
+      lang: "en",
+    }).ready;
+
+    const [one, three, two] = Array.from(
+      document.querySelectorAll("#artifacts-list .app-artifacts__icon"),
+    );
+    // filled with the text color unless they say otherwise, as other symbols are
+    expect(one.shadowRoot.querySelector("style").textContent).toContain(
+      "fill: currentColor",
+    );
+    // each in its own shadow root, as the plugin sent it
+    expect(one.shadowRoot.innerHTML).toContain(a);
+    expect(two.shadowRoot.innerHTML).toContain(b);
+    expect(one.shadowRoot.getElementById("g").localName).toBe("linearGradient");
+    expect(two.shadowRoot.getElementById("g").localName).toBe("clipPath");
+    expect(document.getElementById("g")).toBeNull();
+    expect(document.querySelectorAll("style")).toHaveLength(0);
+    // an icon the server didn't send gets the generic one
+    expect(three.shadowRoot).toBeNull();
+    expect(three.innerHTML).toBe("<svg></svg>");
+  });
+
   it("says a folder is missing", async () => {
     document.getElementById("artifacts").dataset.path = "gone";
     const fetch = vi.fn(() =>

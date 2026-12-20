@@ -77,6 +77,7 @@
 .jenkins-button--tertiary {
   --button-background: transparent !important;
 
+  &:disabled,
   &:not(
     :hover,
     &:active,

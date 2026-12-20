@@ -118,6 +118,7 @@ export function addEntries(folder, entries) {
         // The server knows the type by its name: an image, or not text
         image: entry.image === true,
         binary: entry.binary === true,
+        icon: entry.icon || null,
       });
     }
   }
@@ -244,6 +245,11 @@ export function search(folder, query, deep = true) {
   return matches;
 }
 
+// The page's styles don't reach into the shadow root of a plugin's icon, which inherits its color, and fills
+// shapes with it unless they say otherwise, as for other symbols
+const PLUGIN_ICON_STYLE =
+  "<style>:host { display: flex; fill: currentColor; } svg { width: 1.25rem; height: 1.25rem; }</style>";
+
 /**
  * Sets up the artifacts page.
  *
@@ -261,6 +267,9 @@ export function initArtifacts(root, options = {}) {
   root.querySelectorAll("template[data-icon]").forEach((template) => {
     icons[template.dataset.icon] = template.innerHTML.trim();
   });
+  // Icons for file types, from plugins, as the listing names them
+  // Without a prototype, so that no icon name finds an inherited value
+  const fileIcons = Object.create(null);
 
   const elements = {
     list: document.getElementById("artifacts-list"),
@@ -316,7 +325,12 @@ export function initArtifacts(root, options = {}) {
       if (!response.ok) {
         throw new Error(response.status);
       }
-      return response.json();
+      return response.json().then((data) => {
+        for (const [name, svg] of Object.entries(data.icons || {})) {
+          fileIcons[name] = svg;
+        }
+        return data;
+      });
     });
   }
 
@@ -629,7 +643,16 @@ export function initArtifacts(root, options = {}) {
   }
 
   function row(node, label, showFolder) {
-    const icon = node.folder ? icons.folder : icons.file;
+    // A plugin's icon is drawn in a shadow root, which keeps its IDs and styles to itself
+    const icon = node.folder
+      ? icons.folder
+      : node.icon && node.icon in fileIcons
+        ? ""
+        : icons.file;
+    const iconAttribute =
+      !node.folder && node.icon && node.icon in fileIcons
+        ? ` data-icon="${xmlEscape(node.icon)}"`
+        : "";
     if (node.folder) {
       return `<div class="jenkins-item-list__item app-artifacts__item">
         <span class="app-artifacts__icon">${icon}</span>
@@ -669,7 +692,7 @@ export function initArtifacts(root, options = {}) {
       ),
     ].join("");
     return `<div class="jenkins-item-list__item app-artifacts__item">
-      <span class="app-artifacts__icon">${icon}</span>
+      <span class="app-artifacts__icon"${iconAttribute}>${icon}</span>
       <div class="app-artifacts__name">
         <a class="jenkins-item-list__item__label" href="${xmlEscape(href)}"${kind ? ` data-preview="${kind}" data-file="${xmlEscape(node.path)}" data-size="${node.size}"` : ""}>${xmlEscape(node.name)}</a>
         ${showFolder && parent ? `<span class="app-artifacts__folder">${xmlEscape(parent)}</span>` : ""}
@@ -742,9 +765,14 @@ export function initArtifacts(root, options = {}) {
       .join("");
     const elementsAdded = Array.from(added.content.children);
     elements.list.append(added.content);
-    elementsAdded.forEach((element) =>
-      behaviorShim.applySubtree(element, true),
-    );
+    elementsAdded.forEach((element) => {
+      const icon = element.querySelector(".app-artifacts__icon[data-icon]");
+      if (icon) {
+        icon.attachShadow({ mode: "open" }).innerHTML =
+          PLUGIN_ICON_STYLE + fileIcons[icon.dataset.icon];
+      }
+      behaviorShim.applySubtree(element, true);
+    });
     elements.more.hidden = rows.length <= shown;
 
     elements.results.hidden = !state.searching || rows.length === 0;
