@@ -103,6 +103,7 @@ import org.kohsuke.stapler.WebApp;
 import org.kohsuke.stapler.bind.WithWellKnownURL;
 import org.kohsuke.stapler.jelly.JellyCompatibleFacet;
 import org.kohsuke.stapler.lang.Klass;
+import org.kohsuke.stapler.lang.KlassNavigator;
 
 /**
  * Metadata about a configurable instance.
@@ -941,22 +942,39 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
     }
 
     /**
-     * View pages found by {@link #getViewPage(Class, Collection, String)}, by class and page names.
+     * Resource lookups of descriptors, replaced when the class path of a plugin changes.
      */
-    private static final ClassValue<Map<String, Optional<String>>> VIEW_PAGES = new ResourceCache<>();
+    private static volatile ResourceCaches resourceCaches = new ResourceCaches();
+
+    private static final class ResourceCaches {
+        /**
+         * View pages found by {@link #getViewPage(Class, Collection, String)}, by class and page names.
+         */
+        final ClassValue<Map<String, Optional<String>>> viewPages = new ResourceCache<>();
+
+        /**
+         * Help files found by {@link #getStaticHelpUrl(StaplerRequest2, Klass, String)}, by class, suffix and locales.
+         */
+        final ClassValue<Map<String, Optional<URL>>> helpUrls = new ResourceCache<>();
+    }
 
     /**
-     * Help files found by {@link #getStaticHelpUrl(StaplerRequest2, Klass, String)}, by class, suffix and locales.
+     * Forgets the view pages and help files found so far, as resources a lookup did not find may have become available.
+     * Called when the class path of a plugin changes.
      */
-    private static final ClassValue<Map<String, Optional<URL>>> HELP_URLS = new ResourceCache<>();
+    @Restricted(NoExternalUse.class)
+    public static void clearResourceCaches() {
+        resourceCaches = new ResourceCaches();
+    }
 
     /**
      * Caches resource lookups per class. Finding a resource searches every jar of a plugin and of its dependencies,
      * and pages look up the same resources each time they are shown. Each class keeps at most
-     * {@link #MAX_SIZE} results, as part of the key comes from the request.
+     * {@link #MAX_SIZE} results of at most {@link #MAX_KEY_LENGTH} characters, as part of the key comes from the request.
      */
     private static final class ResourceCache<V> extends ClassValue<Map<String, Optional<V>>> {
         private static final int MAX_SIZE = 256;
+        private static final int MAX_KEY_LENGTH = 1024;
 
         @Override
         protected Map<String, Optional<V>> computeValue(Class<?> type) {
@@ -964,8 +982,8 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
         }
 
         static <V> V get(ClassValue<Map<String, Optional<V>>> cache, Class<?> type, String key, Supplier<V> lookup) {
-            if (MetaClass.NO_CACHE) {
-                // views are being edited
+            if (MetaClass.NO_CACHE || key.length() > MAX_KEY_LENGTH) {
+                // views are being edited, or the key is too long to keep
                 return lookup.get();
             }
             Map<String, Optional<V>> results = cache.get(type);
@@ -987,7 +1005,7 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
         if (clazz == null) {
             return defaultValue;
         }
-        String page = ResourceCache.get(VIEW_PAGES, clazz, String.join("/", pageNames), () -> findViewPage(clazz, pageNames));
+        String page = ResourceCache.get(resourceCaches.viewPages, clazz, String.join("/", pageNames), () -> findViewPage(clazz, pageNames));
         return page != null ? page : defaultValue;
     }
 
@@ -1115,6 +1133,8 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
                     pw.getLongName().replace("Hudson", "Jenkins").replace("hudson", "jenkins"), pw.getUrl()));
         }
 
+        // looked up without the cache, as the path comes from the request
+        List<Locale> locales = Collections.list(req.getLocales());
         for (Klass<?> c = getKlass(); c != null; c = c.getSuperClass()) {
             RequestDispatcher rd = Stapler.getCurrentRequest2().getView(c, "help" + path);
             if (rd != null) { // template based help page
@@ -1122,7 +1142,7 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
                 return;
             }
 
-            URL url = getStaticHelpUrl(Stapler.getCurrentRequest2(), c, path);
+            URL url = findStaticHelpUrl(locales, c, path);
             if (url != null) {
                 // TODO: generalize macro expansion and perhaps even support JEXL
                 rsp.setContentType("text/html;charset=UTF-8");
@@ -1143,11 +1163,30 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
     public static URL getStaticHelpUrl(StaplerRequest2 req, Klass<?> c, String suffix) {
         List<Locale> locales = Collections.list(req.getLocales());
         Class<?> clazz = c.toJavaClass();
-        if (clazz == null) {
+        if (clazz == null || c.navigator != KlassNavigator.JAVA) {
+            // other navigators can map several of their classes to one Java class
             return findStaticHelpUrl(locales, c, suffix);
         }
-        String key = suffix.length() + ":" + suffix + locales;
-        return ResourceCache.get(HELP_URLS, clazz, key, () -> findStaticHelpUrl(locales, c, suffix));
+        return ResourceCache.get(resourceCaches.helpUrls, clazz, helpUrlKey(suffix, locales), () -> findStaticHelpUrl(locales, c, suffix));
+    }
+
+    /**
+     * The suffix, and the language, country and variant of each locale, each preceded by its length, so that
+     * no two lookups share a key.
+     */
+    private static String helpUrlKey(String suffix, List<Locale> locales) {
+        StringBuilder key = new StringBuilder();
+        appendKeyPart(key, suffix);
+        for (Locale locale : locales) {
+            appendKeyPart(key, locale.getLanguage());
+            appendKeyPart(key, locale.getCountry());
+            appendKeyPart(key, locale.getVariant());
+        }
+        return key.toString();
+    }
+
+    private static void appendKeyPart(StringBuilder key, String part) {
+        key.append(part.length()).append(':').append(part);
     }
 
     private static URL findStaticHelpUrl(List<Locale> locales, Klass<?> c, String suffix) {

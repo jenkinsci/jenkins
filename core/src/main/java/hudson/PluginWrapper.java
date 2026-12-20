@@ -39,6 +39,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.PluginManager.PluginInstanceStore;
 import hudson.model.AdministrativeMonitor;
 import hudson.model.Api;
+import hudson.model.Descriptor;
 import hudson.model.ModelObject;
 import hudson.model.UpdateCenter;
 import hudson.model.UpdateSite;
@@ -419,6 +420,7 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
                 LOGGER.log(Level.CONFIG, () -> "Inserting " + f + " into " + shortName + " plugin's classpath");
                 ((URLClassLoader2) classLoader).addURL(f.toURI().toURL());
             }
+            Descriptor.clearResourceCaches();
         } else {
             throw new AssertionError("PluginWrapper classloader has changed type, but this code has not been updated accordingly");
         }
