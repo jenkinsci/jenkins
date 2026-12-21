@@ -87,6 +87,35 @@ class DirScannerTest {
         }
     }
 
+    @Test
+    void fullShouldIgnoreNullListFiles() throws Exception {
+        File realDir = new File(tmpRule, "unlistable");
+        assertTrue(realDir.mkdir());
+        File unlistableDir = new File(tmpRule, "unlistable") {
+            @Override
+            public boolean canRead() {
+                return true;
+            }
+
+            @Override
+            public boolean isDirectory() {
+                return true;
+            }
+
+            @Override
+            public File[] listFiles() {
+                return null;
+            }
+        };
+
+        DirScanner full = new DirScanner.Full();
+        MatchingFileVisitor visitor = new MatchingFileVisitor("unlistable");
+
+        full.scan(unlistableDir, visitor);
+
+        assertTrue(visitor.found);
+    }
+
     private static class MatchingFileVisitor extends FileVisitor {
 
         public boolean found = false;
