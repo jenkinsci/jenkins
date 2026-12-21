@@ -2404,7 +2404,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     public SearchIndexBuilder makeSearchIndex() {
         SearchIndexBuilder builder = super.makeSearchIndex();
 
-        this.actions.stream().filter(e -> !(e.getIconFileName() == null || e.getUrlName() == null)).forEach(action -> builder.add(new SearchItem() {
+        this.actions.stream().filter(e -> !(e.getIconFileName() == null || e.getUrlName() == null)).forEach(action -> builder.add(action instanceof SearchItem searchItem ? searchItem : new SearchItem() {
             @Override
             public String getSearchName() {
                 return action.getDisplayName();
@@ -4213,8 +4213,13 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     public HttpResponse doToggleCollapse() throws ServletException, IOException {
         final StaplerRequest2 request = Stapler.getCurrentRequest2();
         final String paneId = request.getParameter("paneId");
+        // The state the page asks for, if any: setting it rather than toggling keeps pages open in several tabs in step
+        final String collapsed = request.getParameter("collapsed");
 
-        PaneStatusProperties.forCurrentUser().toggleCollapsed(paneId);
+        PaneStatusProperties panes = PaneStatusProperties.forCurrentUser();
+        if (collapsed == null || Boolean.parseBoolean(collapsed) != panes.isCollapsed(paneId)) {
+            panes.toggleCollapsed(paneId);
+        }
 
         return HttpResponses.forwardToPreviousPage();
     }
@@ -4429,7 +4434,11 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     }
 
     public Slave.JnlpJar doJnlpJars(StaplerRequest2 req) {
-        return new Slave.JnlpJar(req.getRestOfPath().substring(1));
+        String path = req.getRestOfPath();
+        if (path.length() <= 1) {
+            throw HttpResponses.notFound();
+        }
+        return new Slave.JnlpJar(path.substring(1));
     }
 
     /**
@@ -4973,8 +4982,10 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     @SuppressFBWarnings(value = "INSECURE_COOKIE", justification = "TODO needs triage")
     public void doIconSize(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException, ServletException {
         String qs = req.getQueryString();
-        if (qs == null)
-            throw new ServletException();
+        if (qs == null) {
+            rsp.sendError(HttpServletResponse.SC_BAD_REQUEST, "Missing icon size");
+            return;
+        }
         Cookie cookie = new Cookie("iconSize", Functions.validateIconSize(qs));
         cookie.setMaxAge(/* ~4 mo. */9999999); // JENKINS-762
         cookie.setSecure(req.isSecure());

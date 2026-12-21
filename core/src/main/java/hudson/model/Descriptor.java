@@ -380,7 +380,7 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
      * {@link org.kohsuke.stapler.bind.BoundObjectTable}. A request through it then needs no session, and may be
      * answered by any server.
      *
-     * @since TODO
+     * @since 2.593
      */
     @Override
     public String getWellKnownUrl() {

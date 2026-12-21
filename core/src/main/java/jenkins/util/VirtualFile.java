@@ -526,6 +526,10 @@ public abstract class VirtualFile implements Comparable<VirtualFile>, Serializab
      * Authentication should be limited to download, not upload or any other modifications.
      * <p>The URL might be valid for only a limited amount of time or even only a single use;
      * this method should be called anew every time an external URL is required.
+     * <p>Requests for the file in the web UI redirect to this URL, including the previews of a build's artifacts,
+     * which the browser loads in the Jenkins page. For those, contribute the URL's origin to {@code img-src}, and to
+     * {@code connect-src} for text, with a {@link jenkins.security.csp.Contributor}; text previews also need the
+     * storage to allow cross-origin {@code GET} requests with a {@code Range} header.
      * @return an externally usable URL like {@code https://gist.githubusercontent.com/ACCT/GISTID/raw/COMMITHASH/FILE}, or null if there is no such support
      * @since 2.118
      * @see #toURI
