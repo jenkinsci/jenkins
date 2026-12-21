@@ -73,6 +73,11 @@ public class ViewsTabBarUserProperty extends UserProperty {
         }
 
         @Override
+        public boolean isEnabled() {
+            return ViewsTabBar.all().size() > 1;
+        }
+
+        @Override
         public @NonNull UserPropertyCategory getUserPropertyCategory() {
             return UserPropertyCategory.get(UserPropertyCategory.Preferences.class);
         }
