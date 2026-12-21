@@ -24,12 +24,34 @@
 
 package hudson.util;
 
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 
 class RingBufferLogHandlerTest {
+
+    @Test
+    void viewChecksIndicesAgainstTheCurrentSize() {
+        RingBufferLogHandler handler = new RingBufferLogHandler(2);
+        var view = handler.getView();
+        handler.publish(new LogRecord(Level.INFO, "first"));
+        LogRecord second = new LogRecord(Level.INFO, "second");
+        handler.publish(second);
+        LogRecord third = new LogRecord(Level.INFO, "third");
+        handler.publish(third);
+
+        assertSame(third, view.get(0));
+        assertSame(second, view.get(1));
+        assertThrows(IndexOutOfBoundsException.class, () -> view.get(-1));
+        assertThrows(IndexOutOfBoundsException.class, () -> view.get(view.size()));
+
+        handler.clear();
+        assertThrows(IndexOutOfBoundsException.class, () -> view.get(1));
+    }
 
     @Test
     @Issue("JENKINS-9120")
