@@ -164,6 +164,11 @@ public interface ModelObjectWithContextMenu extends ModelObject {
             }
 
             String icon = MenuActions.getIcon(action);
+            StaplerRequest2 request = Stapler.getCurrentRequest2();
+            if (icon != null && icon.startsWith("/") && request != null) {
+                // An icon file of a plugin or of core, such as /plugin/foo/images/icon.svg, relative to the context
+                icon = request.getContextPath() + icon;
+            }
             menuItem.icon = icon;
 
             // If Symbol, set iconXml
