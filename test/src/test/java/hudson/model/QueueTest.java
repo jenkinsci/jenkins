@@ -64,6 +64,7 @@ import hudson.model.Queue.Executable;
 import hudson.model.Queue.WaitingItem;
 import hudson.model.listeners.SaveableListener;
 import hudson.model.queue.CauseOfBlockage;
+import hudson.model.queue.FutureImpl;
 import hudson.model.queue.QueueTaskDispatcher;
 import hudson.model.queue.QueueTaskFuture;
 import hudson.model.queue.ScheduleResult;
@@ -90,6 +91,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
+import java.lang.management.MonitorInfo;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.time.Duration;
@@ -111,10 +113,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.logging.Logger;
 import jenkins.model.BlockedBecauseOfBuildInProgress;
 import jenkins.model.Jenkins;
+import jenkins.model.queue.AsynchronousExecution;
 import jenkins.model.queue.QueueIdStrategy;
 import jenkins.security.QueueItemAuthenticatorConfiguration;
 import jenkins.util.Timer;
@@ -1637,6 +1641,201 @@ public class QueueTest {
         // clean up
         computer.disconnect(null).get();
         r.jenkins.removeNode(onlineSlave);
+    }
+
+    @Issue("JENKINS-58780")
+    @Test
+    void futureCancelCancelsOwnWaitingItem() {
+        Queue q = r.jenkins.getQueue();
+        TestTask t = new TestTask(new AtomicInteger());
+        Queue.Item first = q.schedule2(t, 1000, new ParametersAction(new StringParameterValue("P", "1"))).getItem();
+        Queue.Item second = q.schedule2(t, 1000, new ParametersAction(new StringParameterValue("P", "2"))).getItem();
+
+        assertTrue(second.getFuture().cancel(true));
+
+        assertTrue(second.getFuture().isCancelled());
+        assertFalse(first.getFuture().isCancelled());
+        assertThat(q.getItem(first.getId()), instanceOf(WaitingItem.class));
+    }
+
+    @Issue("JENKINS-58780")
+    @Test
+    void futureCancelCancelsOwnBlockedItem() {
+        Queue q = r.jenkins.getQueue();
+        TestTask t = new TestTask(new AtomicInteger(), true);
+        Queue.Item first = q.schedule2(t, 0, new ParametersAction(new StringParameterValue("P", "1"))).getItem();
+        Queue.Item second = q.schedule2(t, 0, new ParametersAction(new StringParameterValue("P", "2"))).getItem();
+        q.maintain();
+        assertThat(q.getItem(first.getId()), instanceOf(BlockedItem.class));
+        assertThat(q.getItem(second.getId()), instanceOf(BlockedItem.class));
+
+        assertTrue(second.getFuture().cancel(true));
+
+        assertTrue(second.getFuture().isCancelled());
+        assertFalse(first.getFuture().isCancelled());
+        assertThat(q.getItem(first.getId()), instanceOf(BlockedItem.class));
+    }
+
+    @Issue("JENKINS-32629")
+    @Test
+    void futureCancelDoesNotDeadlockWithQueueCancel() throws Exception {
+        Queue q = r.jenkins.getQueue();
+        Queue.Item item = q.schedule2(new TestTask(new AtomicInteger()), 1000).getItem();
+        QueueTaskFuture<Executable> future = item.getFuture();
+        AtomicBoolean futureCancelResult = new AtomicBoolean(true);
+        Thread canceller = new Thread(() -> futureCancelResult.set(future.cancel(true)), "FutureImpl.cancel");
+
+        ExecutorService queueCanceller = Executors.newSingleThreadExecutor();
+        try {
+            Future<Boolean> queueCancelResult = queueCanceller.submit(() -> Queue.callWithLock(() -> {
+                canceller.start();
+                await().until(() -> canceller.getState() == Thread.State.WAITING);
+                MonitorInfo[] monitors = ManagementFactory.getThreadMXBean().getThreadInfo(new long[] {canceller.threadId()}, true, false)[0].getLockedMonitors();
+                assertFalse(Arrays.stream(monitors).anyMatch(m -> m.getClassName().equals(FutureImpl.class.getName())),
+                        "Future canceller must not hold its monitor while waiting for Queue#lock");
+                return q.cancel(item);
+            }));
+            assertTrue(queueCancelResult.get(30, TimeUnit.SECONDS));
+            canceller.join(TimeUnit.SECONDS.toMillis(30));
+            assertFalse(canceller.isAlive());
+        } finally {
+            queueCanceller.shutdownNow();
+        }
+
+        assertFalse(futureCancelResult.get(), "item was already cancelled through the queue");
+        assertTrue(future.isCancelled());
+    }
+
+    @Issue("JENKINS-32629")
+    @Test
+    void futureCancelOfRunningBuild() throws Exception {
+        OneShotEvent started = new OneShotEvent();
+        OneShotEvent release = new OneShotEvent();
+        FreeStyleProject p = r.createFreeStyleProject();
+        p.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException {
+                started.signal();
+                release.block();
+                return true;
+            }
+        });
+        QueueTaskFuture<FreeStyleBuild> f = p.scheduleBuild2(0);
+        FreeStyleBuild b = f.waitForStart();
+        started.block();
+
+        assertFalse(f.cancel(false));
+        assertFalse(b.getExecutor().isInterrupted());
+        assertTrue(b.isBuilding());
+
+        assertTrue(f.cancel(true));
+        r.assertBuildStatus(Result.ABORTED, f.get(30, TimeUnit.SECONDS));
+    }
+
+    @Issue("JENKINS-32629")
+    @Test
+    void futureCancelOfRunningBuildDoesNotTakeQueueLock() throws Exception {
+        r.jenkins.setNumExecutors(2);
+        OneShotEvent downstreamStarted = new OneShotEvent();
+        FreeStyleProject downstream = r.createFreeStyleProject();
+        downstream.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException {
+                downstreamStarted.signal();
+                new OneShotEvent().block();
+                return true;
+            }
+        });
+        QueueTaskFuture<FreeStyleBuild> downstreamFuture = downstream.scheduleBuild2(0);
+        downstreamStarted.block();
+
+        //run under the upstream executor's write lock
+        AtomicReference<QueueTaskFuture<Executable>> upstreamFuture = new AtomicReference<>();
+        AtomicBoolean callbackHeldFutureMonitor = new AtomicBoolean(true);
+        AtomicBoolean downstreamCancelled = new AtomicBoolean();
+        CallbackExecution execution = new CallbackExecution(() -> {
+            callbackHeldFutureMonitor.set(Thread.holdsLock(upstreamFuture.get()));
+            downstreamCancelled.set(downstreamFuture.cancel(true));
+        });
+        upstreamFuture.set(r.jenkins.getQueue().schedule2(new AsyncTask(execution), 0).getItem().getFuture());
+        await().until(() -> execution.getExecutor() != null);
+
+        OneShotEvent queueLocked = new OneShotEvent();
+        OneShotEvent releaseQueueLock = new OneShotEvent();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            pool.submit(() -> {
+                Queue.runWithLock(() -> {
+                    queueLocked.signal();
+                    releaseQueueLock.block();
+                });
+                return null;
+            });
+            queueLocked.block();
+            Future<Boolean> upstreamCancelled = pool.submit(() -> upstreamFuture.get().cancel(true));
+            assertTrue(upstreamCancelled.get(30, TimeUnit.SECONDS), "cancelling running builds must not wait for Queue#lock");
+        } finally {
+            releaseQueueLock.signal();
+            pool.shutdown();
+        }
+
+        assertFalse(callbackHeldFutureMonitor.get(), "executors must be interrupted outside the future's monitor");
+        assertTrue(downstreamCancelled.get());
+        r.assertBuildStatus(Result.ABORTED, downstreamFuture.get(30, TimeUnit.SECONDS));
+        execution.completed(null);
+        upstreamFuture.get().get(30, TimeUnit.SECONDS);
+    }
+
+    private static final class AsyncTask extends TestTask {
+        private final AsynchronousExecution execution;
+
+        AsyncTask(AsynchronousExecution execution) {
+            super(new AtomicInteger());
+            this.execution = execution;
+        }
+
+        @Override
+        public Executable createExecutable() {
+            return new Executable() {
+                @Override
+                public SubTask getParent() {
+                    return AsyncTask.this;
+                }
+
+                @Override
+                public long getEstimatedDuration() {
+                    return -1;
+                }
+
+                @Override
+                public void run() {
+                    throw execution;
+                }
+            };
+        }
+    }
+
+    private static final class CallbackExecution extends AsynchronousExecution {
+        private final transient Runnable onInterrupt;
+
+        CallbackExecution(Runnable onInterrupt) {
+            this.onInterrupt = onInterrupt;
+        }
+
+        @Override
+        public void interrupt(boolean forShutdown) {
+            onInterrupt.run();
+        }
+
+        @Override
+        public boolean blocksRestart() {
+            return false;
+        }
+
+        @Override
+        public boolean displayCell() {
+            return false;
+        }
     }
 
     private static class Cancelled extends CauseOfBlockage {
