@@ -219,6 +219,9 @@ Dialog.prototype.show = function () {
           "animationend",
           () => {
             this.dialog.removeAttribute("closing");
+            // Close the dialog before removing it: this restores the focus
+            // to the previously focused element and fires the close event
+            this.dialog.close();
             this.dialog.remove();
           },
           { once: true },
@@ -254,6 +257,20 @@ Dialog.prototype.show = function () {
         { once: true },
       );
     }
+  });
+};
+
+/**
+ * Returns a promise that resolves once the dialog has been closed and
+ * removed from the document.
+ */
+Dialog.prototype.closed = function () {
+  return new Promise((resolve) => {
+    if (!this.dialog.isConnected) {
+      resolve();
+      return;
+    }
+    this.dialog.addEventListener("close", () => resolve(), { once: true });
   });
 };
 
@@ -302,10 +319,10 @@ function init() {
       };
       options = Object.assign({}, defaults, options);
       let dialog = new Dialog("modal", options);
-      dialog
-        .show()
-        .then()
-        .catch(() => {});
+      return dialog.show().then(
+        () => dialog.closed(),
+        () => dialog.closed(),
+      );
     },
 
     alert: function (title, options) {
@@ -315,10 +332,10 @@ function init() {
       };
       options = Object.assign({}, defaults, options);
       let dialog = new Dialog("alert", options);
-      dialog
-        .show()
-        .then()
-        .catch(() => {});
+      return dialog.show().then(
+        () => dialog.closed(),
+        () => dialog.closed(),
+      );
     },
 
     confirm: function (title, options) {
