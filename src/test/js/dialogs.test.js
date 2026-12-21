@@ -79,6 +79,16 @@ describe("dialogs", () => {
     await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
   });
 
+  it("resolves the promise of a modal that has been closed directly", async () => {
+    const content = document.createElement("div");
+    const closed = vi.fn();
+
+    window.dialog.modal(content, { title: "Modal" }).then(closed);
+    content.closest("dialog").close();
+
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+  });
+
   it("resolves the promise of an alert once it has been closed", async () => {
     const closed = vi.fn();
 

@@ -261,17 +261,15 @@ Dialog.prototype.show = function () {
 };
 
 /**
- * Returns a promise that resolves once the dialog has been closed and
- * removed from the document.
+ * Shows the dialog and returns a promise that resolves once the dialog has
+ * been closed, regardless of how it has been closed.
  */
-Dialog.prototype.closed = function () {
-  return new Promise((resolve) => {
-    if (!this.dialog.isConnected) {
-      resolve();
-      return;
-    }
+Dialog.prototype.showUntilClosed = function () {
+  const closed = new Promise((resolve) => {
     this.dialog.addEventListener("close", () => resolve(), { once: true });
   });
+  this.show().catch(() => {});
+  return closed;
 };
 
 function renderOnDemandDialog(dialogId) {
@@ -319,10 +317,7 @@ function init() {
       };
       options = Object.assign({}, defaults, options);
       let dialog = new Dialog("modal", options);
-      return dialog.show().then(
-        () => dialog.closed(),
-        () => dialog.closed(),
-      );
+      return dialog.showUntilClosed();
     },
 
     alert: function (title, options) {
@@ -332,10 +327,7 @@ function init() {
       };
       options = Object.assign({}, defaults, options);
       let dialog = new Dialog("alert", options);
-      return dialog.show().then(
-        () => dialog.closed(),
-        () => dialog.closed(),
-      );
+      return dialog.showUntilClosed();
     },
 
     confirm: function (title, options) {
