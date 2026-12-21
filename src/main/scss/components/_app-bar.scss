@@ -53,15 +53,28 @@
     @media (width <= 800px) {
       justify-content: stretch;
       flex-wrap: wrap;
+      gap: 0.5rem;
 
       & > * {
         flex-grow: 1;
         flex-basis: 0;
       }
 
+      & > .jenkins-button {
+        padding-inline: 0;
+      }
+
+      & > .jenkins-details:not(:has(*)) {
+        display: none;
+      }
+
       .jenkins-button:first-child {
         width: 100%;
         flex-basis: auto !important;
+      }
+
+      #description-link[data-compact="true"] {
+        flex: none;
       }
     }
 
@@ -110,7 +123,7 @@
   h1,
   h2 {
     margin: 0;
-    font-size: 1.1875rem;
+    font-size: 1.125rem;
     font-weight: 550;
   }
 
