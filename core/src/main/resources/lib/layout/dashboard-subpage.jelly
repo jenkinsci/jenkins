@@ -44,12 +44,13 @@ THE SOFTWARE.
         </div>
 
         <div class="app-build-bar__tabs">
-          <div class="app-build-tabs" data-testid="dashboard-tabs">
+          <div class="jenkins-tabs" data-testid="dashboard-tabs">
+            <j:set var="dashboardDefaultTab" value="${dashboard.defaultTab}" />
             <j:forEach var="tab" items="${dashboard.dashboardTabs}">
               <!-- Tabs are created per request, so compare by type and URL rather than identity -->
               <j:set var="isCurrentTab" value="${tab.class == it.class and tab.urlName == it.urlName}" />
-              <a href="${rootURL}/${dashboard.url}${tab.urlName == null ? '' : tab.urlName + '/'}"
-                 class="jenkins-button ${isCurrentTab ? '' : 'jenkins-button--tertiary'}"
+              <a href="${rootURL}/${dashboard.getTabUrl(tab, dashboardDefaultTab)}"
+                 class="jenkins-tabs__tab ${isCurrentTab ? 'jenkins-tabs__tab--selected' : ''}"
                  aria-current="${isCurrentTab ? 'page' : null}">
                 <l:icon src="${tab.iconFileName}" />
                 ${tab.displayName}

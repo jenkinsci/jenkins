@@ -35,7 +35,7 @@ THE SOFTWARE.
         <d:invokeBody/>
       </div>
 
-      <div class="app-temporary-list">
+      <div class="jenkins-item-list">
         <j:set var="jenkins_mobile_show" value="${true}"/>
         <j:forEach var="col" items="${columnExtensions}">
           <j:if test="${col.class.simpleName.equals('BuildButtonColumn')}">

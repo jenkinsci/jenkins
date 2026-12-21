@@ -133,7 +133,7 @@
 .app-parameters-dialog {
   display: flex;
   flex-direction: column;
-  gap: dialogs.$jenkins-dialog-padding;
+  gap: var(--section-padding);
 
   & > * {
     margin-bottom: 0;
@@ -218,7 +218,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: start;
-    min-height: 38px;
+    min-height: var(--control-height);
     grid-column: 1;
 
     @media (width < 740px) {
@@ -231,12 +231,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    margin-block: 0.5rem;
     grid-column: 2;
 
     @media (width < 740px) {
       @include mixins.overlay-surface($opacity: 75%);
 
+      margin-block: 0.5rem;
       position: fixed;
       bottom: calc(var(--section-padding) / 2);
       left: 50%;
@@ -245,16 +245,14 @@
       border-radius: 100px;
       overflow: hidden;
 
-      .app-build-tabs {
+      .jenkins-tabs {
         overflow-x: auto;
         justify-content: start;
         flex-wrap: nowrap;
         min-width: 0;
+        max-width: 100%;
+        margin: 0;
         padding: 0.25rem;
-
-        &::before {
-          display: none;
-        }
       }
 
       &:empty {
@@ -389,5 +387,118 @@
 
   .jenkins-app-bar {
     margin-block: 0.875rem;
+  }
+}
+
+.app-console {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--section-padding);
+  align-items: start;
+
+  @media (width >= 1000px) {
+    &:has(.app-console__side-panel:not(:empty)) {
+      grid-template-columns: minmax(0, 1fr) 20rem;
+    }
+  }
+}
+
+.app-console__output {
+  min-width: 0;
+}
+
+.app-console__side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-padding);
+  min-width: 0;
+
+  @media (width < 1000px) {
+    order: -1;
+  }
+
+  &:empty {
+    display: none;
+  }
+}
+
+.app-annotations {
+  margin-bottom: calc(var(--section-padding) / 2);
+}
+
+.app-annotations__summary {
+  width: auto;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+}
+
+.app-annotations__heading {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.app-annotations__chevron {
+  width: 1rem;
+  height: 1rem;
+  color: var(--text-color-secondary);
+  transition: rotate var(--standard-transition);
+
+  .app-annotations__details:not([open]) & {
+    rotate: -90deg;
+  }
+}
+
+.app-annotations__count {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+
+  svg {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .app-annotations__details[open] & {
+    display: none;
+  }
+}
+
+.app-annotations__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-annotations__item {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.app-annotations__icon svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.app-annotations__title {
+  font-weight: var(--font-bold-weight);
+}
+
+.app-annotations__content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+
+  p {
+    margin: 0;
   }
 }

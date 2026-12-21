@@ -82,9 +82,14 @@ THE SOFTWARE.
               <t:projectView jobs="${jobs}" alwaysMobile="true"/>
             </l:card>
           </j:if>
-          <l:card title="${%Legacy}">
+          <j:set var="legacy">
             <st:include page="main.jelly" optional="true"/>
-          </l:card>
+          </j:set>
+          <j:if test="${!h.isEmptyMarkup(legacy)}">
+            <l:card title="${%Legacy}">
+              <j:out value="${legacy}" />
+            </l:card>
+          </j:if>
         </div>
       </div>
     </div>
