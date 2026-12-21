@@ -19,20 +19,61 @@ public final class ConfirmationEvent implements Event {
 
     private final String postTo;
 
+    private final String okText;
+
+    private final String cancelText;
+
     private ConfirmationEvent(String title, String description, String postTo) {
+        this(title, description, postTo, null, null);
+    }
+
+    private ConfirmationEvent(String title, String description, String postTo, String okText, String cancelText) {
         this.title = title;
         this.description = description;
         this.postTo = postTo;
+        this.okText = okText;
+        this.cancelText = cancelText;
     }
 
     /**
-     * Created a confirmation event.
-     * @param title title of the dialog
-     * @param description additional contextual information about what is being confirmed.
-     * @param postTo url that it should be submitted to, e.g. deleteItem
+     * Create a confirmation event.
+     *
+     * <p>The {@code title} is rendered as plain text in the dialog, any HTML
+     * in it will be escaped.
+     *
+     * @param title title of the dialog, rendered as plain text.
+     * @param postTo url that the action should be submitted to, e.g. {@code doDelete}.
+     * @since 2.560
+     */
+    public static ConfirmationEvent of(String title, String postTo) {
+        return new ConfirmationEvent(title, null, postTo);
+    }
+
+    /**
+     * Create a confirmation event.
+     *
+     * <p>Both {@code title} and {@code description} are rendered as plain text in the
+     * dialog, any HTML in either will be escaped, not interpreted.
+     *
+     * @param title title of the dialog, rendered as plain text.
+     * @param description additional contextual information about what is being confirmed,
+     *                    rendered as plain text.
+     * @param postTo url that the action should be submitted to, e.g. {@code doDelete}.
+     * @since 2.560
      */
     public static ConfirmationEvent of(String title, String description, String postTo) {
         return new ConfirmationEvent(title, description, postTo);
+    }
+
+    /**
+     * Returns a copy of this event with custom labels for the dialog's buttons.
+     *
+     * @param okText label of the button that confirms the action, or {@code null} for the default.
+     * @param cancelText label of the button that dismisses the dialog, or {@code null} for the default.
+     * @since TODO
+     */
+    public ConfirmationEvent withButtonText(String okText, String cancelText) {
+        return new ConfirmationEvent(title, description, postTo, okText, cancelText);
     }
 
     @Exported
@@ -48,5 +89,15 @@ public final class ConfirmationEvent implements Event {
     @Exported
     public String getPostTo() {
         return postTo;
+    }
+
+    @Exported
+    public String getOkText() {
+        return okText;
+    }
+
+    @Exported
+    public String getCancelText() {
+        return cancelText;
     }
 }

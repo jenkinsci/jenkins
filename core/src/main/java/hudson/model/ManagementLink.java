@@ -38,6 +38,7 @@ import jenkins.management.Badge;
 import jenkins.model.Jenkins;
 import org.jvnet.localizer.Localizable;
 import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
@@ -78,6 +79,16 @@ public abstract class ManagementLink implements ExtensionPoint, Action {
      */
     public String getDescription() {
         return "";
+    }
+
+    /**
+     * Short secondary text shown next to this link in search results.
+     *
+     * @return the text, or {@code null} for none
+     * @since 2.593
+     */
+    public @CheckForNull String getSearchDescription() {
+        return null;
     }
 
     /**
@@ -125,6 +136,19 @@ public abstract class ManagementLink implements ExtensionPoint, Action {
      */
     public @NonNull Permission getRequiredPermission() {
         return Jenkins.ADMINISTER;
+    }
+
+    /**
+     * Checks if the current user has the minimum required permission to view this Management Link.
+     * <p>
+     * Subclasses may override this method instead of {@link #getRequiredPermission()} to perform more complex permission checks,
+     * for example, checking either {@link Jenkins#MANAGE} or {@link Jenkins#SYSTEM_READ}.
+     * </p>
+     * @see #getRequiredPermission()
+     * @since 2.579
+     */
+    public boolean hasRequiredPermission() {
+        return Jenkins.get().hasPermission(getRequiredPermission());
     }
 
     /**
@@ -229,6 +253,14 @@ public abstract class ManagementLink implements ExtensionPoint, Action {
      */
     public @CheckForNull Badge getBadge() {
         return null;
+    }
+
+    /**
+     * Whether the Command Palette can drill into this link to search within the page it links to.
+     */
+    @Restricted(Beta.class)
+    public boolean isSearchScope() {
+        return false;
     }
 
     private static final Logger LOGGER = Logger.getLogger(ManagementLink.class.getName());

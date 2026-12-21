@@ -38,6 +38,11 @@ public class AboutJenkins extends ManagementLink {
         return Messages.AboutJenkins_Description();
     }
 
+    @Override
+    public String getSearchDescription() {
+        return Jenkins.VERSION;
+    }
+
     @Restricted(NoExternalUse.class)
     public URL getLicensesURL() {
         return AboutJenkins.class.getResource("/META-INF/licenses.xml");
@@ -47,6 +52,11 @@ public class AboutJenkins extends ManagementLink {
     @Override
     public Permission getRequiredPermission() {
         return Jenkins.READ;
+    }
+
+    @Override
+    public boolean hasRequiredPermission() {
+        return Jenkins.get().hasAnyPermission(Jenkins.MANAGE_AND_SYSTEM_READ);
     }
 
     @NonNull

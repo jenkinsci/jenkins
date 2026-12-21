@@ -39,6 +39,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.PluginManager.PluginInstanceStore;
 import hudson.model.AdministrativeMonitor;
 import hudson.model.Api;
+import hudson.model.Descriptor;
 import hudson.model.ModelObject;
 import hudson.model.UpdateCenter;
 import hudson.model.UpdateSite;
@@ -59,6 +60,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -419,6 +421,7 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
                 LOGGER.log(Level.CONFIG, () -> "Inserting " + f + " into " + shortName + " plugin's classpath");
                 ((URLClassLoader2) classLoader).addURL(f.toURI().toURL());
             }
+            Descriptor.clearResourceCaches();
         } else {
             throw new AssertionError("PluginWrapper classloader has changed type, but this code has not been updated accordingly");
         }
@@ -522,6 +525,7 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
         this.archive = archive;
     }
 
+    @Exported(visibility = 2)
     @Override
     public String getDisplayName() {
         String displayName = getLongName();
@@ -595,7 +599,7 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
     /**
      * Returns the short name suitable for URL.
      */
-    @Exported
+    @Exported(visibility = 2)
     public String getShortName() {
         return shortName;
     }
@@ -627,8 +631,8 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
      *      null if this information is unavailable.
      * @since 1.283
      */
-    @Exported
-    public String getUrl() {
+    @Exported(visibility = 2)
+    public @CheckForNull String getUrl() {
         // first look in update center metadata
         List<UpdateSite.Plugin> siteMetadataList = getInfoFromAllSites();
         String firstSiteUrl = null;
@@ -683,7 +687,7 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
     /**
      * Returns the version number of this plugin
      */
-    @Exported
+    @Exported(visibility = 2)
     public String getVersion() {
         return getVersionOf(manifest);
     }
@@ -718,8 +722,18 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
      * Returns the version number of this plugin
      */
     public VersionNumber getVersionNumber() {
-        return new VersionNumber(getVersion());
+        VersionNumber v = versionNumber;
+        if (v == null) {
+            v = new VersionNumber(getVersion());
+            versionNumber = v;
+        }
+        return v;
     }
+
+    /**
+     * The parsed {@link #getVersion()}, which update site warnings and plugin listings compare many times.
+     */
+    private transient volatile VersionNumber versionNumber;
 
     /**
      * Returns true if the version of this plugin is older than the given version.
@@ -894,7 +908,7 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
     /**
      * Returns true if this plugin is enabled for this session.
      */
-    @Exported
+    @Exported(visibility = 2)
     public boolean isActive() {
         return active && !hasCycleDependency();
     }
@@ -921,7 +935,7 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
      * If true, the plugin is going to be activated next time
      * Jenkins runs.
      */
-    @Exported
+    @Exported(visibility = 2)
     public boolean isEnabled() {
         return !disableFile.exists();
     }
@@ -1080,7 +1094,7 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
      * This method is conservative in the sense that if the version number is incomprehensible,
      * it always returns false.
      */
-    @Exported
+    @Exported(visibility = 2)
     public boolean hasUpdate() {
         return getUpdateInfo() != null;
     }
@@ -1333,7 +1347,7 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
 
         @Override
         public String toString() {
-            return this.name().toLowerCase();
+            return this.name().toLowerCase(Locale.ROOT);
         }
     }
 
@@ -1429,6 +1443,11 @@ public class PluginWrapper implements Comparable<PluginWrapper>, ModelObject {
             }
         }
         return null;
+    }
+
+    private Object readResolve() {
+        LOGGER.log(Level.WARNING, "Blocked deserialization of PluginWrapper for security reasons", new Exception("stack trace"));
+        throw new SecurityException("Blocked deserialization of PluginWrapper for security reasons");
     }
 
     private static final Logger LOGGER = Logger.getLogger(PluginWrapper.class.getName());

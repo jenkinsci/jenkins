@@ -23,8 +23,75 @@ const hideOnPopperBlur = {
   },
 };
 
+const MINIMUM_HEIGHT = 150;
+
+const preferRoomierSide = {
+  name: "preferRoomierSide",
+  enabled: true,
+  phase: "main",
+  requiresIfExists: ["offset", "flip"],
+  data: { _skip: false },
+  fn({ state, name }) {
+    if (state.modifiersData[name]._skip) {
+      return;
+    }
+
+    const [side, alignment] = state.placement.split("-");
+    const content = state.elements.popper.querySelector(".tippy-content");
+    if ((side !== "top" && side !== "bottom") || !content) {
+      return;
+    }
+
+    const reference = state.elements.reference.getBoundingClientRect();
+    const above = reference.top;
+    const below = window.innerHeight - reference.bottom;
+    const preferred =
+      content.scrollHeight <= below || below >= above ? "bottom" : "top";
+
+    state.modifiersData[name]._skip = true;
+    if (preferred === side) {
+      return;
+    }
+
+    if (state.modifiersData.flip) {
+      state.modifiersData.flip._skip = true;
+    }
+
+    state.placement = alignment ? `${preferred}-${alignment}` : preferred;
+    state.reset = true;
+  },
+};
+
+const maxHeightToViewport = {
+  name: "maxHeightToViewport",
+  enabled: true,
+  phase: "beforeWrite",
+  requires: ["computeStyles"],
+  fn({ state }) {
+    const box = state.elements.popper.querySelector(".tippy-box");
+    if (!box) {
+      return;
+    }
+
+    const side = state.placement.split("-")[0];
+    if (side === "left" || side === "right") {
+      box.style.maxHeight = `calc(${window.innerHeight}px - var(--section-padding) * 2)`;
+      return;
+    }
+
+    const reference = state.elements.reference.getBoundingClientRect();
+    const space =
+      side === "top" ? reference.top : window.innerHeight - reference.bottom;
+
+    box.style.maxHeight = `max(${MINIMUM_HEIGHT}px, calc(${space}px - var(--section-padding)))`;
+  },
+};
+
 function dropdown() {
   return {
+    popperOptions: {
+      modifiers: [preferRoomierSide, maxHeightToViewport],
+    },
     content: "<p class='jenkins-spinner'></p>",
     interactive: true,
     trigger: "click",
@@ -36,7 +103,7 @@ function dropdown() {
     plugins: [hideOnPopperBlur],
     offset: [0, 0],
     animation: "dropdown",
-    duration: 250,
+    duration: 200,
     onShow: (instance) => {
       // Make sure only one instance is visible at all times in case of breadcrumb
       if (
@@ -98,16 +165,22 @@ function optionalVals(keyVals) {
     .join(" ");
 }
 
-function icon(opt) {
+function icon(opt, type) {
   if (!opt.icon) {
     return "";
   }
 
-  return `<div class="jenkins-dropdown__item__icon">${
-    opt.iconXml
-      ? opt.iconXml
-      : `<img alt="Icon" aria-hidden="true" src="${opt.icon}" />`
-  }</div>`;
+  const iconMarkup = opt.iconXml
+    ? opt.iconXml
+    : `<img alt="Icon" aria-hidden="true" src="${opt.icon}" />`;
+
+  // Buttons size their icon directly via CSS and don't want the
+  // dropdown item's icon wrapper (and its label-oriented margin)
+  if (type === "jenkins-button") {
+    return iconMarkup;
+  }
+
+  return `<div class="jenkins-dropdown__item__icon">${iconMarkup}</div>`;
 }
 
 function badge(opt) {
@@ -130,6 +203,8 @@ function badge(opt) {
  * @return {Element}
  */
 function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
+  context = dropdownItem.baseUrl || context;
+
   /**
    * @type {DropdownItem}
    */
@@ -141,6 +216,9 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
   );
 
   const label = xmlEscape(itemOptions.displayName);
+  const description = itemOptions.description
+    ? `<span class="jenkins-dropdown__item__description">${xmlEscape(itemOptions.description)}</span>`
+    : "";
 
   const clazz = [
     type,
@@ -152,8 +230,17 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
     .filter(Boolean)
     .join(" ");
 
-  // If submenu
+  // If split button
   if (itemOptions.event && itemOptions.event.event) {
+    // In a dropdown, only show the primary action
+    if (type === "jenkins-dropdown__item") {
+      return menuItem(
+        Object.assign({}, dropdownItem, { event: dropdownItem.event.event }),
+        type,
+        context,
+      );
+    }
+
     const wrapper = createElementFromHtml(
       `<div class="jenkins-split-button"></div>`,
     );
@@ -166,13 +253,17 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
     );
 
     const button = createElementFromHtml(
-      `<button class="${clazz}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="48" d="M112 184l144 144 144-144"/></svg></button>`,
+      `<button type="button" class="${clazz}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="48" d="M112 184l144 144 144-144"/></svg></button>`,
     );
     Utils.generateDropdown(
       button,
       (instance) => {
         instance.setContent(
-          Utils.generateDropdownItems(dropdownItem.subMenu.items),
+          Utils.generateDropdownItems(
+            dropdownItem.subMenu.items,
+            false,
+            context,
+          ),
         );
         instance.loaded = true;
       },
@@ -207,10 +298,13 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
           class: clazz,
           href: url,
           id: itemOptions.id,
-          "data-html-tooltip": itemOptions.tooltip,
+          tooltip: itemOptions.tooltip,
+          type: tag === "button" ? "button" : null,
+          role: type === "jenkins-dropdown__item" ? "menuitem" : null,
         })}>
-          ${icon(itemOptions)}
-          ${label}
+          ${icon(itemOptions, type)}
+          ${label ? `<span class="jenkins-dropdown__item__label">${label}</span>` : ""}
+          ${description}
           ${badge(itemOptions)}
           ${
             itemOptions.event &&
@@ -224,6 +318,7 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
 
   // Handle special cases
   tryOnClickEvent(item, dropdownItem);
+  tryOnKeyPressEvent(item, dropdownItem);
   tryLoadScripts(item, dropdownItem, context);
   tryPost(item, dropdownItem, context);
   tryConfirmationPost(item, dropdownItem, context);
@@ -243,6 +338,21 @@ function tryOnClickEvent(element, opt) {
 }
 
 /**
+ * If the menu item has a custom onKeyPress handler, assign it to the element.
+ * Set as a DOM property (not a listener) so it is invoked as
+ * selectedItem.onkeypress(evt) by the dropdown keyboard-navigation callback
+ * registered in utils.js, which makeKeyboardNavigable (util/keyboard.js)
+ * dispatches to.
+ */
+function tryOnKeyPressEvent(element, opt) {
+  if (!opt.onKeyPress) {
+    return;
+  }
+
+  element.onkeypress = opt.onKeyPress;
+}
+
+/**
  * If scripts have been provided with the menu item, load them
  */
 function tryLoadScripts(element, opt, context) {
@@ -254,7 +364,11 @@ function tryLoadScripts(element, opt, context) {
     element.dataset[kebabToCamelCase(key)] =
       opt.event.attributes[key].toString();
   }
-  element.dataset["baseUrl"] = context;
+
+  element.dataset.baseUrl = context;
+
+  // Dialog URLs should open relative to the context path, not the base URL
+  element.dataset.dialogUrl = context + element.dataset.dialogUrl;
 
   loadScriptIfNotLoaded(opt.event.javascriptUrl, element);
 }
@@ -268,26 +382,31 @@ function tryConfirmationPost(element, opt, context) {
   }
 
   element.addEventListener("click", () => {
-    dialog
-      .confirm(opt.event.title, {
-        message: opt.event.description,
-        type: opt.semantic?.toLowerCase() ?? "default",
-      })
-      .then(
-        () => {
-          const form = document.createElement("form");
-          form.setAttribute("method", "POST");
-          if (opt.event.postTo.startsWith("/")) {
-            form.setAttribute("action", xmlEscape(opt.event.postTo));
-          } else {
-            form.setAttribute("action", context + xmlEscape(opt.event.postTo));
-          }
-          crumb.appendToForm(form);
-          document.body.appendChild(form);
-          form.submit();
-        },
-        () => {},
-      );
+    const options = {
+      message: opt.event.description,
+      type: opt.semantic?.toLowerCase() ?? "default",
+    };
+    if (opt.event.okText) {
+      options.okText = opt.event.okText;
+    }
+    if (opt.event.cancelText) {
+      options.cancelText = opt.event.cancelText;
+    }
+    dialog.confirm(opt.event.title, options).then(
+      () => {
+        const form = document.createElement("form");
+        form.setAttribute("method", "POST");
+        if (opt.event.postTo.startsWith("/")) {
+          form.setAttribute("action", xmlEscape(opt.event.postTo));
+        } else {
+          form.setAttribute("action", context + xmlEscape(opt.event.postTo));
+        }
+        crumb.appendToForm(form);
+        document.body.appendChild(form);
+        form.submit();
+      },
+      () => {},
+    );
   });
 }
 
@@ -308,9 +427,29 @@ function tryPost(element, opt, context) {
     fetch(context + xmlEscape(opt.event.url), {
       method: "post",
       headers: crumb.wrap({}),
+    }).then((rsp) => {
+      sessionStorage.setItem(
+        "jenkins-dropdown-notification",
+        JSON.stringify({
+          message: rsp.ok
+            ? opt.displayName + ": Done."
+            : opt.displayName + ": Failed.",
+          type: rsp.ok ? "SUCCESS" : "ERROR",
+        }),
+      );
+
+      window.location.href = ".";
     });
-    window.location.href = ".";
   });
+}
+
+function backItem(label) {
+  return createElementFromHtml(`
+    <button type="button" class="jenkins-dropdown__item" data-dropdown-keep-open>
+      <div class="jenkins-dropdown__item__icon jenkins-dropdown__item__back"></div>
+      <span class="jenkins-dropdown__item__label">${xmlEscape(label)}</span>
+    </button>
+  `);
 }
 
 function heading(label) {
@@ -340,6 +479,7 @@ function disabled(label) {
 export default {
   dropdown,
   menuItem,
+  backItem,
   heading,
   separator,
   placeholder,
