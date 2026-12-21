@@ -76,21 +76,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@babel/generator@npm:^8.1.8":
-  version: 8.1.8
-  resolution: "@babel/generator@npm:8.1.8"
-  dependencies:
-    "@babel/parser": "npm:^8.1.8"
-    "@babel/types": "npm:^8.1.8"
-    "@jridgewell/gen-mapping": "npm:0.4.0-beta.0"
-    "@jridgewell/trace-mapping": "npm:^0.3.31"
-    "@types/jsesc": "npm:^3.0.3"
-    jsesc: "npm:^3.0.2"
-  checksum: 10c0/6fe4d26efb0410f4098c4675e0a292b2d16ad7974b46c064f02381df153ee949530b4374b910fd01d6dfe84c234d4b5a2dc9315c19698134b7e763e523549c8b
-  languageName: node
-  linkType: hard
-
-"@babel/generator@npm:^8.1.9":
+"@babel/generator@npm:^8.1.8, @babel/generator@npm:^8.1.9":
   version: 8.1.9
   resolution: "@babel/generator@npm:8.1.9"
   dependencies:
@@ -301,18 +287,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@babel/parser@npm:^8.1.5, @babel/parser@npm:^8.1.8":
-  version: 8.1.8
-  resolution: "@babel/parser@npm:8.1.8"
-  dependencies:
-    "@babel/types": "npm:^8.1.8"
-  bin:
-    parser: bin/babel-parser.js
-  checksum: 10c0/c3b0ffb70ef9796e17a8233a1973d736a39d7958e053f7bb8a90c2d0627606bea553ee6319e58e71a2053750e6c1f8379364c4b609b9c58e8c6928f42a935351
-  languageName: node
-  linkType: hard
-
-"@babel/parser@npm:^8.1.9":
+"@babel/parser@npm:^8.1.5, @babel/parser@npm:^8.1.8, @babel/parser@npm:^8.1.9":
   version: 8.1.9
   resolution: "@babel/parser@npm:8.1.9"
   dependencies:
@@ -4314,7 +4289,7 @@ __metadata:
     postcss-scss: "npm:4.0.9"
     prettier: "npm:3.10.3"
     sass: "npm:1.109.0"
-    sass-loader: "npm:17.1.1"
+    sass-loader: "npm:17.2.0"
     sortablejs: "npm:1.15.7"
     style-loader: "npm:4.0.0"
     stylelint: "npm:18.2.0"
@@ -6121,12 +6096,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"sass-loader@npm:17.1.1":
-  version: 17.1.1
-  resolution: "sass-loader@npm:17.1.1"
+"sass-loader@npm:17.2.0":
+  version: 17.2.0
+  resolution: "sass-loader@npm:17.2.0"
   peerDependencies:
     "@rspack/core": 0.x || ^1.0.0 || ^2.0.0-0
-    sass: ^1.3.0
+    sass: ^1.3.0 || ^2.0.0
     sass-embedded: "*"
     webpack: ^5.0.0
   peerDependenciesMeta:
@@ -6138,7 +6113,7 @@ __metadata:
       optional: true
     webpack:
       optional: true
-  checksum: 10c0/e78d215b8eb16e3e8a94a5c71f0513fdc1af5a547d389578d5ee9bae3fa8bed980b4bfe6ab0b1c74b0231c7ad0c8d4ae682412c376b7e2c51ab4c86fd3ff9639
+  checksum: 10c0/c37c1995c62201559d48869073cd17065e6a19b77ce1448cf3e95eb8e24aa3f36dbaae090d3ad83b2476ce6f848ceed38d9cfd01542f8c6d74e518b8d97b50f7
   languageName: node
   linkType: hard
 
