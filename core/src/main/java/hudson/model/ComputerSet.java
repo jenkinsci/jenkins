@@ -26,6 +26,7 @@ package hudson.model;
 
 import static hudson.init.InitMilestone.JOB_CONFIG_ADAPTED;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.BulkChange;
 import hudson.DescriptorExtensionList;
@@ -70,6 +71,7 @@ import jenkins.search.SearchScope;
 import jenkins.security.ExtendedReadRedaction;
 import jenkins.util.Timer;
 import jenkins.widgets.HasWidgets;
+import net.sf.json.JSONNull;
 import net.sf.json.JSONObject;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.Beta;
@@ -459,7 +461,7 @@ public final class ComputerSet extends AbstractModelObject implements Describabl
                     /*
                      * Some monitors in plugins do not have a DataBoundConstructor
                      * but a Descriptor that overrides newInstance. For those the ignored
-                     * field is not set, so we have to explicitly set it.
+                     * and intervalMinutes fields are not set, so we have to explicitly set them.
                      */
                     String name = d.getJsonSafeClassName();
                     JSONObject o = json.optJSONObject(name);
@@ -470,6 +472,13 @@ public final class ComputerSet extends AbstractModelObject implements Describabl
                         }
                     }
                     monitor.setIgnored(ignored);
+                    if (o != null && o.containsKey("intervalMinutes")) {
+                        try {
+                            monitor.setIntervalMinutes(parseIntervalMinutes(o.get("intervalMinutes")));
+                        } catch (IllegalArgumentException x) {
+                            throw new FormException(x.getMessage(), x, "intervalMinutes");
+                        }
+                    }
                 }
             }
 
@@ -481,6 +490,18 @@ public final class ComputerSet extends AbstractModelObject implements Describabl
             return FormApply.success(".");
         } finally {
             bc.commit();
+        }
+    }
+
+    private static @CheckForNull Integer parseIntervalMinutes(Object submitted) throws FormException {
+        String value = submitted == null || submitted instanceof JSONNull ? null : Util.fixEmptyAndTrim(submitted.toString());
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(value);
+        } catch (NumberFormatException x) {
+            throw new FormException(Messages.ComputerSet_IntervalNotANumber(value), "intervalMinutes");
         }
     }
 

@@ -61,6 +61,14 @@ public class ArchitectureMonitor extends NodeMonitor {
         public boolean canTakeOffline() {
             return false;
         }
+
+        /**
+         * The architecture of an agent cannot change while it is connected, so it is only determined when the agent connects.
+         */
+        @Override
+        public boolean isPeriodic() {
+            return false;
+        }
     }
 
     /**
