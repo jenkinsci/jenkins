@@ -25,14 +25,24 @@
 package hudson;
 
 import static jenkins.plugins.DetachedPluginsUtil.DetachedPlugin;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.empty;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import hudson.util.VersionNumber;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 import jenkins.plugins.DetachedPluginsUtil;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * @author <a href="mailto:tom.fennelly@gmail.com">tom.fennelly@gmail.com</a>
@@ -58,6 +68,112 @@ class ClassicPluginStrategyTest {
         // Neither Maven or subversion should be in the list.
         assertNull(findPlugin("maven-plugin", list));
         assertNull(findPlugin("subversion", list));
+    }
+
+    @Test
+    void archivesToExpandAheadHaveAnExpansionDirectoryOfTheirOwn(@TempDir File plugins, @TempDir File workDir) throws IOException {
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File betaJpi = Files.createFile(plugins.toPath().resolve("beta.jpi")).toFile();
+        File betaHpi = Files.createFile(plugins.toPath().resolve("beta.hpi")).toFile();
+        File gamma = Files.createFile(plugins.toPath().resolve("gamma.hpi")).toFile();
+
+        PluginManager pluginManager = mock(PluginManager.class);
+        when(pluginManager.getWorkDir()).thenReturn(workDir);
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, betaJpi, betaHpi, gamma)),
+                containsInAnyOrder(alpha, gamma));
+    }
+
+    @Test
+    void archivesAreNotExpandedAheadOverASymbolicLinkToAnotherArchive(@TempDir File plugins, @TempDir File workDir) throws IOException {
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File beta = Files.createFile(plugins.toPath().resolve("beta.jpi")).toFile();
+        File linkInsideAlpha;
+        try {
+            linkInsideAlpha = Files.createSymbolicLink(Files.createDirectory(workDir.toPath().resolve("alpha")).resolve("gamma.jpi"),
+                    Files.createFile(plugins.toPath().resolve("gamma.jpi"))).toFile();
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "needs symbolic links");
+            return;
+        }
+
+        PluginManager pluginManager = mock(PluginManager.class);
+        when(pluginManager.getWorkDir()).thenReturn(workDir);
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(linkInsideAlpha, alpha, beta)),
+                containsInAnyOrder(linkInsideAlpha, beta));
+    }
+
+    @Test
+    void archivesExpandedAlreadyAreNotExpandedAhead(@TempDir File plugins, @TempDir File workDir) throws IOException {
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File beta = Files.createFile(plugins.toPath().resolve("beta.jpi")).toFile();
+        File gamma = Files.createFile(plugins.toPath().resolve("gamma.jpi")).toFile();
+        File betaTimestamp = Files.createFile(Files.createDirectory(workDir.toPath().resolve("beta")).resolve(".timestamp2")).toFile();
+        assertTrue(betaTimestamp.setLastModified(beta.lastModified()));
+        File gammaTimestamp = Files.createFile(Files.createDirectory(workDir.toPath().resolve("gamma")).resolve(".timestamp2")).toFile();
+        assertTrue(gammaTimestamp.setLastModified(gamma.lastModified() - 10_000));
+
+        PluginManager pluginManager = mock(PluginManager.class);
+        when(pluginManager.getWorkDir()).thenReturn(workDir);
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, beta, gamma)), containsInAnyOrder(alpha, gamma));
+    }
+
+    @Test
+    void noArchiveIsExpandedAheadWithLinkedPluginsOrPluginDirectories(@TempDir File plugins) throws IOException {
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File linked = Files.createFile(plugins.toPath().resolve("beta.jpl")).toFile();
+        File directory = Files.createDirectory(plugins.toPath().resolve("gamma")).toFile();
+
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(mock(PluginManager.class));
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha)), containsInAnyOrder(alpha));
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, linked)), empty());
+        assertThat(strategy.getArchivesToExpandAhead(List.of(directory, alpha)), empty());
+    }
+
+    @Test
+    void noArchiveIsExpandedAheadWithAnInvalidPath(@TempDir File plugins) throws IOException {
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File invalid = new File(plugins, "beta\0.jpi");
+
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(mock(PluginManager.class));
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, invalid)), empty());
+    }
+
+    @Test
+    void archivesAreNotExpandedAheadIntoADirectoryInUse(@TempDir File root) throws IOException {
+        File plugins = Files.createDirectory(root.toPath().resolve("plugins")).toFile();
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File gamma = Files.createFile(plugins.toPath().resolve("gamma.jpi")).toFile();
+        File alias;
+        try {
+            alias = Files.createSymbolicLink(root.toPath().resolve("alias"), plugins.toPath()).toFile();
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "needs symbolic links");
+            return;
+        }
+        File gammaThroughAlias = new File(alias, "gamma.hpi");
+        Files.createFile(plugins.toPath().resolve("gamma.hpi"));
+        File delta = Files.createFile(plugins.toPath().resolve("delta.jpi")).toFile();
+        File deltaOtherCase = Files.createFile(plugins.toPath().resolve("Delta.hpi")).toFile();
+        File epsilon = Files.createFile(plugins.toPath().resolve("epsilon.jpi")).toFile();
+        File insideEpsilon = Files.createFile(Files.createDirectory(plugins.toPath().resolve("epsilon")).resolve("zeta.jpi")).toFile();
+        File eta = Files.createFile(plugins.toPath().resolve("eta.jpi")).toFile();
+        File linkInsideEta = Files.createSymbolicLink(Files.createDirectory(plugins.toPath().resolve("eta")).resolve("theta.jpi"),
+                Files.createFile(root.toPath().resolve("theta.jpi"))).toFile();
+
+        PluginManager pluginManager = mock(PluginManager.class);
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
+
+        assertThat(strategy.getArchivesToExpandAhead(
+                        List.of(insideEpsilon, linkInsideEta, alpha, gamma, gammaThroughAlias, delta, deltaOtherCase, epsilon, eta)),
+                containsInAnyOrder(alpha));
     }
 
     private DetachedPlugin findPlugin(String shortName, List<DetachedPlugin> list) {
