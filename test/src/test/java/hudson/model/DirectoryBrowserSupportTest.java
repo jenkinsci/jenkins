@@ -1827,4 +1827,14 @@ class DirectoryBrowserSupportTest {
         assertEquals("attachment; filename=\"plugin;v1.hpi\"; filename*=UTF-8''plugin%3Bv1.hpi", DirectoryBrowserSupport.attachment("plugin;v1.hpi"));
         assertEquals("attachment; filename=\"a_b_ _.bin\"; filename*=UTF-8''a%22b%5C%20%C3%A9.bin", DirectoryBrowserSupport.attachment("a\"b\\ é.bin"));
     }
+
+    @Test
+    void listingsHaveOnlyPlainRelativePaths() {
+        assertTrue(DirectoryBrowserSupport.isRelativePath("a"));
+        assertTrue(DirectoryBrowserSupport.isRelativePath("a/b.txt"));
+        assertTrue(DirectoryBrowserSupport.isRelativePath("a..b/.c"));
+        for (String path : new String[] {"", "/a", "a/", "a//b", "..", "a/../b", "./a", "a\\b", "C:\\a"}) {
+            assertFalse(DirectoryBrowserSupport.isRelativePath(path), path);
+        }
+    }
 }

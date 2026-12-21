@@ -26,6 +26,7 @@ package hudson.model;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.FilePath;
+import hudson.PluginWrapper;
 import hudson.Util;
 import io.jenkins.servlet.ServletExceptionWrapper;
 import jakarta.servlet.ServletException;
@@ -48,21 +49,31 @@ import java.util.Calendar;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.GregorianCalendar;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.StringTokenizer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import jenkins.agents.ControllerToAgentCallable;
 import jenkins.model.Jenkins;
 import jenkins.security.ResourceDomainConfiguration;
 import jenkins.security.ResourceDomainRootAction;
 import jenkins.security.csp.CspHeader;
+import jenkins.util.FileIconProvider;
+import jenkins.util.FileRenderer;
 import jenkins.util.SystemProperties;
 import jenkins.util.VirtualFile;
+import net.sf.json.JSONArray;
+import net.sf.json.JSONObject;
+import org.apache.commons.io.input.BoundedInputStream;
+import org.jenkins.ui.symbol.Symbol;
+import org.jenkins.ui.symbol.SymbolRequest;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.HttpResponse;
@@ -98,6 +109,18 @@ public final class DirectoryBrowserSupport implements HttpResponse {
     private final String icon;
     private final boolean serveDirIndex;
     private String indexFileName = "index.html";
+    private Object explorer;
+
+    private static final String TREE = "*tree*";
+
+    private static final String DOWNLOAD = "*download*";
+
+    /**
+     * The most files and folders that {@code *tree*} lists at once.
+     */
+    @Restricted(NoExternalUse.class)
+    @SuppressFBWarnings(value = "MS_SHOULD_BE_FINAL", justification = "Accessible via System Groovy Scripts")
+    public static int TREE_LIMIT = SystemProperties.getInteger(DirectoryBrowserSupport.class.getName() + ".treeLimit", 10_000);
 
     @Restricted(NoExternalUse.class)
     public static final String CSP_PROPERTY_NAME = DirectoryBrowserSupport.class.getName() + ".CSP";
@@ -178,6 +201,23 @@ public final class DirectoryBrowserSupport implements HttpResponse {
     }
 
     /**
+     * Shows folders with a page of the given object instead of the directory listing.
+     *
+     * <p>A request for a folder, that is the root or a URL ending with {@code /}, with no pattern in it,
+     * is answered with the {@code index.jelly} view of the given object, with the folder's path
+     * in the {@code path} request attribute, without reading the directory.
+     * The page lists the folder by requesting {@code <folder>/*tree*}, which answers the files and folders
+     * under it as JSON: all of them up to {@link #TREE_LIMIT}, or only its children with {@code ?recursive=false}.
+     * Neither applies to requests served from the resource root URL.
+     *
+     * @param explorer the object with the page, or {@code null} for the directory listing
+     */
+    @Restricted(NoExternalUse.class)
+    public void setExplorer(Object explorer) {
+        this.explorer = explorer;
+    }
+
+    /**
      * Serves a file from the file system (Maps the URL to a directory in a file system.)
      *
      * @param icon
@@ -214,11 +254,27 @@ public final class DirectoryBrowserSupport implements HttpResponse {
         int restSize = -1; // number of ".." needed to go back to the 'base' level.
         boolean zip = false;  // if we are asked to serve a zip file bundle
         boolean plain = false; // if asked to serve a plain text directory listing
+        boolean tree = false; // if the explorer asks for a listing
+        boolean explorable = explorer != null && !ResourceDomainConfiguration.isResourceRequest(req);
+        if (explorable && req.getRequestURI().endsWith("/")
+                && !asksForAction(path)) {
+            // a folder of the explorer, whose page is rendered without reading the files, so without telling
+            // whether a * or ? in its path is part of a name or a pattern: patterns are served without the slash
+            req.setAttribute("path", Arrays.stream(path.split("/")).filter(s -> !s.isEmpty()).collect(Collectors.joining("/")));
+            req.getView(explorer, "index.jelly").forward(req, rsp);
+            return;
+        }
         {
             boolean inBase = true;
             StringTokenizer pathTokens = new StringTokenizer(path, "/");
             while (pathTokens.hasMoreTokens()) {
                 String pathElement = pathTokens.nextToken();
+                if (explorable && pathElement.equals(TREE) && !pathTokens.hasMoreTokens() && !req.getRequestURI().endsWith("/")) {
+                    // reserved even when an artifact has that name, so that the explorer can always list;
+                    // with a slash, it is a folder of the explorer
+                    tree = true;
+                    break;
+                }
                 // Treat * and ? as wildcard unless they match a literal filename
                 if ((pathElement.contains("?") || pathElement.contains("*"))
                         && inBase && !root.child((!_base.isEmpty() ? _base + "/" : "") + pathElement).exists())
@@ -246,6 +302,22 @@ public final class DirectoryBrowserSupport implements HttpResponse {
         String base = _base.toString();
         String rest = _rest.toString();
 
+        boolean explore = explorable && !zip && !plain;
+        if (explore && !tree && rest.isEmpty() && (base.isEmpty() || req.getRequestURI().endsWith("/"))) {
+            if (!req.getRequestURI().endsWith("/")) {
+                // relative links on the page are resolved against the folder
+                StringBuffer url = req.getRequestURL().append('/');
+                if (req.getQueryString() != null) {
+                    url.append('?').append(req.getQueryString());
+                }
+                rsp.sendRedirect2(url.toString());
+                return;
+            }
+            req.setAttribute("path", base);
+            req.getView(explorer, "index.jelly").forward(req, rsp);
+            return;
+        }
+
         // this is the base file/directory
         VirtualFile baseFile;
         if (base.isEmpty()) {
@@ -262,6 +334,10 @@ public final class DirectoryBrowserSupport implements HttpResponse {
 
         if (baseFile.hasSymlink(getOpenOptions()) || hasTmpDir(baseFile, base, getOpenOptions())) {
             rsp.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+        if (tree && rest.isEmpty()) {
+            serveTree(req, rsp, baseFile, base.isEmpty());
             return;
         }
         if (baseFile.isDirectory()) {
@@ -298,7 +374,12 @@ public final class DirectoryBrowserSupport implements HttpResponse {
                 // if the target page to be displayed is a directory and the path doesn't end with '/', redirect
                 StringBuffer reqUrl = req.getRequestURL();
                 if (reqUrl.charAt(reqUrl.length() - 1) != '/') {
-                    rsp.sendRedirect2(reqUrl.append('/').toString());
+                    reqUrl.append('/');
+                    if (req.getQueryString() != null) {
+                        // such as the explorer's search
+                        reqUrl.append('?').append(req.getQueryString());
+                    }
+                    rsp.sendRedirect2(reqUrl.toString());
                     return;
                 }
             }
@@ -353,10 +434,39 @@ public final class DirectoryBrowserSupport implements HttpResponse {
         }
 
         boolean view = rest.equals("*view*");
+        boolean download = rest.equals(DOWNLOAD);
 
         if (rest.equals("*fingerprint*")) {
             try (InputStream fingerprintInput = baseFile.open()) {
                 rsp.forward(Jenkins.get().getFingerprint(Util.getDigestOf(fingerprintInput)), "/", req);
+            }
+            return;
+        }
+
+        if (rest.equals(RENDER)) {
+            FileRenderer renderer = FileRenderer.of(baseFile.getName());
+            if (renderer == null) {
+                rsp.sendError(HttpServletResponse.SC_NOT_FOUND);
+            } else if (resourceToken != null) {
+                // untrusted content, like the file itself
+                rsp.sendRedirect(302, ResourceDomainRootAction.get().getRedirectUrl(resourceToken, req.getRestOfPath()));
+            } else if (baseFile.length() > RENDER_LIMIT) {
+                // rendered on the controller, so only files that are small enough
+                rsp.sendError(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+            } else {
+                // opened like a file that is served, so links are followed only as the options allow
+                InputStream opened;
+                try {
+                    opened = baseFile.open(getOpenOptions());
+                } catch (IOException ioe) {
+                    rsp.sendError(HttpServletResponse.SC_NOT_FOUND);
+                    return;
+                }
+                // never more than the limit, whatever the file grew to
+                try (InputStream in = BoundedInputStream.builder().setInputStream(opened).setMaxCount(RENDER_LIMIT).get()) {
+                    setFileCsp(req, rsp);
+                    renderer.render(baseFile.getName(), in, req, rsp);
+                }
             }
             return;
         }
@@ -374,6 +484,24 @@ public final class DirectoryBrowserSupport implements HttpResponse {
 
         if (LOGGER.isLoggable(Level.FINE))
             LOGGER.fine("Serving " + baseFile + " with lastModified=" + lastModified + ", length=" + length);
+
+        if (download) {
+            if (resourceToken != null) {
+                rsp.sendRedirect(302, ResourceDomainRootAction.get().getRedirectUrl(resourceToken, req.getRestOfPath()));
+                return;
+            }
+            InputStream in;
+            try {
+                in = baseFile.open(getOpenOptions());
+            } catch (IOException ioe) {
+                rsp.sendError(HttpServletResponse.SC_NOT_FOUND);
+                return;
+            }
+            // saved, never shown, whichever origin serves it
+            rsp.setHeader("Content-Disposition", attachment(baseFile.getName()));
+            rsp.serveFile(req, in, lastModified, -1, length, "mime-type:application/octet-stream");
+            return;
+        }
 
         if (view) {
             if (isBinaryType(baseFile.getName())) {
@@ -421,17 +549,7 @@ public final class DirectoryBrowserSupport implements HttpResponse {
                 // redirect to second domain
                 rsp.sendRedirect(302, ResourceDomainRootAction.get().getRedirectUrl(resourceToken, req.getRestOfPath()));
             } else {
-                if (!ResourceDomainConfiguration.isResourceRequest(req)) {
-                    // If we're serving this from the main domain, set CSP headers. These override the default CSP headers.
-                    String csp = SystemProperties.getString(CSP_PROPERTY_NAME, DEFAULT_CSP_VALUE);
-                    if (!csp.trim().isEmpty()) {
-                        // allow users to prevent sending this header by setting empty system property
-                        rsp.setHeader(CspHeader.ContentSecurityPolicy.getHeaderName(), csp);
-                    } else {
-                        // Clear the header value if configured by the user.
-                        rsp.setHeader(CspHeader.ContentSecurityPolicy.getHeaderName(), null);
-                    }
-                }
+                setFileCsp(req, rsp);
                 InputStream in;
                 try {
                     in = baseFile.open(getOpenOptions());
@@ -465,6 +583,32 @@ public final class DirectoryBrowserSupport implements HttpResponse {
         return FilePath.isIgnoreTmpDirs(openOptions) && TMPDIR_PATTERN.matcher(base).matches();
     }
 
+    private static final String RENDER = "*render*";
+
+    /**
+     * The largest file that plugins render, in bytes. Rendering reads the file on the controller.
+     */
+    @Restricted(NoExternalUse.class)
+    @SuppressFBWarnings(value = "MS_SHOULD_BE_FINAL", justification = "Accessible via System Groovy Scripts")
+    public static long RENDER_LIMIT = SystemProperties.getLong(DirectoryBrowserSupport.class.getName() + ".renderLimit", 1024L * 1024);
+
+    /**
+     * Sets the Content-Security-Policy for files, which are untrusted, when they are served from the main domain.
+     */
+    private static void setFileCsp(StaplerRequest2 req, StaplerResponse2 rsp) {
+        if (!ResourceDomainConfiguration.isResourceRequest(req)) {
+            // If we're serving this from the main domain, set CSP headers. These override the default CSP headers.
+            String csp = SystemProperties.getString(CSP_PROPERTY_NAME, DEFAULT_CSP_VALUE);
+            if (!csp.trim().isEmpty()) {
+                // allow users to prevent sending this header by setting empty system property
+                rsp.setHeader(CspHeader.ContentSecurityPolicy.getHeaderName(), csp);
+            } else {
+                // Clear the header value if configured by the user.
+                rsp.setHeader(CspHeader.ContentSecurityPolicy.getHeaderName(), null);
+            }
+        }
+    }
+
     private static final int SNIFF_BYTES = 8000;
 
     private static final Pattern LAST_SEGMENT = Pattern.compile("/[^/]+/?$");
@@ -487,6 +631,26 @@ public final class DirectoryBrowserSupport implements HttpResponse {
         }
         type = type.toLowerCase(Locale.ROOT);
         return !(type.startsWith("text/") || type.endsWith("+xml") || type.endsWith("+json") || TEXT_APPLICATION_TYPES.contains(type));
+    }
+
+    private static boolean isImageType(String fileName) {
+        String type = Jenkins.get().getServletContext().getMimeType(fileName);
+        return type != null && type.toLowerCase(Locale.ROOT).startsWith("image/");
+    }
+
+    /**
+     * Actions that the last segment of a path asks for, such as {@code *view*}.
+     */
+    private static final Set<String> FILE_ACTIONS = Set.of("*view*", "*fingerprint*", DOWNLOAD, RENDER);
+
+    /**
+     * Whether a path asks for something other than a file or folder: a zip or plain listing from any segment,
+     * as the parser reads them, or another action from its last.
+     */
+    private static boolean asksForAction(String path) {
+        List<String> segments = Arrays.stream(path.split("/")).filter(s -> !s.isEmpty()).toList();
+        return segments.contains("*zip*") || segments.contains("*plain*")
+                || !segments.isEmpty() && FILE_ACTIONS.contains(segments.get(segments.size() - 1));
     }
 
     /**
@@ -516,6 +680,159 @@ public final class DirectoryBrowserSupport implements HttpResponse {
             }
         }
         return false;
+    }
+
+    private static void serveTree(StaplerRequest2 req, StaplerResponse2 rsp, VirtualFile dir, boolean root) throws IOException {
+        boolean recursive = !"false".equals(req.getParameter("recursive"));
+        // a folder's own children are listed in full, as the classic listing does
+        int limit = recursive ? TREE_LIMIT : Integer.MAX_VALUE;
+        Tree tree;
+        if (dir.isDirectory()) {
+            tree = dir.run(new ListTree(dir, recursive, limit, getOpenOptions()));
+        } else if (root) {
+            // stores may have no folder for a build without artifacts
+            tree = new Tree(List.of(), false);
+        } else {
+            rsp.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+        JSONArray entries = new JSONArray();
+        boolean truncated = tree.truncated();
+        // the explorer lists a truncated tree again folder by folder, so its icons would go unused
+        boolean withIcons = !(recursive && tree.truncated());
+        Map<String, String> icons = new HashMap<>();
+        for (TreeEntry entry : tree.entries()) {
+            // the listing may come from an agent or a storage plugin: only plain relative paths, and no more than asked for
+            if (!isRelativePath(entry.path())) {
+                continue;
+            }
+            if (entries.size() >= limit) {
+                truncated = true;
+                break;
+            }
+            JSONObject json = new JSONObject();
+            json.put("path", entry.path());
+            if (entry.folder()) {
+                json.put("folder", true);
+            } else {
+                json.put("size", entry.size());
+                json.put("modified", entry.lastModified());
+                String name = entry.path().substring(entry.path().lastIndexOf('/') + 1);
+                if (isImageType(name)) {
+                    json.put("image", true);
+                }
+                if (isBinaryType(name)) {
+                    json.put("binary", true);
+                }
+                if (entry.size() <= RENDER_LIMIT && FileRenderer.of(name) != null) {
+                    json.put("render", true);
+                }
+                String icon = withIcons ? FileIconProvider.iconFor(name) : null;
+                // a symbol that isn't there is left out, so the file gets the generic icon
+                if (icon != null && !icons.computeIfAbsent(icon, DirectoryBrowserSupport::symbol).isEmpty()) {
+                    json.put("icon", icon);
+                }
+            }
+            entries.add(json);
+        }
+        JSONObject json = new JSONObject();
+        json.put("recursive", recursive);
+        json.put("truncated", truncated);
+        json.put("limit", TREE_LIMIT);
+        json.put("entries", entries);
+        // each icon once, however many files use it
+        icons.values().removeIf(String::isEmpty);
+        json.put("icons", icons);
+        rsp.setHeader("Cache-Control", "no-cache, private");
+        rsp.setContentType("application/json;charset=UTF-8");
+        try (OutputStream out = rsp.getCompressedOutputStream(req)) {
+            out.write(json.toString().getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    @Restricted(NoExternalUse.class)
+    static boolean isRelativePath(String path) {
+        if (path == null || path.isEmpty() || path.indexOf('\\') >= 0) {
+            return false;
+        }
+        for (String segment : path.split("/", -1)) {
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The markup of a symbol, or an empty string when there is no such symbol. Only symbols that exist are looked up
+     * with {@link Symbol}, which caches every name it is asked for.
+     */
+    private static String symbol(String icon) {
+        try {
+            SymbolRequest request = new SymbolRequest.Builder().withRaw(icon).build();
+            String plugin = request.getPluginName();
+            ClassLoader loader;
+            if (plugin == null || plugin.isBlank() || plugin.equals("core")) {
+                // the namespace of Jenkins’ own symbols, as Symbol reads it
+                loader = Symbol.class.getClassLoader();
+            } else {
+                PluginWrapper wrapper = Jenkins.get().getPluginManager().getPlugin(plugin);
+                loader = wrapper == null ? null : wrapper.classLoader;
+            }
+            if (loader == null || loader.getResource("images/symbols/" + request.getName() + ".svg") == null) {
+                LOGGER.fine(() -> "No symbol " + icon);
+                return "";
+            }
+            return Symbol.get(request);
+        } catch (RuntimeException x) {
+            LOGGER.log(Level.WARNING, "Could not load the icon " + icon, x);
+            return "";
+        }
+    }
+
+    private record TreeEntry(String path, boolean folder, long size, long lastModified) implements Serializable {}
+
+    private record Tree(List<TreeEntry> entries, boolean truncated) implements Serializable {}
+
+    /**
+     * Lists a folder in one call, so that {@link VirtualFile#run} implementations can read remote storage in bulk.
+     */
+    private record ListTree(VirtualFile dir, boolean recursive, int limit, OpenOption[] openOptions) implements ControllerToAgentCallable<Tree, IOException> {
+        @Override
+        public Tree call() throws IOException {
+            List<TreeEntry> entries = new ArrayList<>();
+            boolean truncated = list(dir, "", entries);
+            return new Tree(entries, truncated);
+        }
+
+        /**
+         * @return whether the limit was reached before everything was listed
+         */
+        private boolean list(VirtualFile folder, String prefix, List<TreeEntry> entries) throws IOException {
+            VirtualFile[] kids = folder.list(openOptions);
+            Arrays.sort(kids, Comparator.comparing(VirtualFile::getName));
+            List<VirtualFile> folders = new ArrayList<>();
+            for (VirtualFile kid : kids) {
+                if (entries.size() >= limit) {
+                    return true;
+                }
+                String path = prefix + kid.getName();
+                if (kid.isDirectory()) {
+                    entries.add(new TreeEntry(path, true, 0, 0));
+                    folders.add(kid);
+                } else {
+                    entries.add(new TreeEntry(path, false, kid.length(), kid.lastModified()));
+                }
+            }
+            if (recursive) {
+                for (VirtualFile sub : folders) {
+                    if (list(sub, prefix + sub.getName() + "/", entries)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
     }
 
     private String getPath(StaplerRequest2 req) {
