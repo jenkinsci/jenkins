@@ -171,6 +171,8 @@ import jenkins.model.ModelObjectWithChildren;
 import jenkins.model.ModelObjectWithContextMenu;
 import jenkins.model.SimplePageDecorator;
 import jenkins.model.Tab;
+import jenkins.model.annotations.Annotation;
+import jenkins.model.annotations.AnnotationFactory;
 import jenkins.model.details.Detail;
 import jenkins.model.details.DetailFactory;
 import jenkins.model.details.DetailGroup;
@@ -2908,6 +2910,23 @@ public class Functions {
         return result;
     }
 
+    /**
+     * Returns the annotations of the given object, the most severe first.
+     */
+    @Restricted(NoExternalUse.class)
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static List<Annotation> getAnnotationsFor(Actionable object) {
+        List<Annotation> annotations = new ArrayList<>();
+        for (AnnotationFactory factory : AnnotationFactory.all()) {
+            if (factory.type().isInstance(object)) {
+                annotations.addAll(factory.createFor(object));
+            }
+        }
+        // Severity is declared from the most severe to the least
+        annotations.sort(Comparator.comparing(Annotation::getSeverity));
+        return annotations;
+    }
+
     @Restricted(NoExternalUse.class)
     public static ExtensionList<SearchFactory> getSearchFactories() {
         return SearchFactory.all();
@@ -2924,7 +2943,7 @@ public class Functions {
         String userAgent = currentRequest.getHeader("User-Agent");
         if (userAgent != null) {
           List<String> platformsThatUseCommand = List.of("MAC", "IPHONE", "IPAD");
-          boolean useCmdKey = platformsThatUseCommand.stream().anyMatch(e -> userAgent.toUpperCase().contains(e));
+          boolean useCmdKey = platformsThatUseCommand.stream().anyMatch(e -> userAgent.toUpperCase(Locale.ROOT).contains(e));
           return keyboardShortcut.replace("CMD", useCmdKey ? "⌘" : "CTRL");
         } else {
           return keyboardShortcut;
