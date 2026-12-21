@@ -144,13 +144,14 @@ $border-radius: 19px;
       font-weight var(--standard-transition),
       color var(--standard-transition);
 
-    svg {
+    svg,
+    img {
       width: 1rem;
       height: 1rem;
+    }
 
-      * {
-        stroke-width: 40px;
-      }
+    svg * {
+      stroke-width: 40px;
     }
 
     .jenkins-badge {
