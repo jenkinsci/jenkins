@@ -207,7 +207,13 @@ function pollProgress(element, fast) {
       );
   }
 
-  function onBuildScheduled() {
+  function onBuildScheduled(event) {
+    const jobUrl = event.detail?.url;
+    const elementJob = element.dataset.buildProgressJob;
+    if (jobUrl && elementJob && jobUrl !== elementJob) {
+      return;
+    }
+
     fastPollUntil = Date.now() + FAST_POLL_DURATION;
     poll();
   }

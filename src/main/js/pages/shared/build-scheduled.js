@@ -25,11 +25,14 @@ function refreshRunControls() {
             behaviorShim.applySubtree(controls);
           });
         }
+      })
+      .then(scheduleNext, scheduleNext);
+  }
 
-        if (attempts < MAX_REFRESHES) {
-          setTimeout(refresh, REFRESH_INTERVAL);
-        }
-      });
+  function scheduleNext() {
+    if (attempts < MAX_REFRESHES) {
+      setTimeout(refresh, REFRESH_INTERVAL);
+    }
   }
 
   refresh();
