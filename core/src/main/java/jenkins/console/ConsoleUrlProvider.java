@@ -37,9 +37,12 @@ import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
+import jenkins.model.experimentalflags.NewBuildPageUserExperimentalFlag;
+import net.sf.json.JSONObject;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.Stapler;
+import org.kohsuke.stapler.StaplerRequest2;
 
 /**
  * Extension point that allows implementations to redirect build console links to a specified URL.
@@ -100,6 +103,24 @@ public interface ConsoleUrlProvider extends Describable<ConsoleUrlProvider> {
         List<ConsoleUrlProvider> globalProviders = globalConfig.getProviders();
         if (globalProviders != null) {
             providers.addAll(globalProviders);
+        }
+        if (new NewBuildPageUserExperimentalFlag().getFlagValue()) {
+            providers.addAll(installedProviders());
+        }
+        return providers;
+    }
+
+    private static List<ConsoleUrlProvider> installedProviders() {
+        final List<ConsoleUrlProvider> providers = new ArrayList<>();
+        for (Descriptor<ConsoleUrlProvider> descriptor : Jenkins.get().getDescriptorList(ConsoleUrlProvider.class)) {
+            if (descriptor instanceof DefaultConsoleUrlProvider.DescriptorImpl) {
+                continue;
+            }
+            try {
+                providers.add(descriptor.newInstance((StaplerRequest2) null, new JSONObject()));
+            } catch (Descriptor.FormException | LinkageError e) {
+                LOGGER.log(Level.WARNING, e, () -> "Unable to instantiate " + descriptor.clazz);
+            }
         }
         return providers;
     }
