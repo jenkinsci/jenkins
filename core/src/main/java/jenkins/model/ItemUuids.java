@@ -177,14 +177,19 @@ public final class ItemUuids {
             synchronized (ai) { // so it is pinned once; before the index lock, as everywhere
                 String was = ai.isItemUuidPinned() ? ai.getItemUuid() : null;
                 String id;
+                boolean retry = false;
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     synchronized (lock) {
                         if (was != null && !heldByAnother(was, ai)) {
                             index(ai, was, true);
-                            if (!unsaved.contains(ai)) {
+                            if (!unsaved.remove(ai)) {
                                 return was; // saved with it already
                             }
-                            id = was; // given when another item had its last one, and not saved then
+                            // given when another item had its last one, and not saved then; no longer noted as unsaved
+                            // while it is saved, so that pinning it again meanwhile (as a SaveableListener may) does not
+                            // save it again
+                            id = was;
+                            retry = true;
                         } else {
                             id = UUID.randomUUID().toString();
                             ai.setItemUuid(id);
@@ -198,6 +203,9 @@ public final class ItemUuids {
                     try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                         synchronized (lock) {
                             ai.setItemUuid(was); // as it was, and as it is saved
+                            if (retry) {
+                                unsaved.add(ai); // still
+                            }
                             unindex(ai);
                             String current = ai.getItemUuid();
                             if (!heldByAnother(current, ai)) {
@@ -343,7 +351,12 @@ public final class ItemUuids {
         // before the index lock, not within it
         given.forEach((to, id) -> {
             synchronized (to) {
-                to.setItemUuid(id);
+                synchronized (lock) {
+                    Entry entry = items.get(id);
+                    if (entry != null && entry.item() == to) { // not pinned with another meanwhile
+                        to.setItemUuid(id);
+                    }
+                }
             }
         });
     }

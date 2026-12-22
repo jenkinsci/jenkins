@@ -78,6 +78,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import jenkins.util.xml.XMLUtils;
@@ -984,6 +985,41 @@ class ItemUuidTest {
         assertSame(reloaded, ItemUuids.get(id));
         assertNotEquals(id, d.getItemUuid(), "one of its own");
         assertSame(d, ItemUuids.get(d.getItemUuid()));
+    }
+
+    @Test
+    void anIdentityNotSavedIsSavedOnceWhenPinnedBySaveListeners() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        String id;
+        try (BulkChange bc = new BulkChange(p)) {
+            id = ItemUuids.pin(p);
+        } // not committed, so not saved
+        PinsWhenSaved.saves.set(0);
+        PinsWhenSaved.enabled = true;
+        try {
+            assertEquals(id, ItemUuids.pin(p));
+        } finally {
+            PinsWhenSaved.enabled = false;
+        }
+        assertEquals(1, PinsWhenSaved.saves.get(), "saved once");
+        assertThat(config(p), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    @TestExtension("anIdentityNotSavedIsSavedOnceWhenPinnedBySaveListeners")
+    public static final class PinsWhenSaved extends SaveableListener {
+        static volatile boolean enabled;
+        static final AtomicInteger saves = new AtomicInteger();
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            if (enabled && o instanceof Item i && saves.incrementAndGet() < 10) { // more would be a loop
+                try {
+                    ItemUuids.pin(i); // as one making sure what it keeps about the item is kept under a durable identity
+                } catch (IOException e) {
+                    throw new AssertionError(e);
+                }
+            }
+        }
     }
 
     /** A folder that can do something as an item is moved into it, or have a new object of the item moved. */
