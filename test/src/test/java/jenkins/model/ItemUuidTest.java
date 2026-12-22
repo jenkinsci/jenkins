@@ -69,6 +69,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -78,6 +79,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
@@ -1020,6 +1022,50 @@ class ItemUuidTest {
                 }
             }
         }
+    }
+
+    @Test
+    void theIdentityAnItemAnswersWithIsTheOneChecked() throws Exception {
+        String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id = ItemUuids.pin(a);
+        synchronized (a) { // as updateByXml reads configuration into it: its identity cleared, then another's, not checked yet
+            try {
+                a.setItemUuid(null);
+                assertEquals(id, a.getItemUuid());
+                a.setItemUuid(taken);
+                assertEquals(id, a.getItemUuid());
+            } finally {
+                a.setItemUuid(id);
+            }
+        }
+    }
+
+    @Test
+    void theIdentityAnItemAnswersWithStaysWhileConfigurationIsPosted() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        String id = ItemUuids.pin(p);
+        List<String> seen = new CopyOnWriteArrayList<>();
+        AtomicBoolean posting = new AtomicBoolean(true);
+        Thread reader = new Thread(() -> { // as a build keying what it keeps by its job's identity
+            while (posting.get()) {
+                String read = p.getItemUuid();
+                if (!id.equals(read)) {
+                    seen.add(read);
+                }
+            }
+        });
+        reader.start();
+        try {
+            for (int i = 0; i < 200; i++) { // without an identity, as the configuration form posts it
+                p.updateByXml(new StreamSource(new ByteArrayInputStream(("<project><description>" + i + "</description></project>").getBytes(StandardCharsets.UTF_8))));
+            }
+        } finally {
+            posting.set(false);
+            reader.join();
+        }
+        assertEquals(Set.of(), Set.copyOf(seen), "read " + seen.size() + " times");
+        assertEquals(id, p.getItemUuid());
     }
 
     /** A folder that can do something as an item is moved into it, or have a new object of the item moved. */

@@ -175,7 +175,7 @@ public final class ItemUuids {
     public static String pin(@NonNull Item item) throws IOException {
         if (item instanceof AbstractItem ai) {
             synchronized (ai) { // so it is pinned once; before the index lock, as everywhere
-                String was = ai.isItemUuidPinned() ? ai.getItemUuid() : null;
+                String was = ai.isItemUuidPinned() ? ai.getConfiguredItemUuid() : null;
                 String id;
                 boolean retry = false;
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
@@ -207,7 +207,7 @@ public final class ItemUuids {
                                 unsaved.add(ai); // still
                             }
                             unindex(ai);
-                            String current = ai.getItemUuid();
+                            String current = ai.getConfiguredItemUuid();
                             if (!heldByAnother(current, ai)) {
                                 index(ai, current, ai.isItemUuidPinned());
                             }
@@ -278,12 +278,12 @@ public final class ItemUuids {
     public static void posted(@NonNull AbstractItem item, @CheckForNull String had) {
         try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
             synchronized (lock) {
-                String id = item.getItemUuid();
+                String id = item.getConfiguredItemUuid();
                 if (heldByAnother(id, item)) {
                     LOGGER.log(Level.FINE, "{0} was posted the identity of {1}; keeping its own",
                             new Object[] {item.getFullName(), items.get(id).item().getFullName()});
                     item.setItemUuid(had);
-                    id = item.getItemUuid();
+                    id = item.getConfiguredItemUuid();
                 }
                 if (!heldByAnother(id, item)) {
                     index(item, id, item.isItemUuidPinned());
@@ -372,7 +372,7 @@ public final class ItemUuids {
         if (unsaved.remove(item)) {
             unsaved.add(to);
         }
-        if (entry.pinned() && to instanceof AbstractItem ai && !id.equals(ai.getItemUuid())) {
+        if (entry.pinned() && to instanceof AbstractItem ai && !id.equals(ai.getConfiguredItemUuid())) {
             given.put(ai, id);
         }
     }
@@ -424,7 +424,7 @@ public final class ItemUuids {
      * @return whether it was given one, and so must be saved
      */
     private static boolean claimLocked(Item item) {
-        String id = item.getItemUuid();
+        String id = configured(item);
         if (id == null) {
             return false;
         }
@@ -468,6 +468,14 @@ public final class ItemUuids {
             release(old, item);
         }
         items.put(id, new Entry(item, pinned, item.getFullName()));
+        if (item instanceof AbstractItem ai) {
+            ai.publishItemUuid(pinned ? id : null); // checked: what Item.getItemUuid answers with from now
+        }
+    }
+
+    /** The identity an item's configuration has, before it is checked. */
+    private static String configured(Item item) {
+        return item instanceof AbstractItem ai ? ai.getConfiguredItemUuid() : item.getItemUuid();
     }
 
     /** No longer indexes an item. Call with {@link #lock} held. */

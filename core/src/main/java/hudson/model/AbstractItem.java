@@ -134,6 +134,13 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
      */
     private volatile UUID itemUuid;
 
+    /**
+     * The pinned identity {@link #getItemUuid} answers with: {@link #itemUuid} once it is checked (by {@link ItemUuids},
+     * or as loaded at startup), so that what configuration being read into this item holds for a moment (cleared, as
+     * when it has none, or another item's, not yet checked) is not seen.
+     */
+    private transient volatile UUID publishedItemUuid;
+
     @XStreamNotDeserializable
     private transient ItemGroup parent;
 
@@ -144,6 +151,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
         doSetName(name);
         if (ItemUuids.pinsNewItems()) { // a new item: loading one does not run the constructor
             itemUuid = UUID.randomUUID();
+            publishedItemUuid = itemUuid;
         }
     }
 
@@ -577,6 +585,9 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
     public void onLoad(ItemGroup<? extends Item> parent, String name) throws IOException {
         this.parent = parent;
         doSetName(name);
+        if (!Items.currentlyUpdatingByXml()) { // as at startup; else ItemUuids publishes it once it is checked
+            publishedItemUuid = itemUuid;
+        }
     }
 
     /**
@@ -588,19 +599,35 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
     @Override
     @Restricted(Beta.class)
     public @NonNull String getItemUuid() {
+        UUID id = publishedItemUuid;
+        return id != null ? id.toString() : derivedItemUuid(getFullName());
+    }
+
+    /**
+     * The identity this item's configuration has, which {@link ItemUuids} checks before {@link #getItemUuid} answers
+     * with it: the pinned one if any, else the one derived from its name.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull String getConfiguredItemUuid() {
         UUID id = itemUuid;
         return id != null ? id.toString() : derivedItemUuid(getFullName());
     }
 
-    /** Whether {@link #getItemUuid} is pinned, and so saved with this item. */
+    /** Whether this item's configuration has a pinned identity, saved with it (see {@link #getConfiguredItemUuid}). */
     @Restricted(NoExternalUse.class)
     public boolean isItemUuidPinned() {
         return itemUuid != null;
     }
 
+    /** Makes {@link #getItemUuid} answer with this pinned identity, checked, or the derived one given null. */
+    @Restricted(NoExternalUse.class)
+    public void publishItemUuid(@CheckForNull String id) {
+        publishedItemUuid = id == null ? null : UUID.fromString(id);
+    }
+
     /**
-     * Pins {@link #getItemUuid} as this identity, or unpins it given null, without saving this item.
-     * Use {@link ItemUuids#pin}, which saves it.
+     * Pins this item's configured identity, or unpins it given null, without saving this item or publishing it.
+     * Use {@link ItemUuids#pin}, which checks, saves and publishes it.
      *
      * @throws IllegalArgumentException if it is not a UUID
      */
