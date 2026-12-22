@@ -30,6 +30,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Extension;
 import hudson.model.AbstractItem;
 import hudson.model.Item;
+import hudson.model.ItemGroup;
 import hudson.model.listeners.ItemListener;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
@@ -122,12 +123,12 @@ public final class ItemUuids {
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     synchronized (lock) {
                         if (was != null && !heldByAnother(was, ai)) {
-                            index(ai);
+                            index(ai, was);
                             return was; // saved with it already
                         }
                         id = UUID.randomUUID().toString();
                         ai.setItemUuid(id);
-                        index(ai);
+                        index(ai, id);
                     }
                 }
                 try {
@@ -137,8 +138,9 @@ public final class ItemUuids {
                         synchronized (lock) {
                             ai.setItemUuid(was); // as it was, and as it is saved
                             unindex(ai);
-                            if (!heldByAnother(ai.getItemUuid(), ai)) {
-                                index(ai);
+                            String current = ai.getItemUuid();
+                            if (!heldByAnother(current, ai)) {
+                                index(ai, current);
                             }
                         }
                     }
@@ -202,19 +204,23 @@ public final class ItemUuids {
 
     /** Indexes an item, after giving it an identity of its own if it has another item's. */
     private static void claim(Item item) {
-        boolean renewed;
-        try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
-            synchronized (lock) {
-                renewed = claimLocked(item);
+        synchronized (item) { // its identity is not changed meanwhile (as by configuration posted); before the index lock, as everywhere
+            boolean renewed;
+            try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+                synchronized (lock) {
+                    renewed = claimLocked(item);
+                }
             }
-        }
-        if (renewed) {
-            save((AbstractItem) item);
+            if (renewed) {
+                save((AbstractItem) item);
+            }
         }
     }
 
     /**
-     * Indexes an item, first giving it an identity of its own if another item has its identity.
+     * Indexes an item, first giving it an identity of its own if another item has its identity. Indexes it under the
+     * identity checked, even if it changes meanwhile (as in {@link #reindex}, which does not hold the item's lock): the
+     * change is claimed in turn, and an entry for an identity an item no longer has is not used.
      *
      * @return whether it was given one, and so must be saved
      */
@@ -224,14 +230,15 @@ public final class ItemUuids {
             return false;
         }
         if (!heldByAnother(id, item)) {
-            index(item);
+            index(item, id);
             return false;
         }
         if (item instanceof AbstractItem ai) {
             LOGGER.log(ai.isItemUuidPinned() ? Level.WARNING : Level.FINE, "{0} has the identity of {1}; giving it one of its own",
                     new Object[] {item.getFullName(), items.get(id).getFullName()});
-            ai.newItemUuid();
-            index(item);
+            String own = UUID.randomUUID().toString();
+            ai.setItemUuid(own);
+            index(item, own);
             return true;
         }
         return false; // not taken from the item that has it
@@ -247,12 +254,8 @@ public final class ItemUuids {
                 && Jenkins.get().getItemByFullName(holder.getFullName()) == holder;
     }
 
-    /** Indexes an item under its identity, and no longer under any other. Call with {@link #lock} held. */
-    private static void index(Item item) {
-        String id = item.getItemUuid();
-        if (id == null) {
-            return;
-        }
+    /** Indexes an item under this identity, checked to be its own, and no longer under any other. Call with {@link #lock} held. */
+    private static void index(Item item, String id) {
         String old = indexed.put(item, id);
         if (old != null && !old.equals(id)) {
             items.remove(old, item);
@@ -310,10 +313,11 @@ public final class ItemUuids {
                 String prefix = item.getFullName() + '/';
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     unindex(item);
-                    // and the items in it, which are not told
-                    for (Item i : new ArrayList<>(indexed.keySet())) {
-                        if (i.getFullName().startsWith(prefix) && Jenkins.get().getItemByFullName(i.getFullName()) != i) {
-                            unindex(i);
+                    if (item instanceof ItemGroup) { // and the items in it, which are not told
+                        for (Item i : new ArrayList<>(indexed.keySet())) {
+                            if (i.getFullName().startsWith(prefix) && Jenkins.get().getItemByFullName(i.getFullName()) != i) {
+                                unindex(i);
+                            }
                         }
                     }
                 }

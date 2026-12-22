@@ -24,6 +24,7 @@
 
 package jenkins.model;
 
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -41,6 +42,8 @@ import hudson.XmlFile;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.Items;
+import hudson.model.JobProperty;
+import hudson.model.JobPropertyDescriptor;
 import hudson.model.Saveable;
 import hudson.model.TopLevelItem;
 import hudson.model.User;
@@ -50,6 +53,9 @@ import hudson.security.ACL;
 import hudson.security.ACLContext;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.StringReader;
+import java.lang.management.LockInfo;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -58,10 +64,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import jenkins.util.xml.XMLUtils;
@@ -551,5 +560,97 @@ class ItemUuidTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void aPinMadeWhileUpdatedConfigurationIsWrittenIsKept() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        p.addProperty(new WritesSlowly());
+        String posted = config(p);
+        FutureTask<Void> update = new FutureTask<>(() -> {
+            p.updateByXml(new StreamSource(new StringReader(posted)));
+            return null;
+        });
+        Thread updater = new Thread(update, "updater");
+        WritesSlowly.writer = updater;
+        updater.start();
+        assertTrue(WritesSlowly.writing.await(30, TimeUnit.SECONDS), "its configuration is being written, without an identity");
+        FutureTask<String> pin = new FutureTask<>(() -> ItemUuids.pin(p));
+        Thread pinner = new Thread(pin, "pinner");
+        pinner.start();
+        await().until(() -> pin.isDone() || waitsFor(pinner, p)); // pinned and saved meanwhile, or waiting to be
+        WritesSlowly.written.countDown();
+        update.get(30, TimeUnit.SECONDS);
+        String id = pin.get(30, TimeUnit.SECONDS);
+        assertEquals(id, p.getItemUuid());
+        assertThat(config(p), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    private static boolean waitsFor(Thread thread, Object monitor) {
+        LockInfo lock = ManagementFactory.getThreadMXBean().getThreadInfo(thread.threadId()).getLockInfo();
+        return thread.getState() == Thread.State.BLOCKED && lock != null && lock.getIdentityHashCode() == System.identityHashCode(monitor);
+    }
+
+    /** Holds up writing the configuration of the job it is in, by one thread. */
+    public static final class WritesSlowly extends JobProperty<FreeStyleProject> {
+        static volatile Thread writer;
+        static final CountDownLatch writing = new CountDownLatch(1);
+        static final CountDownLatch written = new CountDownLatch(1);
+
+        private Object writeReplace() throws InterruptedException {
+            if (Thread.currentThread() == writer) {
+                writing.countDown();
+                if (!written.await(30, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("not let go");
+                }
+            }
+            return this;
+        }
+
+        @TestExtension("aPinMadeWhileUpdatedConfigurationIsWrittenIsKept")
+        public static final class DescriptorImpl extends JobPropertyDescriptor {}
+    }
+
+    @Test
+    void anItemUpdatedFromTwoPlacesAtOnceDoesNotTakeAnotherItemsIdentity() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        FreeStyleProject q = r.createFreeStyleProject("q");
+        String taken = ItemUuids.pin(q);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 30; i++) {
+                CyclicBarrier together = new CyclicBarrier(2);
+                List<Future<?>> posts = new ArrayList<>();
+                for (String id : List.of(taken, UUID.randomUUID().toString())) {
+                    byte[] xml = ("<project><itemUuid>" + id + "</itemUuid></project>").getBytes(StandardCharsets.UTF_8);
+                    posts.add(pool.submit(() -> {
+                        together.await();
+                        p.updateByXml(new StreamSource(new ByteArrayInputStream(xml)));
+                        return null;
+                    }));
+                }
+                for (Future<?> f : posts) {
+                    f.get();
+                }
+                assertNotEquals(taken, p.getItemUuid());
+                assertEquals(taken, q.getItemUuid());
+                assertSame(q, ItemUuids.get(taken));
+                assertSame(p, ItemUuids.get(p.getItemUuid()));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void theItemsInADeletedFolderAreNotFound() throws Exception {
+        MockFolder f = r.createFolder("f");
+        String folder = ItemUuids.pin(f);
+        String job = ItemUuids.pin(f.createProject(FreeStyleProject.class, "p"));
+        String other = ItemUuids.pin(r.createFreeStyleProject("p"));
+        f.delete();
+        assertNull(ItemUuids.get(folder));
+        assertNull(ItemUuids.get(job));
+        assertSame(r.jenkins.getItem("p"), ItemUuids.get(other));
     }
 }
