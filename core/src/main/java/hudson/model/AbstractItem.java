@@ -1048,6 +1048,9 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
             if (itemUuid == null) {
                 itemUuid = uuid;
             }
+            if (o == this) {
+                ItemUuids.posted(this, uuid == null ? null : uuid.toString()); // before it is saved, or anyone is told of it
+            }
         }
         if (o != this) {
             // ensure that we've got the same job type. extending this code to support updating

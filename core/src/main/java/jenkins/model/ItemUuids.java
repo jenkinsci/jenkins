@@ -224,6 +224,32 @@ public final class ItemUuids {
         renewed.forEach(ItemUuids::save);
     }
 
+    /**
+     * Checks the identity configuration posted to an item gave it, before the item is saved or anyone is told of it:
+     * one another item has is not taken, and the item keeps the one it had (as it does one that is not a UUID).
+     * Indexes the item under its identity, so that another item posted the same one meanwhile does not take it either.
+     * Call with the item's lock held.
+     *
+     * @param had the identity the item had pinned before, or null if it had none
+     */
+    @Restricted(NoExternalUse.class)
+    public static void posted(@NonNull AbstractItem item, @CheckForNull String had) {
+        try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+            synchronized (lock) {
+                String id = item.getItemUuid();
+                if (heldByAnother(id, item)) {
+                    LOGGER.log(Level.FINE, "{0} was posted the identity of {1}; keeping its own",
+                            new Object[] {item.getFullName(), items.get(id).item().getFullName()});
+                    item.setItemUuid(had);
+                    id = item.getItemUuid();
+                }
+                if (!heldByAnother(id, item)) {
+                    index(item, id, item.isItemUuidPinned());
+                } // else left to claim when it is updated, which gives it one of its own
+            }
+        }
+    }
+
     /** Indexes an item reloaded from disk, whose identity may have changed there. */
     @Restricted(NoExternalUse.class)
     public static void reloaded(@NonNull Item item) {

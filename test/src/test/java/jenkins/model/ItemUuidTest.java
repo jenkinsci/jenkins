@@ -679,10 +679,11 @@ class ItemUuidTest {
         String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
         FreeStyleProject p = r.createFreeStyleProject("p");
         p.addProperty(new FailsToWrite());
-        String posted = config(p).replaceFirst("<project>", "<project>\n  <itemUuid>" + taken + "</itemUuid>");
-        FailsToWrite.writes = 1; // the update's own write, not the save of the identity it is given then
+        Path config = Items.getConfigFile(p).getFile().toPath();
+        Files.writeString(config, Files.readString(config).replaceFirst("<project>", "<project>\n  <itemUuid>" + taken + "</itemUuid>"));
+        FailsToWrite.writes = 0; // nor the identity it is given when reloaded
         try {
-            p.updateByXml(new StreamSource(new StringReader(posted)));
+            p.doReload();
         } finally {
             FailsToWrite.writes = -1;
         }
@@ -691,6 +692,36 @@ class ItemUuidTest {
         assertThat(config(p), not(containsString(given)));
         assertEquals(given, ItemUuids.pin(p));
         assertThat(config(p), containsString("<itemUuid>" + given + "</itemUuid>"));
+    }
+
+    @Test
+    void anotherItemsIdentityPostedIsNeitherSavedNorAnnounced() throws Exception {
+        String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        String had = ItemUuids.pin(p);
+        SeesIdentities.seen.clear();
+        p.updateByXml(new StreamSource(new ByteArrayInputStream(("<project><itemUuid>" + taken + "</itemUuid></project>").getBytes(StandardCharsets.UTF_8))));
+        assertEquals(had, p.getItemUuid(), "keeps its own");
+        assertEquals(List.of(had), SeesIdentities.seen, "told of it with its own");
+        assertThat(config(p), containsString("<itemUuid>" + had + "</itemUuid>"));
+        assertSame(q(), ItemUuids.get(taken));
+        assertSame(p, ItemUuids.get(had));
+    }
+
+    private Item q() {
+        return r.jenkins.getItem("q");
+    }
+
+    @TestExtension("anotherItemsIdentityPostedIsNeitherSavedNorAnnounced")
+    public static final class SeesIdentities extends SaveableListener {
+        static final List<String> seen = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            if (o instanceof Item i && i.getName().equals("p")) {
+                seen.add(i.getItemUuid());
+            }
+        }
     }
 
     /** Fails to write the configuration of the job it is in, once it may not be written again. */
