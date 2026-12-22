@@ -94,15 +94,14 @@
   }
 
   .app-sign-in-register__switcher {
-    position: relative;
     display: flex;
     align-items: center;
-    justify-content: center;
+    gap: 0.75rem;
 
-    &::before {
+    &::before,
+    &::after {
       content: "";
-      position: absolute;
-      inset: calc(50% + (var(--jenkins-border-width) / 2)) 0;
+      flex: 1;
       height: var(--jenkins-border-width);
       border-radius: var(--form-input-border-radius);
       background-color: var(--input-border);
@@ -111,8 +110,6 @@
     a {
       @include mixins.link;
 
-      z-index: 1;
-      padding: 0 0.25rem;
       font-weight: var(--font-bold-weight);
       font-size: 0.9375rem;
       margin: 0;
@@ -121,14 +118,6 @@
       text-decoration-thickness: 2px;
       position: relative;
       outline: none;
-
-      &::before {
-        content: "";
-        position: absolute;
-        inset: 0 -0.5rem;
-        background-color: var(--background);
-        z-index: -1;
-      }
 
       &::after {
         content: "";
