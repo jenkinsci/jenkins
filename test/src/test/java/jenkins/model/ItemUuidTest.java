@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import hudson.BulkChange;
 import hudson.XmlFile;
 import hudson.model.AbstractItem;
 import hudson.model.FreeStyleProject;
@@ -782,5 +783,73 @@ class ItemUuidTest {
         assertThat(config(p), not(containsString(fresh)));
         assertEquals(fresh, ItemUuids.pin(p));
         assertThat(config(p), containsString("<itemUuid>" + fresh + "</itemUuid>"));
+    }
+
+    @Test
+    void aPinnedIdentityStaysItsItemsWhileItIsMoved() throws Exception {
+        MockFolder f = r.createFolder("f");
+        FreeStyleProject a = f.createProject(FreeStyleProject.class, "a");
+        String id = ItemUuids.pin(a);
+        FreeStyleProject b = r.createFreeStyleProject("b");
+        f.remove(a); // as Items.move does, before it adds it to its new folder
+        try {
+            b.updateByXml(new StreamSource(new ByteArrayInputStream(("<project><itemUuid>" + id + "</itemUuid></project>").getBytes(StandardCharsets.UTF_8))));
+        } finally {
+            f.add(a, "a");
+        }
+        assertNotEquals(id, b.getItemUuid());
+        assertSame(a, ItemUuids.get(id));
+        assertSame(b, ItemUuids.get(b.getItemUuid()));
+    }
+
+    @Test
+    void anIdentityPinnedInAnAbandonedBulkChangeIsSavedWhenPinnedAgain() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        String id;
+        try (BulkChange bc = new BulkChange(p)) {
+            id = ItemUuids.pin(p);
+        } // not committed
+        assertThat(config(p), not(containsString(id)));
+        assertEquals(id, ItemUuids.pin(p));
+        assertThat(config(p), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    @Test
+    void anIdentityGivenOnReloadIsSavedBeforePinningAnswersWithIt() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        ItemUuids.pin(a);
+        for (String copy : List.of("c1", "c2")) { // its directory copied twice, then loaded: both are given their own
+            FileUtils.copyDirectory(a.getRootDir(), r.jenkins.getRootDir().toPath().resolve("jobs/" + copy).toFile());
+        }
+        PinsOnReload.enabled = true;
+        try {
+            r.jenkins.reload(); // c2 pinned when c1's new identity is saved, before c2's is
+        } finally {
+            PinsOnReload.enabled = false;
+        }
+        assertNotNull(PinsOnReload.pinned);
+        assertTrue(PinsOnReload.onDisk, "saved when pinning answered with it");
+        assertEquals(PinsOnReload.pinned, r.jenkins.getItem("c2").getItemUuid());
+    }
+
+    @TestExtension("anIdentityGivenOnReloadIsSavedBeforePinningAnswersWithIt")
+    public static final class PinsOnReload extends SaveableListener {
+        static volatile boolean enabled;
+        static volatile String pinned;
+        static volatile boolean onDisk;
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            if (enabled && o instanceof Item i && i.getName().equals("c1")) {
+                enabled = false;
+                try {
+                    Item c2 = Jenkins.get().getItem("c2");
+                    pinned = ItemUuids.pin(c2);
+                    onDisk = config(c2).contains("<itemUuid>" + pinned + "</itemUuid>");
+                } catch (Exception e) {
+                    throw new AssertionError(e);
+                }
+            }
+        }
     }
 }

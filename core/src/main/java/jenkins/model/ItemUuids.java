@@ -27,6 +27,7 @@ package jenkins.model;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import hudson.BulkChange;
 import hudson.Extension;
 import hudson.model.AbstractItem;
 import hudson.model.Item;
@@ -79,10 +80,11 @@ public final class ItemUuids {
     /**
      * An item indexed under an identity. A pinned identity stays its item's until that item is indexed under another,
      * even while it reads otherwise (as while posted configuration is read into it, which clears it for a moment); one
-     * derived from a name is its item's only while it still has that name.
+     * derived from a name is its item's only while it still has that name. Either is kept until the item is deleted
+     * or another takes its place, not only while it can be found (as it cannot for a moment while it is moved).
      *
-     * @param fullName the item's full name when it was indexed, by which it is found while it is renamed or moved (its
-     *     own name changes before its parent knows it by that name)
+     * @param fullName the item's full name when it was indexed, by which it is found while it is renamed (its own name
+     *     changes before its parent knows it by that name)
      */
     private record Entry(Item item, boolean pinned, String fullName) {
         boolean holds(String id) {
@@ -94,14 +96,30 @@ public final class ItemUuids {
             Jenkins j = Jenkins.get();
             return j.getItemByFullName(item.getFullName()) == item || j.getItemByFullName(fullName) == item;
         }
+
+        /**
+         * Whether another item has taken its place (as when its folder loads it again, making a new object of it),
+         * rather than it not being found for a moment (as while it is moved, between its old folder and its new one).
+         * Deleted, it is no longer indexed.
+         */
+        boolean replaced() {
+            Jenkins j = Jenkins.get();
+            Item now = j.getItemByFullName(item.getFullName());
+            if (now == item) {
+                return false;
+            }
+            Item then = j.getItemByFullName(fullName);
+            return then != item && (now != null || then != null);
+        }
     }
 
     /** The identity each item is indexed under, so that indexing one under a new one is not a scan. Guarded by {@link #lock}. */
     private static final Map<Item, String> indexed = new IdentityHashMap<>();
 
     /**
-     * Items given an identity of their own (as one that had another item's) that could not be saved with it, so that
-     * {@link #pin} saves it rather than answering with an identity that a restart would lose. Guarded by {@link #lock}.
+     * Items whose identity may not be saved with them yet (given one of their own as they had another item's, posted
+     * one, or pinned within a {@link BulkChange} that may be abandoned), so that {@link #pin} saves it rather than
+     * answering with an identity that a restart would lose. Guarded by {@link #lock}.
      */
     private static final Set<Item> unsaved = Collections.newSetFromMap(new WeakHashMap<>());
 
@@ -180,9 +198,7 @@ public final class ItemUuids {
                     }
                     throw e;
                 }
-                synchronized (lock) {
-                    unsaved.remove(ai);
-                }
+                saved(ai);
                 return id;
             }
         }
@@ -313,6 +329,7 @@ public final class ItemUuids {
             String own = UUID.randomUUID().toString();
             ai.setItemUuid(own);
             index(item, own, true);
+            unsaved.add(item); // until it is saved, as it is later (in reindex, without its lock)
             return true;
         }
         return false; // not taken from the item that has it
@@ -327,7 +344,7 @@ public final class ItemUuids {
         if (entry == null || entry.item() == item || !entry.holds(id)) {
             return false;
         }
-        return entry.loaded();
+        return !entry.replaced();
     }
 
     /**
@@ -359,14 +376,23 @@ public final class ItemUuids {
     private static void save(AbstractItem item) {
         try {
             item.save();
-            synchronized (lock) {
-                unsaved.remove(item);
-            }
+            saved(item);
         } catch (IOException | RuntimeException e) {
             synchronized (lock) {
                 unsaved.add(item); // pinning it saves it
             }
             LOGGER.log(Level.WARNING, "Could not save the new identity of " + item.getFullName(), e);
+        }
+    }
+
+    /** Notes that an item was saved, unless within a {@link BulkChange}, which may be abandoned. */
+    private static void saved(AbstractItem item) {
+        synchronized (lock) {
+            if (BulkChange.contains(item)) {
+                unsaved.add(item);
+            } else {
+                unsaved.remove(item);
+            }
         }
     }
 
