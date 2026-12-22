@@ -36,10 +36,13 @@ import hudson.security.ACL;
 import hudson.security.ACLContext;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -71,10 +74,27 @@ public final class ItemUuids {
      * The items loaded here by identity. Kept by item rather than by name, so that an item keeps its identity while
      * another takes its old name (or the same name in another case), and a reloaded item's object replaces the old one.
      */
-    private static final Map<String, Item> items = new ConcurrentHashMap<>();
+    private static final Map<String, Entry> items = new ConcurrentHashMap<>();
+
+    /**
+     * An item indexed under an identity. A pinned identity stays its item's until that item is indexed under another,
+     * even while it reads otherwise (as while posted configuration is read into it, which clears it for a moment); one
+     * derived from a name is its item's only while it still has that name.
+     */
+    private record Entry(Item item, boolean pinned) {
+        boolean holds(String id) {
+            return pinned || id.equals(item.getItemUuid());
+        }
+    }
 
     /** The identity each item is indexed under, so that indexing one under a new one is not a scan. Guarded by {@link #lock}. */
     private static final Map<Item, String> indexed = new IdentityHashMap<>();
+
+    /**
+     * Items given an identity of their own (as one that had another item's) that could not be saved with it, so that
+     * {@link #pin} saves it rather than answering with an identity that a restart would lose. Guarded by {@link #lock}.
+     */
+    private static final Set<Item> unsaved = Collections.newSetFromMap(new WeakHashMap<>());
 
     /**
      * Held while an identity is checked and indexed, so that two items cannot both take one. Taken after an item's own
@@ -92,10 +112,11 @@ public final class ItemUuids {
      */
     @CheckForNull
     public static Item get(@NonNull String uuid) {
-        Item item = items.get(uuid);
-        if (item == null || !uuid.equals(item.getItemUuid())) {
+        Entry entry = items.get(uuid);
+        if (entry == null || !entry.holds(uuid)) {
             return null;
         }
+        Item item = entry.item();
         try {
             return Jenkins.get().getItemByFullName(item.getFullName()) == item ? item : null;
         } catch (AccessDeniedException e) {
@@ -123,12 +144,16 @@ public final class ItemUuids {
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     synchronized (lock) {
                         if (was != null && !heldByAnother(was, ai)) {
-                            index(ai, was);
-                            return was; // saved with it already
+                            index(ai, was, true);
+                            if (!unsaved.contains(ai)) {
+                                return was; // saved with it already
+                            }
+                            id = was; // given when another item had its last one, and not saved then
+                        } else {
+                            id = UUID.randomUUID().toString();
+                            ai.setItemUuid(id);
+                            index(ai, id, true);
                         }
-                        id = UUID.randomUUID().toString();
-                        ai.setItemUuid(id);
-                        index(ai, id);
                     }
                 }
                 try {
@@ -140,11 +165,14 @@ public final class ItemUuids {
                             unindex(ai);
                             String current = ai.getItemUuid();
                             if (!heldByAnother(current, ai)) {
-                                index(ai, current);
+                                index(ai, current, ai.isItemUuidPinned());
                             }
                         }
                     }
                     throw e;
+                }
+                synchronized (lock) {
+                    unsaved.remove(ai);
                 }
                 return id;
             }
@@ -220,7 +248,7 @@ public final class ItemUuids {
     /**
      * Indexes an item, first giving it an identity of its own if another item has its identity. Indexes it under the
      * identity checked, even if it changes meanwhile (as in {@link #reindex}, which does not hold the item's lock): the
-     * change is claimed in turn, and an entry for an identity an item no longer has is not used.
+     * change is claimed in turn.
      *
      * @return whether it was given one, and so must be saved
      */
@@ -230,15 +258,15 @@ public final class ItemUuids {
             return false;
         }
         if (!heldByAnother(id, item)) {
-            index(item, id);
+            index(item, id, isPinned(item));
             return false;
         }
         if (item instanceof AbstractItem ai) {
             LOGGER.log(ai.isItemUuidPinned() ? Level.WARNING : Level.FINE, "{0} has the identity of {1}; giving it one of its own",
-                    new Object[] {item.getFullName(), items.get(id).getFullName()});
+                    new Object[] {item.getFullName(), items.get(id).item().getFullName()});
             String own = UUID.randomUUID().toString();
             ai.setItemUuid(own);
-            index(item, own);
+            index(item, own, true);
             return true;
         }
         return false; // not taken from the item that has it
@@ -249,32 +277,50 @@ public final class ItemUuids {
      * identity of an item hidden from them is not theirs. Call with {@link #lock} held, as {@link ACL#SYSTEM2}.
      */
     private static boolean heldByAnother(String id, Item item) {
-        Item holder = items.get(id);
-        return holder != null && holder != item && id.equals(holder.getItemUuid())
-                && Jenkins.get().getItemByFullName(holder.getFullName()) == holder;
+        Entry entry = items.get(id);
+        if (entry == null || entry.item() == item || !entry.holds(id)) {
+            return false;
+        }
+        Item holder = entry.item();
+        return Jenkins.get().getItemByFullName(holder.getFullName()) == holder;
     }
 
-    /** Indexes an item under this identity, checked to be its own, and no longer under any other. Call with {@link #lock} held. */
-    private static void index(Item item, String id) {
+    /**
+     * Indexes an item under this identity, checked to be its own, and no longer under any other.
+     * Call with {@link #lock} held.
+     *
+     * @param pinned whether the identity is pinned, and so stays the item's until it is indexed under another
+     */
+    private static void index(Item item, String id, boolean pinned) {
         String old = indexed.put(item, id);
         if (old != null && !old.equals(id)) {
-            items.remove(old, item);
+            release(old, item);
         }
-        items.put(id, item);
+        items.put(id, new Entry(item, pinned));
     }
 
     /** No longer indexes an item. Call with {@link #lock} held. */
     private static void unindex(Item item) {
         String old = indexed.remove(item);
         if (old != null) {
-            items.remove(old, item);
+            release(old, item);
         }
+    }
+
+    private static void release(String id, Item item) {
+        items.computeIfPresent(id, (k, entry) -> entry.item() == item ? null : entry);
     }
 
     private static void save(AbstractItem item) {
         try {
             item.save();
-        } catch (IOException e) {
+            synchronized (lock) {
+                unsaved.remove(item);
+            }
+        } catch (IOException | RuntimeException e) {
+            synchronized (lock) {
+                unsaved.add(item); // pinning it saves it
+            }
             LOGGER.log(Level.WARNING, "Could not save the new identity of " + item.getFullName(), e);
         }
     }

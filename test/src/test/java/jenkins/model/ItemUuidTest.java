@@ -653,4 +653,63 @@ class ItemUuidTest {
         assertNull(ItemUuids.get(job));
         assertSame(r.jenkins.getItem("p"), ItemUuids.get(other));
     }
+
+    @Test
+    void aPinnedIdentityStaysItsItemsWhileConfigurationIsReadIntoIt() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id = ItemUuids.pin(a);
+        FreeStyleProject b = r.createFreeStyleProject("b");
+        byte[] xml = ("<project><itemUuid>" + id + "</itemUuid></project>").getBytes(StandardCharsets.UTF_8);
+        synchronized (a) { // as updateByXml, which clears it for a moment when the configuration posted has none
+            a.setItemUuid(null);
+            try {
+                assertSame(a, ItemUuids.get(id));
+                b.updateByXml(new StreamSource(new ByteArrayInputStream(xml)));
+            } finally {
+                a.setItemUuid(id);
+            }
+        }
+        assertNotEquals(id, b.getItemUuid());
+        assertSame(a, ItemUuids.get(id));
+        assertSame(b, ItemUuids.get(b.getItemUuid()));
+    }
+
+    @Test
+    void anIdentityGivenButNotSavedIsSavedWhenPinned() throws Exception {
+        String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        p.addProperty(new FailsToWrite());
+        String posted = config(p).replaceFirst("<project>", "<project>\n  <itemUuid>" + taken + "</itemUuid>");
+        FailsToWrite.writes = 1; // the update's own write, not the save of the identity it is given then
+        try {
+            p.updateByXml(new StreamSource(new StringReader(posted)));
+        } finally {
+            FailsToWrite.writes = -1;
+        }
+        String given = p.getItemUuid();
+        assertNotEquals(taken, given);
+        assertThat(config(p), not(containsString(given)));
+        assertEquals(given, ItemUuids.pin(p));
+        assertThat(config(p), containsString("<itemUuid>" + given + "</itemUuid>"));
+    }
+
+    /** Fails to write the configuration of the job it is in, once it may not be written again. */
+    public static final class FailsToWrite extends JobProperty<FreeStyleProject> {
+        /** How many more writes may be made; any number if negative. */
+        static volatile int writes = -1;
+
+        private Object writeReplace() {
+            int left = writes;
+            if (left == 0) {
+                throw new IllegalStateException("cannot be written");
+            }
+            if (left > 0) {
+                writes = left - 1;
+            }
+            return this;
+        }
+
+        @TestExtension("anIdentityGivenButNotSavedIsSavedWhenPinned")
+        public static final class DescriptorImpl extends JobPropertyDescriptor {}
+    }
 }
