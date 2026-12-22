@@ -26,9 +26,17 @@ THE SOFTWARE.
   <l:layout title="${it.displayName}">
     <st:include page="sidepanel.jelly" />
     <!-- no need for additional breadcrumb here as we're on an index page already including breadcrumb -->
-    <l:main-panel>
-      <div class="jenkins-app-bar">
-        <div class="jenkins-app-bar__content" />
+    <l:main-panel width="narrow">
+      <div class="jenkins-app-bar jenkins-app-bar--with-icon">
+        <div class="jenkins-app-bar__content">
+          <img src="${h.getUserAvatar(it, '96x96')}" class="jenkins-avatar jenkins-mobile-show" />
+          <h1 class="jenkins-mobile-show">
+            ${it.fullName}
+          </h1>
+          <h1 class="jenkins-mobile-hide">
+            ${%Profile}
+          </h1>
+        </div>
         <div class="jenkins-app-bar__controls">
           <t:editDescriptionButton permission="${app.ADMINISTER}"/>
         </div>
