@@ -100,6 +100,7 @@ class DashboardTest {
 
     @Test
     void rootShowsThePrimaryViewWithoutTheFlag() throws Exception {
+        User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-dashboard-page.flag", "false")));
         j.createFreeStyleProject("p");
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             HtmlPage page = wc.goTo("");
@@ -112,10 +113,10 @@ class DashboardTest {
     }
 
     @Test
-    void anonymousUsersSeeThePrimaryView() throws Exception {
+    void anonymousUsersSeeTheDashboard() throws Exception {
         j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy().grant(Jenkins.READ).everywhere().toEveryone());
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            assertThat(wc.goTo("").querySelector("[data-testid=dashboard-tabs]"), nullValue());
+            assertThat(tabNames(wc.goTo("")), contains("Recent", "All"));
         }
     }
 

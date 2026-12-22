@@ -69,7 +69,7 @@ class ViewAppBarActionsTest {
 
     @Test
     void viewMenuIsUnavailableWithoutTheFlag() throws Exception {
-        User.getById("alice", true);
+        User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-dashboard-page.flag", "false")));
 
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             wc.setThrowExceptionOnFailingStatusCode(false);

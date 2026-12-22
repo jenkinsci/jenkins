@@ -101,6 +101,7 @@ class FolderDashboardTest {
 
     @Test
     void folderShowsItsViewWithoutTheFlag() throws Exception {
+        User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-dashboard-page.flag", "false")));
         MockFolder folder = createFolder(j.jenkins, "team");
         folder.createProject(FreeStyleProject.class, "p");
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
