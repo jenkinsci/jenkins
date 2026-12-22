@@ -49,6 +49,8 @@ public final class ResourceDomainContributor implements Contributor {
         String origin = AvatarContributor.extractDomainFromUrl(ResourceDomainConfiguration.get().getUrl());
         if (origin != null) {
             cspBuilder.add(Directive.IMG_SRC, origin);
+            // pages that plugins render from files
+            cspBuilder.add(Directive.FRAME_SRC, origin);
         }
     }
 }

@@ -94,13 +94,16 @@ THE SOFTWARE.
                 data-fingerprint="${%View fingerprint}"
                 data-preview-truncated="${%previewTruncated}"
                 data-preview-failed="${%previewFailed}"
-                data-open="${%Open in new tab}" />
+                data-open="${%Open in new tab}"
+                data-source="${%Show source}"
+                data-rendered="${%Show rendered}" />
       <template data-icon="folder"><l:icon src="symbol-folder" /></template>
       <template data-icon="file"><l:icon src="symbol-document-text" /></template>
       <template data-icon="view"><l:icon src="symbol-view" /></template>
       <template data-icon="download"><l:icon src="symbol-download" /></template>
       <template data-icon="fingerprint"><l:icon src="symbol-fingerprint" /></template>
       <template data-icon="open"><l:icon src="symbol-external" /></template>
+      <template data-icon="source"><l:icon src="symbol-code-working" /></template>
     </div>
     <link rel="stylesheet" href="${resURL}/jsbundles/pages/run/artifacts.css" type="text/css" />
     <script src="${resURL}/jsbundles/pages/run/artifacts.js" type="text/javascript" defer="true" />

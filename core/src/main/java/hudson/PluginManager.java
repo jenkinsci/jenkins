@@ -1013,6 +1013,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 }
             }
         }
+        // views and help files that were missing may be found with the new plugins
+        Descriptor.clearResourceCaches();
 
         // Redo who depends on who.
         resolveDependentPlugins();
@@ -2137,7 +2139,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
      * Checks the update sites and the downloadables, with retries, like "Check now" in the plugin manager.
      * The error is also kept for {@link #getLastErrorCheckUpdateCenters}.
      *
-     * @return the error as plain text, or {@code null} if the check succeeded
+     * @return the error as plain text, the warning that update site refreshes are disabled,
+     *         or {@code null} if the check succeeded
      */
     @Restricted(NoExternalUse.class)
     public @CheckForNull String checkUpdatesServerNow() throws IOException {
@@ -2147,7 +2150,12 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 this::checkUpdatesServer,
 
                 // the way we know whether this attempt was right or wrong
-                (currentAttempt, result) -> result.kind == FormValidation.Kind.OK,
+                // Treat OK as success, and also treat disableAllUpdates policy warnings as success
+                // to avoid retrying when updates are intentionally disabled. Other warnings
+                // (e.g., signature verification failures) should still trigger retries.
+                (currentAttempt, result) -> result.kind == FormValidation.Kind.OK ||
+                    (result.kind == FormValidation.Kind.WARNING &&
+                     UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(result.getMessage())),
 
                 // the action name we are trying to perform
                 "check updates server")
@@ -2174,7 +2182,10 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
 
             // Check how it went
             String error = null;
-            if (!FormValidation.Kind.OK.equals(result.kind)) {
+            if (result.kind == FormValidation.Kind.WARNING && UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(result.getMessage())) {
+                // Updates are disabled on purpose, so the warning is shown as it is and not logged as a failure
+                error = result.getMessage();
+            } else if (!FormValidation.Kind.OK.equals(result.kind)) {
                 // The message of a FormValidation is HTML, but the log and the plugin manager show plain text
                 String message = checkUpdatesServerTextOrKind(result);
                 // The plain text leaves out the hidden details of a failure created from an exception, such as its stack trace
@@ -2221,6 +2232,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
         // Name the update site of a failure when more than one is configured, so the failing ones can be told apart
         boolean nameSites = sites.size() > 1;
         List<CheckUpdatesServerFailure> failures = new ArrayList<>();
+        FormValidation policyWarning = null;
         boolean interrupted = false;
         for (UpdateSite site : sites) {
             if (Thread.currentThread().isInterrupted()) {
@@ -2230,7 +2242,10 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             String name = nameSites ? site.getId() : null;
             try {
                 FormValidation v = site.updateDirectlyNow();
-                if (v.kind != FormValidation.Kind.OK) {
+                if (v.kind == FormValidation.Kind.WARNING && UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(v.getMessage())) {
+                    // Updates are disabled on purpose, which is only reported if nothing failed
+                    policyWarning = v;
+                } else if (v.kind != FormValidation.Kind.OK) {
                     failures.add(new CheckUpdatesServerFailure(name, v));
                 }
             } catch (Exception | LinkageError | AssertionError | ServiceConfigurationError e) {
@@ -2263,6 +2278,9 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             // The checks were cut short, but what failed before the interruption is still reported.
             // An interruption after the last check does not undo it; checkUpdatesServerNow() reports it if something failed.
             failures.add(new CheckUpdatesServerFailure(null, FormValidation.error(Messages.PluginManager_CheckUpdateServerInterrupted())));
+        }
+        if (failures.isEmpty() && policyWarning != null) {
+            return policyWarning;
         }
         return combineCheckUpdatesServerFailures(failures);
     }
@@ -2419,7 +2437,7 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     /**
      * Returns the last error raised during the update sites checking.
      * @return the last error message as plain text, which has to be escaped wherever it is shown as HTML,
-     *         or {@code null} if the last check succeeded
+     *         the warning that update site refreshes are disabled, or {@code null} if the last check succeeded
      */
     public String getLastErrorCheckUpdateCenters() {
         return lastErrorCheckUpdateCenters;

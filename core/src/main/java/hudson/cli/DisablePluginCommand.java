@@ -29,6 +29,7 @@ import hudson.PluginWrapper;
 import hudson.lifecycle.RestartNotSupportedException;
 import java.io.PrintStream;
 import java.util.List;
+import java.util.Locale;
 import jenkins.model.Jenkins;
 import org.kohsuke.args4j.Argument;
 import org.kohsuke.args4j.Option;
@@ -81,7 +82,7 @@ public class DisablePluginCommand extends CLICommand {
         // get the strategy as an enum
         PluginWrapper.PluginDisableStrategy strategyToUse;
         try {
-            strategyToUse = PluginWrapper.PluginDisableStrategy.valueOf(strategy.toUpperCase());
+            strategyToUse = PluginWrapper.PluginDisableStrategy.valueOf(strategy.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException iae) {
             throw new IllegalArgumentException(
                     hudson.cli.Messages.DisablePluginCommand_NoSuchStrategy(

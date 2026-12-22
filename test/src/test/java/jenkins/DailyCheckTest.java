@@ -3,6 +3,7 @@ package jenkins;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.ExtensionList;
@@ -75,6 +76,42 @@ class DailyCheckTest {
         assertThat(Files.readString(logFile.toPath(), StandardCharsets.UTF_8), allOf(
                 containsString("interrupting site failed"),
                 containsString(hudson.Messages.PluginManager_CheckUpdateServerInterrupted())));
+    }
+
+    @Test
+    void doesNotReportDisabledUpdatesAsAnError(JenkinsRule j) throws Exception {
+        boolean neverUpdate = UpdateSite.neverUpdate;
+        boolean disableAllUpdates = UpdateSite.disableAllUpdates;
+        try {
+            UpdateSite.neverUpdate = false;
+            UpdateSite.disableAllUpdates = true;
+            j.jenkins.getUpdateCenter().getSites().clear();
+            j.jenkins.getUpdateCenter().getSites().add(new DueUpdateSite("DueUpdateSite", j.getURL() + "missing/update-center.json"));
+
+            ByteArrayOutputStream log = new ByteArrayOutputStream();
+            StreamTaskListener listener = new StreamTaskListener(log, StandardCharsets.UTF_8);
+            ExtensionList.lookupSingleton(DailyCheck.class).execute(listener);
+            listener.getLogger().flush();
+
+            assertThat(log.toString(StandardCharsets.UTF_8), not(containsString(UpdateSite.DISABLE_ALL_UPDATES_WARNING)));
+        } finally {
+            UpdateSite.neverUpdate = neverUpdate;
+            UpdateSite.disableAllUpdates = disableAllUpdates;
+        }
+    }
+
+    /**
+     * An update site that is always due, as one from a plugin may be, so it is checked even when updates are disabled.
+     */
+    private static final class DueUpdateSite extends UpdateSite {
+        DueUpdateSite(String id, String url) {
+            super(id, url);
+        }
+
+        @Override
+        public boolean isDue() {
+            return true;
+        }
     }
 
     /**

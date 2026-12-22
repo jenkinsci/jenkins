@@ -90,7 +90,8 @@ public final class DailyCheck extends AsyncPeriodicWork {
         // This checks updates of the update sites and downloadables.
         // The error is returned here, because doCheckUpdatesServer() only forwards to the previous page.
         String error = Jenkins.get().getPluginManager().checkUpdatesServerNow();
-        if (error != null) {
+        // Update site refreshes disabled on purpose are no error
+        if (error != null && !UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(error)) {
             listener.error(error);
         }
     }

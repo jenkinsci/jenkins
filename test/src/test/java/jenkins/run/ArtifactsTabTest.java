@@ -44,6 +44,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.FilePath;
 import hudson.Functions;
 import hudson.Launcher;
+import hudson.Util;
 import hudson.model.AbstractBuild;
 import hudson.model.BuildListener;
 import hudson.model.DirectoryBrowserSupport;
@@ -51,6 +52,7 @@ import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.Run;
+import hudson.model.TaskListener;
 import hudson.model.User;
 import hudson.remoting.Callable;
 import hudson.tasks.ArtifactArchiver;
@@ -58,7 +60,9 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -73,9 +77,11 @@ import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import jenkins.security.ResourceDomainConfiguration;
 import jenkins.security.csp.CspBuilder;
 import jenkins.util.FileIconProvider;
+import jenkins.util.FileRenderer;
 import jenkins.util.VirtualFile;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
+import org.htmlunit.Page;
 import org.htmlunit.WebResponse;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.HtmlPage;
@@ -88,6 +94,8 @@ import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.TestBuilder;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.StaplerResponse2;
 
 @WithJenkins
 @Issue("https://github.com/jenkinsci/jenkins/issues/26490")
@@ -97,11 +105,13 @@ class ArtifactsTabTest {
 
     private JenkinsRule j;
     private int treeLimit;
+    private long renderLimit;
 
     @BeforeEach
     void setUp(JenkinsRule rule) throws IOException {
         j = rule;
         treeLimit = DirectoryBrowserSupport.TREE_LIMIT;
+        renderLimit = DirectoryBrowserSupport.RENDER_LIMIT;
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
         User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "true")));
         User.getById("bob", true);
@@ -110,8 +120,10 @@ class ArtifactsTabTest {
     @AfterEach
     void tearDown() {
         DirectoryBrowserSupport.TREE_LIMIT = treeLimit;
+        DirectoryBrowserSupport.RENDER_LIMIT = renderLimit;
         System.clearProperty("hudson.security.ArtifactsPermission");
         GatedStorage.offline = false;
+        GatedStorage.shownLength = -1;
     }
 
     @Test
@@ -354,6 +366,7 @@ class ArtifactsTabTest {
 
         ResourceDomainConfiguration.get().setUrl(resourceRootUrl);
         assertThat(directive("img-src"), allOf(containsString("'self'"), containsString(origin)));
+        assertThat(directive("frame-src"), allOf(containsString("'self'"), containsString(origin)));
     }
 
     @Test
@@ -450,6 +463,168 @@ class ArtifactsTabTest {
         }
     }
 
+    @Test
+    void pluginsRenderFiles() throws Exception {
+        buildWithArtifacts(List.of("README.md", "notes.txt"));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            JSONObject tree = tree(wc, "job/p/1/artifact/*tree*");
+            assertThat(entry(tree, "README.md").optBoolean("render"), is(true));
+            assertThat(entry(tree, "notes.txt").optBoolean("render"), is(false));
+
+            Page rendered = wc.goTo("job/p/1/artifact/README.md/*render*/", "text/html");
+            assertThat(rendered.getWebResponse().getContentAsString(), containsString("<h1>content of README.md</h1>"));
+            // untrusted content, served like the file itself
+            assertThat(rendered.getWebResponse().getResponseHeaderValue("Content-Security-Policy"), containsString("sandbox"));
+
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            assertThat(wc.goTo("job/p/1/artifact/notes.txt/*render*/", null).getWebResponse().getStatusCode(), is(404));
+
+            // rendering reads the file on the controller, so larger files are previewed as text
+            DirectoryBrowserSupport.RENDER_LIMIT = 5;
+            assertThat(entry(tree(wc, "job/p/1/artifact/*tree*"), "README.md").optBoolean("render"), is(false));
+            assertThat(wc.goTo("job/p/1/artifact/README.md/*render*/", null).getWebResponse().getStatusCode(), is(413));
+        }
+    }
+
+    @Test
+    void renderingMovesToTheResourceRootUrl() throws Exception {
+        buildWithArtifacts(List.of("README.md"));
+        String resourceRootUrl = j.getURL().toExternalForm().replace("localhost", "127.0.0.1");
+        ResourceDomainConfiguration.get().setUrl(resourceRootUrl);
+        MarkdownRenderer.renders.set(0);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            wc.getOptions().setRedirectEnabled(false);
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            WebResponse redirect = wc.goTo("job/p/1/artifact/README.md/*render*/", null).getWebResponse();
+            assertThat(redirect.getStatusCode(), is(302));
+            String location = redirect.getResponseHeaderValue("Location");
+            assertThat(location, allOf(startsWith(resourceRootUrl), endsWith("/README.md/*render*")));
+            assertThat("rendered only where the redirect leads", MarkdownRenderer.renders.get(), is(0));
+
+            WebResponse rendered = wc.getPage(location).getWebResponse();
+            assertThat(rendered.getStatusCode(), is(200));
+            assertThat(rendered.getContentAsString(), containsString("<h1>content of README.md</h1>"));
+            assertThat(MarkdownRenderer.renders.get(), is(1));
+        }
+    }
+
+    @Test
+    void renderersReadAtMostTheLimit() throws Exception {
+        ArtifactManagerConfiguration.get().getArtifactManagerFactories().add(new GatedStorage.Factory());
+        buildWithArtifacts(List.of("README.md"));
+        DirectoryBrowserSupport.RENDER_LIMIT = 5;
+        // the file has grown since it was measured
+        GatedStorage.shownLength = 1;
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(wc.goTo("job/p/1/artifact/README.md/*render*/", "text/html").getWebResponse().getContentAsString(),
+                    containsString("<h1>conte</h1>"));
+        }
+    }
+
+    @Test
+    void renderingFollowsLinksOnlyAsServingFilesDoes() throws Exception {
+        assumeFalse(Functions.isWindows() || "true".equals(System.getenv("DISABLE_SYMLINK_TESTS")));
+        FreeStyleProject p = j.createFreeStyleProject("p");
+        j.buildAndAssertSuccess(p);
+        File secret = new File(j.jenkins.getRootDir(), "secret.md");
+        Files.writeString(secret.toPath(), "secret", StandardCharsets.UTF_8);
+        FilePath workspace = j.jenkins.getWorkspaceFor(p);
+        workspace.child("notes.md").write("notes", "UTF-8");
+        workspace.child("README.md").symlinkTo(secret.getAbsolutePath(), TaskListener.NULL);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(wc.goTo("job/p/ws/notes.md/*render*/", "text/html").getWebResponse().getContentAsString(),
+                    containsString("<h1>notes</h1>"));
+
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            for (String path : List.of("job/p/ws/README.md", "job/p/ws/README.md/*render*/")) {
+                Page page = wc.goTo(path, null);
+                assertThat(path, page.getWebResponse().getStatusCode(), is(404));
+                assertThat(path, page.getWebResponse().getContentAsString(), not(containsString("secret")));
+            }
+
+            // a file swapped for a link after the checks is opened without following it
+            workspace.child("swapped.md").write("swapped", "UTF-8");
+            RendersMarkdownInWorkspaces.target = secret.toPath();
+            RendersMarkdownInWorkspaces.swapped = Path.of(workspace.child("swapped.md").getRemote());
+            Page swapped = wc.goTo("job/p/ws/swapped.md/*render*/", null);
+            assertThat(RendersMarkdownInWorkspaces.swapped, nullValue());
+            assertThat(swapped.getWebResponse().getStatusCode(), is(404));
+            assertThat(swapped.getWebResponse().getContentAsString(), not(containsString("secret")));
+        }
+    }
+
+    public static class MarkdownRenderer extends FileRenderer {
+        static final AtomicInteger renders = new AtomicInteger();
+
+        @Override
+        public boolean isApplicable(@NonNull String fileName, String contentType) {
+            return fileName.endsWith(".md");
+        }
+
+        @Override
+        public void render(@NonNull String fileName, @NonNull InputStream content, @NonNull StaplerRequest2 req, @NonNull StaplerResponse2 rsp) throws IOException {
+            renders.incrementAndGet();
+            String text = new String(content.readAllBytes(), StandardCharsets.UTF_8);
+            rsp.setContentType("text/html;charset=UTF-8");
+            rsp.getWriter().write("<!DOCTYPE html><h1>" + Util.escape(text) + "</h1>");
+        }
+    }
+
+    @TestExtension("pluginsRenderFiles")
+    public static final class RendersMarkdown extends MarkdownRenderer {}
+
+    @TestExtension("pluginsRenderFiles")
+    public static final class BrokenRenderer extends FileRenderer {
+        @Override
+        public boolean isApplicable(@NonNull String fileName, String contentType) {
+            if (fileName.endsWith(".txt")) {
+                throw new NoClassDefFoundError("a plugin's missing dependency doesn't break the listing");
+            }
+            throw new IllegalStateException("a plugin's bug doesn't break the listing");
+        }
+
+        @Override
+        public void render(@NonNull String fileName, @NonNull InputStream content, @NonNull StaplerRequest2 req, @NonNull StaplerResponse2 rsp) {
+            throw new AssertionError("never applies");
+        }
+
+        @Override
+        public String toString() {
+            throw new IllegalStateException("nor does a bug in reporting the first one");
+        }
+    }
+
+    @TestExtension("renderersReadAtMostTheLimit")
+    public static final class RendersMarkdownFromStorage extends MarkdownRenderer {}
+
+    @TestExtension("renderingFollowsLinksOnlyAsServingFilesDoes")
+    public static final class RendersMarkdownInWorkspaces extends MarkdownRenderer {
+        /** A file to replace with a link to the other, once it has been checked and is about to be opened. */
+        static volatile Path swapped, target;
+
+        @Override
+        public boolean isApplicable(@NonNull String fileName, String contentType) {
+            Path file = swapped;
+            if (file != null && file.getFileName().toString().equals(fileName)) {
+                swapped = null;
+                try {
+                    Files.delete(file);
+                    Files.createSymbolicLink(file, target);
+                } catch (IOException x) {
+                    throw new UncheckedIOException(x);
+                }
+            }
+            return super.isApplicable(fileName, contentType);
+        }
+    }
+
+    @TestExtension("renderingMovesToTheResourceRootUrl")
+    public static final class RendersMarkdownFromTheResourceRootUrl extends MarkdownRenderer {}
+
     @TestExtension("pluginsChooseFileIcons")
     public static final class JarIcons extends FileIconProvider {
         @Override
@@ -522,6 +697,8 @@ class ArtifactsTabTest {
      */
     public static final class GatedStorage extends ArtifactManager {
         static volatile boolean offline;
+        /** The length files claim, if not negative, as a file that grows after it is measured would. */
+        static volatile long shownLength = -1;
         static final AtomicInteger reads = new AtomicInteger();
 
         private final File dir;
@@ -620,7 +797,7 @@ class ArtifactsTabTest {
             @Override
             public long length() throws IOException {
                 read();
-                return delegate.length();
+                return shownLength < 0 ? delegate.length() : shownLength;
             }
 
             @Override
