@@ -76,6 +76,32 @@ class ContextMenuTest {
         assertNull(parsed.get("testing"), parsed.toString());
     }
 
+    @Test
+    void iconFileOfActionIsRelativeToTheContext() throws Exception {
+        ContextMenu menu = j.executeOnServer(() -> new ContextMenu().add(new PluginIconAction()));
+        assertEquals(j.contextPath + "/plugin/test/images/icon.svg", menu.items.get(0).icon);
+    }
+
+    @Test
+    void actionWithIconFileCanBeAddedOutsideARequest() {
+        ContextMenu menu = new ContextMenu().add(new PluginIconAction());
+        assertEquals("/plugin/test/images/icon.svg", menu.items.get(0).icon);
+    }
+
+    private static class PluginIconAction implements Action {
+        @Override public String getIconFileName() {
+            return "/plugin/test/images/icon.svg";
+        }
+
+        @Override public String getDisplayName() {
+            return "Plugin icon";
+        }
+
+        @Override public String getUrlName() {
+            return "plugin-icon";
+        }
+    }
+
     @TestExtension public static class ActionFactory extends TransientProjectActionFactory {
 
         boolean visible;
