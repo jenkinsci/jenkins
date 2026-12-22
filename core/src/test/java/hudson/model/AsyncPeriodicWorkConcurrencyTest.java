@@ -56,6 +56,8 @@ class AsyncPeriodicWorkConcurrencyTest {
         t2.start();
         t1.join(5000);
         t2.join(5000);
+        assertFalse(t1.isAlive());
+        assertFalse(t2.isAlive());
 
         assertTrue(entered.await(5, TimeUnit.SECONDS));
         release.countDown();
@@ -200,6 +202,8 @@ class AsyncPeriodicWorkConcurrencyTest {
         t2.start();
         t1.join(5000);
         t2.join(5000);
+        assertFalse(t1.isAlive());
+        assertFalse(t2.isAlive());
 
         assertTrue(entered.await(5, TimeUnit.SECONDS));
         release.countDown();
@@ -311,6 +315,73 @@ class AsyncPeriodicWorkConcurrencyTest {
         work.doRun();
         assertTrue(recoveredCompleted.await(5, TimeUnit.SECONDS));
         assertEquals(2, executions.get());
+    }
+
+    @Test
+    void queuedInvocationStartsNewWorkerWhenFirstCompletesDuringQueueCheck() throws Exception {
+        CountDownLatch firstEntered = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        CountDownLatch secondCompleted = new CountDownLatch(1);
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maxActive = new AtomicInteger();
+        AtomicInteger executions = new AtomicInteger();
+        AtomicReference<Thread> firstWorker = new AtomicReference<>();
+
+        TestAsyncPeriodicWork work = new TestAsyncPeriodicWork(true) {
+            @Override
+            protected boolean queueIfAlreadyRunning() {
+                releaseFirst.countDown();
+                Thread worker = firstWorker.get();
+                if (worker != null) {
+                    try {
+                        worker.join(5000);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
+                    assertFalse(worker.isAlive());
+                }
+                return true;
+            }
+
+            @Override
+            protected void execute(TaskListener listener) throws InterruptedException {
+                int current = active.incrementAndGet();
+                maxActive.accumulateAndGet(current, Math::max);
+                try {
+                    if (executions.incrementAndGet() == 1) {
+                        firstWorker.set(Thread.currentThread());
+                        firstEntered.countDown();
+                        assertTrue(releaseFirst.await(5, TimeUnit.SECONDS));
+                    } else {
+                        secondCompleted.countDown();
+                    }
+                } finally {
+                    active.decrementAndGet();
+                }
+            }
+        };
+
+        Thread caller2 = new Thread(work::doRun);
+        try {
+            work.doRun();
+            assertTrue(firstEntered.await(5, TimeUnit.SECONDS));
+
+            caller2.start();
+            caller2.join(5000);
+            assertFalse(caller2.isAlive());
+
+            assertTrue(secondCompleted.await(5, TimeUnit.SECONDS));
+            assertEquals(2, executions.get());
+            assertEquals(1, maxActive.get());
+        } finally {
+            releaseFirst.countDown();
+            caller2.join(5000);
+            Thread worker = firstWorker.get();
+            if (worker != null) {
+                worker.join(5000);
+            }
+        }
     }
 
     private static void awaitBarrier(CyclicBarrier barrier) {
