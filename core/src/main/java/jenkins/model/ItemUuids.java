@@ -103,8 +103,10 @@ public final class ItemUuids {
          * Deleted, it is no longer indexed.
          */
         boolean replaced() {
-            if (moving.contains(item)) {
-                return false; // whatever is found where it was
+            for (Object i = item; i instanceof Item it; i = it.getParent()) {
+                if (moving.contains(it)) {
+                    return false; // whatever is found where it was, or its folder was
+                }
             }
             Jenkins j = Jenkins.get();
             Item now = j.getItemByFullName(item.getFullName());
@@ -315,13 +317,34 @@ public final class ItemUuids {
             }
             String id = indexed.get(item);
             Entry entry = id == null ? null : items.get(id);
-            if (entry != null && entry.item() == item) {
-                unindex(item);
-                index(moved, id, entry.pinned());
+            if (entry == null || entry.item() != item) {
+                return;
             }
-            if (unsaved.remove(item)) {
-                unsaved.add(moved);
+            pass(item, moved, id, entry);
+            if (moved instanceof ItemGroup) { // and the items in it, which its new folder made new objects of too
+                String from = entry.fullName() + '/';
+                String to = moved.getFullName() + '/';
+                try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+                    for (Map.Entry<Item, String> e : new ArrayList<>(indexed.entrySet())) {
+                        Entry in = items.get(e.getValue());
+                        if (in != null && in.item() == e.getKey() && in.fullName().startsWith(from)) {
+                            Item now = Jenkins.get().getItemByFullName(to + in.fullName().substring(from.length()));
+                            if (now != null && now != in.item()) {
+                                pass(in.item(), now, e.getValue(), in);
+                            }
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    /** Passes an item's identity to a new object of it. Call with {@link #lock} held. */
+    private static void pass(Item item, Item to, String id, Entry entry) {
+        unindex(item);
+        index(to, id, entry.pinned());
+        if (unsaved.remove(item)) {
+            unsaved.add(to);
         }
     }
 
@@ -413,14 +436,16 @@ public final class ItemUuids {
     }
 
     private static void save(AbstractItem item) {
-        try {
-            item.save();
-            saved(item);
-        } catch (IOException | RuntimeException e) {
-            synchronized (lock) {
-                unsaved.add(item); // pinning it saves it
+        synchronized (item) { // so what is noted is what was saved, not an identity given it meanwhile
+            try {
+                item.save();
+                saved(item);
+            } catch (IOException | RuntimeException e) {
+                synchronized (lock) {
+                    unsaved.add(item); // pinning it saves it
+                }
+                LOGGER.log(Level.WARNING, "Could not save the new identity of " + item.getFullName(), e);
             }
-            LOGGER.log(Level.WARNING, "Could not save the new identity of " + item.getFullName(), e);
         }
     }
 

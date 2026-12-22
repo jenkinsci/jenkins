@@ -872,7 +872,7 @@ class ItemUuidTest {
     public static final class RefersToAJob extends JobProperty<FreeStyleProject> {
         FreeStyleProject job;
 
-        @TestExtension("aFailedUpdateDoesNotLeaveAnItemWithTheIdentityPosted")
+        @TestExtension({"aFailedUpdateDoesNotLeaveAnItemWithTheIdentityPosted", "anItemThatFailsToReloadDoesNotKeepAnotherItemsIdentity"})
         public static final class DescriptorImpl extends JobPropertyDescriptor {}
     }
 
@@ -904,6 +904,49 @@ class ItemUuidTest {
         assertEquals(id, moved.getItemUuid());
         assertSame(moved, ItemUuids.get(id));
         assertThat(config(moved), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    @Test
+    void anItemThatFailsToReloadDoesNotKeepAnotherItemsIdentity() throws Exception {
+        String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        Files.writeString(Items.getConfigFile(p).getFile().toPath(), "<project><itemUuid>" + taken + "</itemUuid><properties>"
+                + "<jenkins.model.ItemUuidTest_-RefersToAJob><job/></jenkins.model.ItemUuidTest_-RefersToAJob></properties></project>");
+        assertThrows(Exception.class, p::doReload); // read no further than its identity
+        assertNotEquals(taken, p.getItemUuid());
+        assertSame(r.jenkins.getItem("q"), ItemUuids.get(taken));
+        assertSame(p, ItemUuids.get(p.getItemUuid()));
+    }
+
+    @Test
+    void anItemMadeWhereAnItemInAMovedFolderWasDoesNotTakeItsIdentity() throws Exception {
+        MockFolder f = r.createFolder("f");
+        FreeStyleProject c = f.createProject(FreeStyleProject.class, "c");
+        String id = ItemUuids.pin(c);
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        byte[] xml = ("<project><itemUuid>" + id + "</itemUuid></project>").getBytes(StandardCharsets.UTF_8);
+        g.beforeAdd = () -> r.createFolder("f").createProjectFromXML("c", new ByteArrayInputStream(xml)); // where it was
+        Items.move(f, g);
+        Item made = r.jenkins.getItemByFullName("f/c");
+        assertNotNull(made);
+        assertEquals(id, c.getItemUuid(), "the item in the moved folder keeps its identity");
+        assertNotEquals(id, made.getItemUuid());
+        assertSame(c, ItemUuids.get(id));
+        assertSame(made, ItemUuids.get(made.getItemUuid()));
+    }
+
+    @Test
+    void theItemsInAFolderMovedToAFolderThatLoadsItAgainKeepTheirIdentities() throws Exception {
+        MockFolder f = r.createFolder("f");
+        String id = ItemUuids.pin(f.createProject(FreeStyleProject.class, "c"));
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        MockFolder moved = Items.move(f, g);
+        assertNotSame(f, moved);
+        Item c = moved.getItem("c");
+        assertEquals(id, c.getItemUuid());
+        assertSame(c, ItemUuids.get(id));
+        assertThat(config(c), containsString("<itemUuid>" + id + "</itemUuid>"));
     }
 
     /** A folder that can do something as an item is moved into it, or have a new object of the item moved. */
@@ -942,7 +985,8 @@ class ItemUuidTest {
             Object call() throws Exception;
         }
 
-        @TestExtension({"anItemMadeWhereAnItemWasMovedFromDoesNotTakeItsIdentity", "anItemMovedToAFolderThatLoadsItAgainKeepsItsIdentity"})
+        @TestExtension({"anItemMadeWhereAnItemWasMovedFromDoesNotTakeItsIdentity", "anItemMovedToAFolderThatLoadsItAgainKeepsItsIdentity",
+                "anItemMadeWhereAnItemInAMovedFolderWasDoesNotTakeItsIdentity", "theItemsInAFolderMovedToAFolderThatLoadsItAgainKeepTheirIdentities"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

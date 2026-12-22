@@ -1095,9 +1095,14 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
         checkPermission(CONFIGURE);
 
         // try to reflect the changes by reloading
-        getConfigFile().unmarshal(this);
+        synchronized (this) { // as ItemUuids.pin is
+            try {
+                getConfigFile().unmarshal(this);
+            } finally {
+                ItemUuids.reloaded(this); // its identity may have changed on disk, even if the rest failed to load
+            }
+        }
         Items.runWhileUpdatingByXml(() -> onLoad(getParent(), getParent().getItemName(getRootDir(), this)));
-        ItemUuids.reloaded(this); // its identity may have changed on disk
         Jenkins.get().rebuildDependencyGraphAsync();
     }
 
