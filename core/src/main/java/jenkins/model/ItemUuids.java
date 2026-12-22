@@ -32,6 +32,7 @@ import hudson.Extension;
 import hudson.model.AbstractItem;
 import hudson.model.Item;
 import hudson.model.ItemGroup;
+import hudson.model.Items;
 import hudson.model.listeners.ItemListener;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
@@ -310,6 +311,7 @@ public final class ItemUuids {
      */
     @Restricted(NoExternalUse.class)
     public static void moved(@NonNull Item item, @CheckForNull Item moved) {
+        Map<AbstractItem, String> given = new IdentityHashMap<>();
         synchronized (lock) {
             moving.remove(item);
             if (moved == null || moved == item) {
@@ -320,7 +322,7 @@ public final class ItemUuids {
             if (entry == null || entry.item() != item) {
                 return;
             }
-            pass(item, moved, id, entry);
+            pass(item, moved, id, entry, given);
             if (moved instanceof ItemGroup) { // and the items in it, which its new folder made new objects of too
                 String from = entry.fullName() + '/';
                 String to = moved.getFullName() + '/';
@@ -330,21 +332,35 @@ public final class ItemUuids {
                         if (in != null && in.item() == e.getKey() && in.fullName().startsWith(from)) {
                             Item now = Jenkins.get().getItemByFullName(to + in.fullName().substring(from.length()));
                             if (now != null && now != in.item()) {
-                                pass(in.item(), now, e.getValue(), in);
+                                pass(in.item(), now, e.getValue(), in, given);
                             }
                         }
                     }
                 }
             }
         }
+        // a new object loaded from disk has the identity saved there, not one pinned but not saved yet; its lock is taken
+        // before the index lock, not within it
+        given.forEach((to, id) -> {
+            synchronized (to) {
+                to.setItemUuid(id);
+            }
+        });
     }
 
-    /** Passes an item's identity to a new object of it. Call with {@link #lock} held. */
-    private static void pass(Item item, Item to, String id, Entry entry) {
+    /**
+     * Passes an item's identity to a new object of it. Call with {@link #lock} held.
+     *
+     * @param given where to note a pinned identity the new object does not have yet
+     */
+    private static void pass(Item item, Item to, String id, Entry entry, Map<AbstractItem, String> given) {
         unindex(item);
         index(to, id, entry.pinned());
         if (unsaved.remove(item)) {
             unsaved.add(to);
+        }
+        if (entry.pinned() && to instanceof AbstractItem ai && !id.equals(ai.getItemUuid())) {
+            given.put(ai, id);
         }
     }
 
@@ -352,6 +368,24 @@ public final class ItemUuids {
     @Restricted(NoExternalUse.class)
     public static void reloaded(@NonNull Item item) {
         claim(item);
+        if (item instanceof ItemGroup<?> group) { // its items are new objects (as a folder loads them again), not told
+            List<Item> all = new ArrayList<>();
+            try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+                synchronized (lock) {
+                    String prefix = item.getFullName() + '/';
+                    for (Map.Entry<Item, String> e : new ArrayList<>(indexed.entrySet())) {
+                        Entry in = items.get(e.getValue());
+                        if (in != null && in.item() == e.getKey() && in.fullName().startsWith(prefix) && !in.loaded()) {
+                            unindex(in.item()); // the old objects
+                        }
+                    }
+                }
+                Items.allItems2(ACL.SYSTEM2, group, Item.class).forEach(all::add);
+            }
+            // as at startup: pinned identities first
+            all.stream().filter(ItemUuids::isPinned).forEach(ItemUuids::claim);
+            all.stream().filter(i -> !isPinned(i)).forEach(ItemUuids::claim);
+        }
     }
 
     /** Indexes an item, after giving it an identity of its own if it has another item's. */

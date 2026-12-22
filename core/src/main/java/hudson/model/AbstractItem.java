@@ -1096,13 +1096,19 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
 
         // try to reflect the changes by reloading
         synchronized (this) { // as ItemUuids.pin is
+            UUID uuid = itemUuid;
             try {
                 getConfigFile().unmarshal(this);
-            } finally {
-                ItemUuids.reloaded(this); // its identity may have changed on disk, even if the rest failed to load
+            } catch (IOException | RuntimeException | Error e) {
+                itemUuid = uuid; // as it was: one read before the failure is not checked
+                throw e;
             }
         }
-        Items.runWhileUpdatingByXml(() -> onLoad(getParent(), getParent().getItemName(getRootDir(), this)));
+        try {
+            Items.runWhileUpdatingByXml(() -> onLoad(getParent(), getParent().getItemName(getRootDir(), this)));
+        } finally {
+            ItemUuids.reloaded(this); // its identity may have changed on disk; and a folder's items are new objects
+        }
         Jenkins.get().rebuildDependencyGraphAsync();
     }
 

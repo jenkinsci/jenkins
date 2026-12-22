@@ -910,12 +910,16 @@ class ItemUuidTest {
     void anItemThatFailsToReloadDoesNotKeepAnotherItemsIdentity() throws Exception {
         String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
         FreeStyleProject p = r.createFreeStyleProject("p");
-        Files.writeString(Items.getConfigFile(p).getFile().toPath(), "<project><itemUuid>" + taken + "</itemUuid><properties>"
-                + "<jenkins.model.ItemUuidTest_-RefersToAJob><job/></jenkins.model.ItemUuidTest_-RefersToAJob></properties></project>");
+        String had = p.getItemUuid();
+        Path config = Items.getConfigFile(p).getFile().toPath();
+        String onDisk = "<project><itemUuid>" + taken + "</itemUuid><properties>"
+                + "<jenkins.model.ItemUuidTest_-RefersToAJob><job/></jenkins.model.ItemUuidTest_-RefersToAJob></properties></project>";
+        Files.writeString(config, onDisk);
         assertThrows(Exception.class, p::doReload); // read no further than its identity
-        assertNotEquals(taken, p.getItemUuid());
+        assertEquals(had, p.getItemUuid(), "as it was");
+        assertEquals(onDisk, Files.readString(config), "what failed to load is not overwritten");
         assertSame(r.jenkins.getItem("q"), ItemUuids.get(taken));
-        assertSame(p, ItemUuids.get(p.getItemUuid()));
+        assertSame(p, ItemUuids.get(had));
     }
 
     @Test
@@ -947,6 +951,39 @@ class ItemUuidTest {
         assertEquals(id, c.getItemUuid());
         assertSame(c, ItemUuids.get(id));
         assertThat(config(c), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    @Test
+    void anIdentityPinnedButNotSavedIsKeptWhenMovedToAFolderThatLoadsItAgain() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id;
+        try (BulkChange bc = new BulkChange(a)) {
+            id = ItemUuids.pin(a);
+        } // not committed, so not saved
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        FreeStyleProject moved = Items.move(a, g);
+        assertNotSame(a, moved);
+        assertEquals(id, moved.getItemUuid());
+        assertSame(moved, ItemUuids.get(id));
+        assertEquals(id, ItemUuids.pin(moved));
+        assertThat(config(moved), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    @Test
+    void aFolderReloadedIndexesItsItemsAgain() throws Exception {
+        MockFolder f = r.createFolder("f");
+        FreeStyleProject c = f.createProject(FreeStyleProject.class, "c");
+        String id = ItemUuids.pin(c);
+        FileUtils.copyDirectory(c.getRootDir(), f.getRootDir().toPath().resolve("jobs/d").toFile()); // the same identity
+        f.doReload(); // loads d, a new object, without telling anyone
+        Item reloaded = f.getItem("c");
+        Item d = f.getItem("d");
+        assertNotNull(d);
+        assertEquals(id, reloaded.getItemUuid());
+        assertSame(reloaded, ItemUuids.get(id));
+        assertNotEquals(id, d.getItemUuid(), "one of its own");
+        assertSame(d, ItemUuids.get(d.getItemUuid()));
     }
 
     /** A folder that can do something as an item is moved into it, or have a new object of the item moved. */
@@ -986,6 +1023,7 @@ class ItemUuidTest {
         }
 
         @TestExtension({"anItemMadeWhereAnItemWasMovedFromDoesNotTakeItsIdentity", "anItemMovedToAFolderThatLoadsItAgainKeepsItsIdentity",
+                "anIdentityPinnedButNotSavedIsKeptWhenMovedToAFolderThatLoadsItAgain",
                 "anItemMadeWhereAnItemInAMovedFolderWasDoesNotTakeItsIdentity", "theItemsInAFolderMovedToAFolderThatLoadsItAgainKeepTheirIdentities"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
