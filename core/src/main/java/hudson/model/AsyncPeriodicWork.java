@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.util.Date;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -72,9 +71,11 @@ public abstract class AsyncPeriodicWork extends PeriodicWork {
      */
     public final String name;
 
-    private Thread thread;
+    private final Object lock = new Object();
 
-    private final AtomicBoolean pending = new AtomicBoolean(false);
+    private boolean running;
+
+    private boolean pending;
 
     protected AsyncPeriodicWork(String name) {
         this.name = name;
@@ -90,48 +91,93 @@ public abstract class AsyncPeriodicWork extends PeriodicWork {
     @SuppressWarnings("deprecation") // in this case we really want to use PeriodicWork.logger since it reports the impl class
     public final void doRun() {
         try {
-            if (thread != null && thread.isAlive()) {
+            boolean alreadyRunning;
+            synchronized (lock) {
+                alreadyRunning = running;
+                if (!alreadyRunning) {
+                    running = true;
+                }
+            }
+            if (alreadyRunning) {
                 if (queueIfAlreadyRunning()) {
                     logger.log(this.getSlowLoggingLevel(), "Scheduling another run of {0} since it is already running", name);
-                    pending.set(true);
+                    synchronized (lock) {
+                        if (running) {
+                            pending = true;
+                            return;
+                        }
+                        running = true;
+                    }
                 } else {
                     logger.log(this.getSlowLoggingLevel(), "{0} thread is still running. Execution aborted.", name);
+                    return;
                 }
-                return;
             }
-            thread = new Thread(() -> {
-                logger.log(Level.FINE, "Started {0}", name);
-                long startTime = System.currentTimeMillis();
-                long stopTime;
-
-                LazyTaskListener l = new LazyTaskListener(this::createListener, String.format("Started at %tc", new Date(startTime)));
-                try {
-                    try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
-                        execute(l);
-                    }
-                } catch (IOException e) {
-                    Functions.printStackTrace(e, l.fatalError(e.getMessage()));
-                } catch (InterruptedException e) {
-                    Functions.printStackTrace(e, l.fatalError("aborted"));
-                } finally {
-                    stopTime = System.currentTimeMillis();
-                    l.close(String.format("Finished at %tc. %dms", new Date(stopTime), stopTime - startTime));
-                }
-
-                logger.log(Level.FINE, "Finished {0}. {1,number} ms",
-                        new Object[]{name, stopTime - startTime});
-                thread = null;
-                if (pending.getAndSet(false)) {
-                    logger.log(this.getSlowLoggingLevel(), "An execution of {0} was requested while it was running, scheduling another run now", name);
-                    doRun();
-                }
-            }, name + " thread");
-            thread.start();
+            startWorker();
         } catch (Throwable t) {
             LogRecord lr = new LogRecord(this.getErrorLoggingLevel(), "{0} thread failed with error");
             lr.setThrown(t);
             lr.setParameters(new Object[]{name});
             logger.log(lr);
+        }
+    }
+
+    @SuppressWarnings("deprecation") // in this case we really want to use PeriodicWork.logger since it reports the impl class
+    private void startWorker() {
+        try {
+            Thread worker = new Thread(() -> {
+                try {
+                    logger.log(Level.FINE, "Started {0}", name);
+                    long startTime = System.currentTimeMillis();
+                    long stopTime;
+
+                    LazyTaskListener l = new LazyTaskListener(this::createListener, String.format("Started at %tc", new Date(startTime)));
+                    try {
+                        try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+                            execute(l);
+                        }
+                    } catch (IOException e) {
+                        Functions.printStackTrace(e, l.fatalError(e.getMessage()));
+                    } catch (InterruptedException e) {
+                        Functions.printStackTrace(e, l.fatalError("aborted"));
+                    } finally {
+                        stopTime = System.currentTimeMillis();
+                        l.close(String.format("Finished at %tc. %dms", new Date(stopTime), stopTime - startTime));
+                    }
+
+                    logger.log(Level.FINE, "Finished {0}. {1,number} ms",
+                            new Object[]{name, stopTime - startTime});
+                } finally {
+                    boolean runAgain;
+                    synchronized (lock) {
+                        runAgain = pending;
+                        pending = false;
+                        if (!runAgain) {
+                            running = false;
+                        }
+                    }
+                    if (runAgain) {
+                        try {
+                            logger.log(this.getSlowLoggingLevel(), "An execution of {0} was requested while it was running, scheduling another run now", name);
+                            startWorker();
+                        } catch (Throwable t) {
+                            synchronized (lock) {
+                                running = false;
+                            }
+                            LogRecord lr = new LogRecord(this.getErrorLoggingLevel(), "{0} thread failed with error");
+                            lr.setThrown(t);
+                            lr.setParameters(new Object[]{name});
+                            logger.log(lr);
+                        }
+                    }
+                }
+            }, name + " thread");
+            worker.start();
+        } catch (Throwable t) {
+            synchronized (lock) {
+                running = false;
+            }
+            throw t;
         }
     }
 

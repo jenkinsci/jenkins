@@ -90,7 +90,9 @@ public abstract class AsyncAperiodicWork extends AperiodicWork {
      */
     public final String name;
 
-    private Thread thread;
+    private final Object lock = new Object();
+
+    private boolean running;
 
     protected AsyncAperiodicWork(String name) {
         this.name = name;
@@ -105,31 +107,51 @@ public abstract class AsyncAperiodicWork extends AperiodicWork {
     @Override
     public final void doAperiodicRun() {
         try {
-            if (thread != null && thread.isAlive()) {
+            boolean alreadyRunning;
+            synchronized (lock) {
+                alreadyRunning = running;
+                if (!alreadyRunning) {
+                    running = true;
+                }
+            }
+            if (alreadyRunning) {
                 logger.log(getSlowLoggingLevel(), "{0} thread is still running. Execution aborted.", name);
                 return;
             }
-            thread = new Thread(() -> {
-                logger.log(Level.FINE, "Started {0}", name);
-                long startTime = System.currentTimeMillis();
-                long stopTime;
+            try {
+                Thread worker = new Thread(() -> {
+                    try {
+                        logger.log(Level.FINE, "Started {0}", name);
+                        long startTime = System.currentTimeMillis();
+                        long stopTime;
 
-                AsyncPeriodicWork.LazyTaskListener l = new AsyncPeriodicWork.LazyTaskListener(this::createListener, String.format("Started at %tc", new Date(startTime)));
-                try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
-                    execute(l);
-                } catch (IOException e) {
-                    Functions.printStackTrace(e, l.fatalError(e.getMessage()));
-                } catch (InterruptedException e) {
-                    Functions.printStackTrace(e, l.fatalError("aborted"));
-                } finally {
-                    stopTime = System.currentTimeMillis();
-                    l.close(String.format("Finished at %tc. %dms", new Date(stopTime), stopTime - startTime));
+                        AsyncPeriodicWork.LazyTaskListener l = new AsyncPeriodicWork.LazyTaskListener(this::createListener, String.format("Started at %tc", new Date(startTime)));
+                        try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+                            execute(l);
+                        } catch (IOException e) {
+                            Functions.printStackTrace(e, l.fatalError(e.getMessage()));
+                        } catch (InterruptedException e) {
+                            Functions.printStackTrace(e, l.fatalError("aborted"));
+                        } finally {
+                            stopTime = System.currentTimeMillis();
+                            l.close(String.format("Finished at %tc. %dms", new Date(stopTime), stopTime - startTime));
+                        }
+
+                        logger.log(Level.FINE, "Finished {0}. {1,number} ms",
+                                new Object[]{name, stopTime - startTime});
+                    } finally {
+                        synchronized (lock) {
+                            running = false;
+                        }
+                    }
+                }, name + " thread");
+                worker.start();
+            } catch (Throwable t) {
+                synchronized (lock) {
+                    running = false;
                 }
-
-                logger.log(Level.FINE, "Finished {0}. {1,number} ms",
-                        new Object[]{name, stopTime - startTime});
-            }, name + " thread");
-            thread.start();
+                throw t;
+            }
         } catch (Throwable t) {
             logger.log(Level.SEVERE, name + " thread failed with error", t);
         }
