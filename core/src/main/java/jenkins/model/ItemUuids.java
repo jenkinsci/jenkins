@@ -337,7 +337,7 @@ public final class ItemUuids {
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     for (Map.Entry<Item, String> e : new ArrayList<>(indexed.entrySet())) {
                         Entry in = items.get(e.getValue());
-                        if (in != null && in.item() == e.getKey() && in.fullName().startsWith(from)) {
+                        if (in != null && in.item() == e.getKey() && in.fullName().startsWith(from) && within(in.item(), item)) {
                             Item now = Jenkins.get().getItemByFullName(to + in.fullName().substring(from.length()));
                             if (now != null && now != in.item()) {
                                 pass(in.item(), now, e.getValue(), in, given);
@@ -359,6 +359,16 @@ public final class ItemUuids {
                 }
             }
         });
+    }
+
+    /** Whether an item is in a folder, at any depth: not another item made at a path in it meanwhile. */
+    private static boolean within(Item item, Item folder) {
+        for (ItemGroup<?> g = item.getParent(); g instanceof Item i; g = i.getParent()) {
+            if (i == folder) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

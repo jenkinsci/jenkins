@@ -27,6 +27,7 @@ package jenkins.model;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -81,6 +82,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import jenkins.util.xml.XMLUtils;
@@ -722,7 +724,7 @@ class ItemUuidTest {
         return r.jenkins.getItem("q");
     }
 
-    @TestExtension("anotherItemsIdentityPostedIsNeitherSavedNorAnnounced")
+    @TestExtension({"anotherItemsIdentityPostedIsNeitherSavedNorAnnounced", "theIdentityAPinnedCopyIsSavedWithIsTheOneItAnswersWith"})
     public static final class SeesIdentities extends SaveableListener {
         static final List<String> seen = new CopyOnWriteArrayList<>();
 
@@ -875,7 +877,8 @@ class ItemUuidTest {
     public static final class RefersToAJob extends JobProperty<FreeStyleProject> {
         FreeStyleProject job;
 
-        @TestExtension({"aFailedUpdateDoesNotLeaveAnItemWithTheIdentityPosted", "anItemThatFailsToReloadDoesNotKeepAnotherItemsIdentity"})
+        @TestExtension({"aFailedUpdateDoesNotLeaveAnItemWithTheIdentityPosted", "anItemThatFailsToReloadDoesNotKeepAnotherItemsIdentity",
+                "theIdentityAnItemAnswersWithIsNotPosted"})
         public static final class DescriptorImpl extends JobPropertyDescriptor {}
     }
 
@@ -1025,6 +1028,63 @@ class ItemUuidTest {
     }
 
     @Test
+    void theIdentityAnItemAnswersWithIsNotPosted() throws Exception {
+        String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        String id = ItemUuids.pin(p);
+        String posted = "<project><publishedItemUuid>" + taken + "</publishedItemUuid><properties><jenkins.model.ItemUuidTest_-RefersToAJob><job/>"
+                + "</jenkins.model.ItemUuidTest_-RefersToAJob></properties></project>"; // and fails to be read, so is not checked
+        assertThrows(Exception.class, () -> p.updateByXml(new StreamSource(new StringReader(posted))));
+        assertEquals(id, p.getItemUuid());
+        assertSame(p, ItemUuids.get(id));
+    }
+
+    @Test
+    void theIdentityAPinnedCopyIsSavedWithIsTheOneItAnswersWith() throws Exception {
+        ItemUuids.PIN_NEW_ITEMS = true;
+        FreeStyleProject src = r.createFreeStyleProject("src");
+        SeesIdentities.seen.clear();
+        TopLevelItem p = r.jenkins.copy((TopLevelItem) src, "p");
+        String id = p.getItemUuid();
+        assertThat(config(p), containsString("<itemUuid>" + id + "</itemUuid>"));
+        told(id, "p");
+        SeesIdentities.seen.clear();
+        TopLevelItem made = r.createFolder("d").createProjectFromXML("p", new ByteArrayInputStream("<project/>".getBytes(StandardCharsets.UTF_8)));
+        id = made.getItemUuid();
+        assertThat(config(made), containsString("<itemUuid>" + id + "</itemUuid>"));
+        told(id, "d/p");
+    }
+
+    /** Asserts that save listeners were told the identity an item was saved with, not the one derived from its name. */
+    private static void told(String id, String fullName) {
+        List<String> seen = SeesIdentities.seen;
+        assertThat("as its save listeners were told", seen, not(hasItem(AbstractItem.derivedItemUuid(fullName))));
+        assertEquals(id, seen.get(seen.size() - 1), "as its save listeners were told last: " + seen); // an object made first, and replaced, is saved with one of its own
+    }
+
+    @Test
+    void anItemMadeInAFolderMadeWhereAMovedFolderWasDoesNotGiveItsIdentityToTheMovedFoldersItem() throws Exception {
+        MockFolder f = r.createFolder("f");
+        String id = ItemUuids.pin(f.createProject(FreeStyleProject.class, "c"));
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        AtomicReference<String> other = new AtomicReference<>();
+        AtomicReference<Item> made = new AtomicReference<>();
+        g.beforeAdd = () -> { // another folder and item where they were
+            FreeStyleProject c = r.createFolder("f").createProject(FreeStyleProject.class, "c");
+            other.set(ItemUuids.pin(c));
+            made.set(c);
+            return null;
+        };
+        MockFolder moved = Items.move(f, g);
+        Item c = moved.getItem("c");
+        assertEquals(id, c.getItemUuid());
+        assertSame(c, ItemUuids.get(id));
+        assertEquals(other.get(), made.get().getItemUuid());
+        assertSame(made.get(), ItemUuids.get(other.get()));
+    }
+
+    @Test
     void theIdentityAnItemAnswersWithIsTheOneChecked() throws Exception {
         String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
         FreeStyleProject a = r.createFreeStyleProject("a");
@@ -1106,7 +1166,8 @@ class ItemUuidTest {
 
         @TestExtension({"anItemMadeWhereAnItemWasMovedFromDoesNotTakeItsIdentity", "anItemMovedToAFolderThatLoadsItAgainKeepsItsIdentity",
                 "anIdentityPinnedButNotSavedIsKeptWhenMovedToAFolderThatLoadsItAgain",
-                "anItemMadeWhereAnItemInAMovedFolderWasDoesNotTakeItsIdentity", "theItemsInAFolderMovedToAFolderThatLoadsItAgainKeepTheirIdentities"})
+                "anItemMadeWhereAnItemInAMovedFolderWasDoesNotTakeItsIdentity", "theItemsInAFolderMovedToAFolderThatLoadsItAgainKeepTheirIdentities",
+                "anItemMadeInAFolderMadeWhereAMovedFolderWasDoesNotGiveItsIdentityToTheMovedFoldersItem"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

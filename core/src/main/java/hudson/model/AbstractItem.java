@@ -139,6 +139,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
      * or as loaded at startup), so that what configuration being read into this item holds for a moment (cleared, as
      * when it has none, or another item's, not yet checked) is not seen.
      */
+    @XStreamNotDeserializable // else configuration posted to this item could set it, unchecked
     private transient volatile UUID publishedItemUuid;
 
     @XStreamNotDeserializable
@@ -640,11 +641,13 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
     @Restricted(NoExternalUse.class)
     public void newItemUuid() {
         itemUuid = UUID.randomUUID();
+        publishedItemUuid = itemUuid; // new and random, so no other item's: as saving it tells listeners, before it is indexed
     }
 
     /** Unpins this item's identity, which is then derived from its name again (as for a copy of a pinned item); the caller saves it. */
     void unpinItemUuid() {
         itemUuid = null;
+        publishedItemUuid = null;
     }
 
     /** The identity an unpinned item of this full name has. */
