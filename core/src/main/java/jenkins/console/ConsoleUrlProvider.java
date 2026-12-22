@@ -104,6 +104,7 @@ public interface ConsoleUrlProvider extends Describable<ConsoleUrlProvider> {
         if (globalProviders != null) {
             providers.addAll(globalProviders);
         }
+        // The new build page falls back to any installed provider, so that it does not show the classic console as well.
         if (new NewBuildPageUserExperimentalFlag().getFlagValue()) {
             providers.addAll(installedProviders());
         }
