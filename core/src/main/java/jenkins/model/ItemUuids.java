@@ -80,10 +80,19 @@ public final class ItemUuids {
      * An item indexed under an identity. A pinned identity stays its item's until that item is indexed under another,
      * even while it reads otherwise (as while posted configuration is read into it, which clears it for a moment); one
      * derived from a name is its item's only while it still has that name.
+     *
+     * @param fullName the item's full name when it was indexed, by which it is found while it is renamed or moved (its
+     *     own name changes before its parent knows it by that name)
      */
-    private record Entry(Item item, boolean pinned) {
+    private record Entry(Item item, boolean pinned, String fullName) {
         boolean holds(String id) {
             return pinned || id.equals(item.getItemUuid());
+        }
+
+        /** Whether the item is still loaded here, and visible to the current user. */
+        boolean loaded() {
+            Jenkins j = Jenkins.get();
+            return j.getItemByFullName(item.getFullName()) == item || j.getItemByFullName(fullName) == item;
         }
     }
 
@@ -118,7 +127,7 @@ public final class ItemUuids {
         }
         Item item = entry.item();
         try {
-            return Jenkins.get().getItemByFullName(item.getFullName()) == item ? item : null;
+            return entry.loaded() ? item : null;
         } catch (AccessDeniedException e) {
             return null; // may be discovered but not read
         }
@@ -246,7 +255,18 @@ public final class ItemUuids {
                 if (!heldByAnother(id, item)) {
                     index(item, id, item.isItemUuidPinned());
                 } // else left to claim when it is updated, which gives it one of its own
+                if (item.isItemUuidPinned() && !id.equals(had)) {
+                    unsaved.add(item); // until the configuration is written: pinning it meanwhile saves it
+                }
             }
+        }
+    }
+
+    /** Notes that an item's configuration, with its identity, was written. Call with the item's lock held. */
+    @Restricted(NoExternalUse.class)
+    public static void written(@NonNull AbstractItem item) {
+        synchronized (lock) {
+            unsaved.remove(item);
         }
     }
 
@@ -307,8 +327,7 @@ public final class ItemUuids {
         if (entry == null || entry.item() == item || !entry.holds(id)) {
             return false;
         }
-        Item holder = entry.item();
-        return Jenkins.get().getItemByFullName(holder.getFullName()) == holder;
+        return entry.loaded();
     }
 
     /**
@@ -322,7 +341,7 @@ public final class ItemUuids {
         if (old != null && !old.equals(id)) {
             release(old, item);
         }
-        items.put(id, new Entry(item, pinned));
+        items.put(id, new Entry(item, pinned, item.getFullName()));
     }
 
     /** No longer indexes an item. Call with {@link #lock} held. */

@@ -1064,6 +1064,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
         // if everything went well, re-serialize from memory to encrypt secrets submitted in plaintext
         synchronized (this) { // as save() is: an identity pinned (and saved) meanwhile is not overwritten
             configXmlFile.write(this);
+            ItemUuids.written(this);
         }
         SaveableListener.fireOnChange(this, getConfigFile());
         ItemListener.fireOnUpdated(this);

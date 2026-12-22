@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.XmlFile;
+import hudson.model.AbstractItem;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.Items;
@@ -53,9 +54,11 @@ import hudson.security.ACL;
 import hudson.security.ACLContext;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.StringReader;
 import java.lang.management.LockInfo;
 import java.lang.management.ManagementFactory;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -740,7 +743,44 @@ class ItemUuidTest {
             return this;
         }
 
-        @TestExtension("anIdentityGivenButNotSavedIsSavedWhenPinned")
+        @TestExtension
         public static final class DescriptorImpl extends JobPropertyDescriptor {}
+    }
+
+    @Test
+    void aPinnedIdentityStaysItsItemsWhileItIsRenamed() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id = ItemUuids.pin(a);
+        FreeStyleProject b = r.createFreeStyleProject("b");
+        Field name = AbstractItem.class.getDeclaredField("name");
+        name.setAccessible(true);
+        name.set(a, "renamed"); // as renameTo does, before its parent knows it by its new name
+        try {
+            assertSame(a, ItemUuids.get(id));
+            b.updateByXml(new StreamSource(new ByteArrayInputStream(("<project><itemUuid>" + id + "</itemUuid></project>").getBytes(StandardCharsets.UTF_8))));
+        } finally {
+            name.set(a, "a");
+        }
+        assertNotEquals(id, b.getItemUuid());
+        assertSame(a, ItemUuids.get(id));
+        assertSame(b, ItemUuids.get(b.getItemUuid()));
+    }
+
+    @Test
+    void anIdentityPostedButNotWrittenIsSavedWhenPinned() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        p.addProperty(new FailsToWrite());
+        String fresh = UUID.randomUUID().toString();
+        String posted = config(p).replaceFirst("<project>", "<project>\n  <itemUuid>" + fresh + "</itemUuid>");
+        FailsToWrite.writes = 0;
+        try {
+            assertThrows(IOException.class, () -> p.updateByXml(new StreamSource(new StringReader(posted))));
+        } finally {
+            FailsToWrite.writes = -1;
+        }
+        assertEquals(fresh, p.getItemUuid(), "in memory, as the rest of what was posted");
+        assertThat(config(p), not(containsString(fresh)));
+        assertEquals(fresh, ItemUuids.pin(p));
+        assertThat(config(p), containsString("<itemUuid>" + fresh + "</itemUuid>"));
     }
 }
