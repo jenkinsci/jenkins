@@ -73,9 +73,9 @@ THE SOFTWARE.
   </issueManagement>
 
   <properties>
-    <revision>2.596</revision>
+    <revision>2.597</revision>
     <changelist>-SNAPSHOT</changelist>
-    <project.build.outputTimestamp>2026-12-15T06:11:10Z</project.build.outputTimestamp>
+    <project.build.outputTimestamp>2026-12-22T06:14:18Z</project.build.outputTimestamp>
 
     <!-- configuration for patch tracker plugin  -->
     <project.patchManagement.system>github</project.patchManagement.system>
@@ -103,7 +103,7 @@ THE SOFTWARE.
     <!-- Skips node installation, "yarn install" and "yarn build". Only safe when
          war/src/main/webapp/jsbundles is already populated from an earlier build. -->
     <skip.frontend>false</skip.frontend>
-    <winstone.version>8.1058.v6376f4709c7b_</winstone.version>
+    <winstone.version>8.1059.va_43da_47f9f3d</winstone.version>
     <node.version>26.15.1</node.version>
     <nodeDownloadRoot>https://repo.jenkins-ci.org/nodejs-dist/</nodeDownloadRoot>
     <!-- Corepack is no longer distributed with Node.js as of 25.0.0, so it is downloaded from the npm registry. -->

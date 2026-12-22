@@ -1010,6 +1010,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 }
             }
         }
+        // views and help files that were missing may be found with the new plugins
+        Descriptor.clearResourceCaches();
 
         // Redo who depends on who.
         resolveDependentPlugins();
@@ -2126,7 +2128,12 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 this::checkUpdatesServer,
 
                 // the way we know whether this attempt was right or wrong
-                (currentAttempt, result) -> result.kind == FormValidation.Kind.OK,
+                // Treat OK as success, and also treat disableAllUpdates policy warnings as success
+                // to avoid retrying when updates are intentionally disabled. Other warnings
+                // (e.g., signature verification failures) should still trigger retries.
+                (currentAttempt, result) -> result.kind == FormValidation.Kind.OK ||
+                    (result.kind == FormValidation.Kind.WARNING &&
+                     UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(result.getMessage())),
 
                 // the action name we are trying to perform
                 "check updates server")
@@ -2150,14 +2157,22 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             // Begin the process
             FormValidation result = updateServerRetrier.start();
 
-            // Check how it went
-            if (!FormValidation.Kind.OK.equals(result.kind)) {
+            // Check how it went - treat ERROR as failure, and also treat non-policy WARNING as failure
+            // Policy warnings (disableAllUpdates) are intentional and shouldn't be logged as errors
+            boolean isPolicyWarning = result.kind == FormValidation.Kind.WARNING &&
+                                      UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(result.getMessage());
+
+            if (FormValidation.Kind.ERROR.equals(result.kind) ||
+                (result.kind == FormValidation.Kind.WARNING && !isPolicyWarning)) {
                 LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteError(CHECK_UPDATE_ATTEMPTS, result.getMessage()));
                 if (CHECK_UPDATE_ATTEMPTS > 1 && !Logger.getLogger(Retrier.class.getName()).isLoggable(Level.WARNING)) {
                     LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteChangeLogLevel(Retrier.class.getName()));
                 }
 
                 lastErrorCheckUpdateCenters = Messages.PluginManager_CheckUpdateServerError(result.getMessage());
+            } else if (isPolicyWarning) {
+                // Display policy warning to user without wrapping in error message
+                lastErrorCheckUpdateCenters = result.getMessage();
             } else {
                 lastErrorCheckUpdateCenters = null;
             }
@@ -2176,21 +2191,43 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     }
 
     private FormValidation checkUpdatesServer() throws Exception {
+        FormValidation firstWarning = null;
+        FormValidation policyWarning = null;
         for (UpdateSite site : Jenkins.get().getUpdateCenter().getSites()) {
             FormValidation v = site.updateDirectlyNow();
-            if (v.kind != FormValidation.Kind.OK) {
-                // Stop with an error
+            if (v.kind == FormValidation.Kind.ERROR) {
+                // Stop immediately on error
                 return v;
+            }
+            if (v.kind == FormValidation.Kind.WARNING) {
+                // Distinguish between policy warnings and actual failures
+                if (UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(v.getMessage())) {
+                    // Policy warning - remember it but don't let it mask real failures
+                    if (policyWarning == null) {
+                        policyWarning = v;
+                    }
+                } else if (firstWarning == null) {
+                    // Non-policy warning (real failure) - remember it
+                    firstWarning = v;
+                }
             }
         }
         for (DownloadService.Downloadable d : DownloadService.Downloadable.all()) {
             FormValidation v = d.updateNow();
-            if (v.kind != FormValidation.Kind.OK) {
-                // Stop with an error
+            if (v.kind == FormValidation.Kind.ERROR) {
+                // Stop immediately on error
                 return v;
             }
+            if (v.kind == FormValidation.Kind.WARNING && firstWarning == null) {
+                // Remember first non-policy warning (tool metadata warnings are never policy warnings)
+                firstWarning = v;
+            }
         }
-        return FormValidation.ok();
+        // Prioritize non-policy warnings (real failures) over policy warnings
+        if (firstWarning != null) {
+            return firstWarning;
+        }
+        return policyWarning != null ? policyWarning : FormValidation.ok();
     }
 
     /**

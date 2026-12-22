@@ -134,6 +134,13 @@ public class UpdateSite {
     private transient Data data;
 
     /**
+     * Last modified time of the data file when we last attempted to parse it and failed.
+     * Used to prevent repeated parse attempts of the same malformed cache file.
+     * 0 means no failed parse tracked.
+     */
+    private transient volatile long lastFailedParseFileTime;
+
+    /**
      * ID string for this update source.
      */
     private final String id;
@@ -191,6 +198,11 @@ public class UpdateSite {
      */
     @Deprecated
     public @CheckForNull Future<FormValidation> updateDirectly(final boolean signatureCheck) {
+        // See {@link #disableAllUpdates} for behavior and cache requirements
+        if (disableAllUpdates) {
+            ensureTimestampInitialized();
+            return null;
+        }
         if (! getDataFile().exists() || isDue()) {
             return Jenkins.get().getUpdateCenter().updateService.submit(() -> updateDirectlyNow(signatureCheck));
         } else {
@@ -231,12 +243,26 @@ public class UpdateSite {
 
     @Restricted(NoExternalUse.class)
     public @NonNull FormValidation updateDirectlyNow(boolean signatureCheck) throws IOException {
+        // See {@link #disableAllUpdates} for behavior and cache requirements
+        if (disableAllUpdates) {
+            ensureTimestampInitialized();
+            return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
+        }
         return updateData(DownloadService.loadJSON(new URL(getUrl() + "?id=" + URLEncoder.encode(getId(), StandardCharsets.UTF_8) + "&version=" + URLEncoder.encode(Jenkins.VERSION, StandardCharsets.UTF_8))), signatureCheck);
     }
 
-    protected FormValidation updateData(String json, boolean signatureCheck)
+    protected synchronized FormValidation updateData(String json, boolean signatureCheck)
             throws IOException {
 
+        // Double-check flag to prevent race condition where flag is enabled
+        // after the initial check in updateDirectlyNow() but before writing to cache
+        if (disableAllUpdates) {
+            ensureTimestampInitialized();
+            return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
+        }
+
+        // Save original timestamp in case we need to restore it if flag is enabled during validation
+        long originalTimestamp = dataTimestamp;
         dataTimestamp = System.currentTimeMillis();
 
         JSONObject o = JSONObject.fromObject(json);
@@ -260,6 +286,16 @@ public class UpdateSite {
 
         LOGGER.fine(() -> "Obtained the latest update center data file for UpdateSource " + id);
         retryWindow = 0;
+
+        // Final check before writing to cache - prevents race where flag is enabled
+        // during JSON parsing/signature verification after initial check passed
+        if (disableAllUpdates) {
+            // Restore original timestamp since we're aborting without writing the cache
+            dataTimestamp = originalTimestamp;
+            ensureTimestampInitialized();
+            return FormValidation.warning(DISABLE_ALL_UPDATES_WARNING);
+        }
+
         getDataFile().write(json);
         data = new Data(o);
         return FormValidation.ok();
@@ -341,12 +377,25 @@ public class UpdateSite {
     }
 
     /**
+     * Ensures the timestamp is initialized from the cached data file if present.
+     * This prevents the UI from showing "n/a" for the last-updated time when
+     * updates are disabled or during restart with pre-seeded cache.
+     */
+    private void ensureTimestampInitialized() {
+        if (dataTimestamp == 0 && getDataFile().exists()) {
+            dataTimestamp = getDataFile().file.lastModified();
+        }
+    }
+
+    /**
      * Returns true if it's time for us to check for new version.
      */
     public synchronized boolean isDue() {
-        if (neverUpdate)     return false;
-        if (dataTimestamp == 0)
-            dataTimestamp = getDataFile().file.lastModified();
+        // Initialize timestamp from cache BEFORE checking flags to prevent "n/a" display
+        // This ensures timestamp is set even when updates are disabled (e.g., on restart)
+        ensureTimestampInitialized();
+
+        if (neverUpdate || disableAllUpdates)     return false;
         long now = System.currentTimeMillis();
 
         retryWindow = Math.max(retryWindow, SECONDS.toMillis(15));
@@ -393,7 +442,17 @@ public class UpdateSite {
      */
     // Internal use only
     boolean hasUnparsedData() {
-        return data == null && getDataFile().exists();
+        TextFile df = getDataFile();
+        if (!df.exists()) {
+            return false;
+        }
+        if (data != null) {
+            return false;
+        }
+        // If we've already tried to parse this exact file and failed, treat it as "parsed"
+        // to prevent infinite readiness loops when disableAllUpdates retains malformed caches
+        long currentFileTime = df.file.lastModified();
+        return currentFileTime != lastFailedParseFileTime;
     }
 
     /**
@@ -406,13 +465,23 @@ public class UpdateSite {
             try {
                 JSONObject o = JSONObject.fromObject(df.read());
                 LOGGER.fine(() -> String.format("Loaded and parsed %s in %.01fs", df, (System.nanoTime() - start) / 1_000_000_000.0));
+                // Clear any failed parse tracking on successful parse
+                lastFailedParseFileTime = 0;
                 return o;
             } catch (JSONException | IOException e) {
                 LOGGER.log(Level.SEVERE, "Failed to parse " + df, e);
-                try {
-                    df.delete(); // if we keep this file, it will cause repeated failures
-                } catch (IOException e2) {
-                    LOGGER.log(Level.SEVERE, "Failed to delete " + df, e2);
+                // Only delete corrupted cache files if updates are enabled - with updates disabled,
+                // operators may need to manually repair the seeded file and auto-deletion would
+                // prevent recovery since no refresh can recreate it
+                if (!disableAllUpdates) {
+                    try {
+                        df.delete(); // if we keep this file, it will cause repeated failures
+                    } catch (IOException e2) {
+                        LOGGER.log(Level.SEVERE, "Failed to delete " + df, e2);
+                    }
+                } else {
+                    // Track this failed parse so hasUnparsedData() doesn't keep triggering retries
+                    lastFailedParseFileTime = df.file.lastModified();
                 }
                 return null;
             }
@@ -1812,5 +1881,72 @@ public class UpdateSite {
     // The name uses UpdateCenter for compatibility reason.
     @SuppressFBWarnings(value = "MS_SHOULD_BE_FINAL", justification = "for script console")
     public static boolean neverUpdate = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".never");
+
+    /**
+     * When set to {@code true}, disables all update-site refreshes, both scheduled and explicit.
+     * <p>
+     * When enabled, this property:
+     * <ul>
+     *   <li>Retains all behavior of {@link #neverUpdate} (no background checks)</li>
+     *   <li>Additionally blocks explicit/manual update triggers (UI button, REST endpoint, CLI command,
+     *       programmatic calls to {@link #updateDirectly()} or {@link #updateDirectlyNow(boolean)})</li>
+     *   <li>Returns clear warnings when explicit updates are attempted via {@link #updateDirectlyNow(boolean)}</li>
+     *   <li>Preserves existing cached update-site data, making the instance's update state effectively
+     *       "frozen" until the property is unset</li>
+     * </ul>
+     * <p>
+     * This is particularly useful for:
+     * <ul>
+     *   <li>Offline/air-gapped environments where plugin metadata outbound calls must be impossible after initial setup</li>
+     *   <li>Reproducible, pinned environments where update-site state must not drift</li>
+     *   <li>Reducing the risk of accidental or malicious "check now" actions</li>
+     * </ul>
+     * <p>
+     * <strong>Note:</strong> This property blocks only plugin update-site metadata refreshes.
+     * Tool installer metadata (such as JDK, Maven, Node.js installers) is controlled by
+     * {@link hudson.model.DownloadService} and is <strong>not</strong> affected by this property.
+     * Tool metadata may still be fetched during:
+     * <ul>
+     *   <li>Daily background checks via {@link hudson.triggers.SafeTimerTask}</li>
+     *   <li>Plugin Manager's "Check now" button triggering {@link hudson.model.DownloadService.Downloadable#updateNow()}</li>
+     *   <li>Extension loading and initialization</li>
+     * </ul>
+     * Blocking tool metadata downloads is outside the scope of this property and would require
+     * separate network-level controls or modifications to {@link hudson.model.DownloadService}.
+     * <p>
+     * <strong>Cache behavior:</strong> This property blocks updates regardless of cache state.
+     * The cache is located at {@code $JENKINS_HOME/updates/<site-id>.json} (normally
+     * {@code $JENKINS_HOME/updates/default.json} for the default update site).
+     * <p>
+     * Without a pre-seeded cache:
+     * <ul>
+     *   <li>Installed plugins remain visible and functional</li>
+     *   <li>The "Available" plugins UI shows nothing (prevents browsing/discovery)</li>
+     *   <li>Manual .hpi upload still works</li>
+     * </ul>
+     * To allow viewing (but not updating) available plugins, pre-seed the cache by:
+     * <ul>
+     *   <li>Starting once without this property enabled, then setting it and restarting; or</li>
+     *   <li>Manually placing a <strong>raw JSON</strong> update-center file at
+     *       {@code $JENKINS_HOME/updates/<site-id>.json} before first start. If copying from
+     *       the published update center, strip the JSONP wrapper {@code updateCenter.post(...)}
+     *       and save only the inner JSON object.</li>
+     * </ul>
+     * <p>
+     * Set via system property: {@code hudson.model.UpdateCenter.disableAllUpdates=true}
+     *
+     * @since TODO
+     */
+    @Restricted(NoExternalUse.class)
+    public static /* Script Console modifiable */ volatile boolean disableAllUpdates = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".disableAllUpdates");
+
+    /**
+     * The warning message returned when {@link #disableAllUpdates} is true.
+     * This constant is used by PluginManager to distinguish policy warnings from actual failures.
+     *
+     * @since TODO
+     */
+    @Restricted(NoExternalUse.class)
+    public static final String DISABLE_ALL_UPDATES_WARNING = "Update site refreshes disabled via hudson.model.UpdateCenter.disableAllUpdates. Remove property and restart to enable.";
 
 }
