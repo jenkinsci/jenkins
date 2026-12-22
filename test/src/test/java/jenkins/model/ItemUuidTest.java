@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -43,11 +44,13 @@ import hudson.XmlFile;
 import hudson.model.AbstractItem;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
+import hudson.model.ItemGroup;
 import hudson.model.Items;
 import hudson.model.JobProperty;
 import hudson.model.JobPropertyDescriptor;
 import hudson.model.Saveable;
 import hudson.model.TopLevelItem;
+import hudson.model.TopLevelItemDescriptor;
 import hudson.model.User;
 import hudson.model.listeners.ItemListener;
 import hudson.model.listeners.SaveableListener;
@@ -849,6 +852,101 @@ class ItemUuidTest {
                 } catch (Exception e) {
                     throw new AssertionError(e);
                 }
+            }
+        }
+    }
+
+    @Test
+    void aFailedUpdateDoesNotLeaveAnItemWithTheIdentityPosted() throws Exception {
+        String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        String had = ItemUuids.pin(p);
+        String posted = "<project><itemUuid>" + taken + "</itemUuid><properties><jenkins.model.ItemUuidTest_-RefersToAJob><job/>"
+                + "</jenkins.model.ItemUuidTest_-RefersToAJob></properties></project>"; // read no further than its identity
+        assertThrows(Exception.class, () -> p.updateByXml(new StreamSource(new StringReader(posted))));
+        assertEquals(had, p.getItemUuid());
+        assertSame(p, ItemUuids.get(had));
+        assertSame(r.jenkins.getItem("q"), ItemUuids.get(taken));
+    }
+
+    public static final class RefersToAJob extends JobProperty<FreeStyleProject> {
+        FreeStyleProject job;
+
+        @TestExtension("aFailedUpdateDoesNotLeaveAnItemWithTheIdentityPosted")
+        public static final class DescriptorImpl extends JobPropertyDescriptor {}
+    }
+
+    @Test
+    void anItemMadeWhereAnItemWasMovedFromDoesNotTakeItsIdentity() throws Exception {
+        MockFolder f = r.createFolder("f");
+        FreeStyleProject a = f.createProject(FreeStyleProject.class, "a");
+        String id = ItemUuids.pin(a);
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        byte[] xml = ("<project><itemUuid>" + id + "</itemUuid></project>").getBytes(StandardCharsets.UTF_8);
+        g.beforeAdd = () -> f.createProjectFromXML("a", new ByteArrayInputStream(xml)); // where it was, before it is in g
+        Items.move(a, g);
+        Item made = f.getItem("a");
+        assertNotNull(made);
+        assertEquals(id, a.getItemUuid(), "the moved item keeps its identity");
+        assertNotEquals(id, made.getItemUuid());
+        assertSame(a, ItemUuids.get(id));
+        assertSame(made, ItemUuids.get(made.getItemUuid()));
+    }
+
+    @Test
+    void anItemMovedToAFolderThatLoadsItAgainKeepsItsIdentity() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id = ItemUuids.pin(a);
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        FreeStyleProject moved = Items.move(a, g);
+        assertNotSame(a, moved);
+        assertEquals(id, moved.getItemUuid());
+        assertSame(moved, ItemUuids.get(id));
+        assertThat(config(moved), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    /** A folder that can do something as an item is moved into it, or have a new object of the item moved. */
+    public static final class HookedFolder extends MockFolder {
+        transient Callable beforeAdd;
+        transient boolean reloads;
+
+        HookedFolder(ItemGroup<?> parent, String name) {
+            super(parent, name);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public synchronized <I extends TopLevelItem> I add(I item, String name) throws IOException {
+            Callable hook = beforeAdd;
+            beforeAdd = null;
+            if (hook != null) {
+                try {
+                    hook.call();
+                } catch (Exception e) {
+                    throw new IOException(e);
+                }
+            }
+            if (reloads) {
+                item = (I) Items.load(this, getRootDirFor(item));
+            }
+            return super.add(item, name);
+        }
+
+        @Override
+        public TopLevelItemDescriptor getDescriptor() {
+            return Jenkins.get().getDescriptorByType(DescriptorImpl.class);
+        }
+
+        interface Callable {
+            Object call() throws Exception;
+        }
+
+        @TestExtension({"anItemMadeWhereAnItemWasMovedFromDoesNotTakeItsIdentity", "anItemMovedToAFolderThatLoadsItAgainKeepsItsIdentity"})
+        public static final class DescriptorImpl extends TopLevelItemDescriptor {
+            @Override
+            public TopLevelItem newInstance(ItemGroup parent, String name) {
+                return new HookedFolder(parent, name);
             }
         }
     }

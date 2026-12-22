@@ -1044,7 +1044,12 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
         synchronized (this) { // as ItemUuids.pin is: a pin made meanwhile is not undone
             UUID uuid = itemUuid; // configuration posted without it (as most is), or with one that is not a UUID, keeps the item's identity
             // try to reflect the changes by reloading
-            o = Items.XSTREAM2.unmarshal(XStream2.getDefaultDriver().createReader(new StringReader(out.getBuffer().toString())), this, null, true);
+            try {
+                o = Items.XSTREAM2.unmarshal(XStream2.getDefaultDriver().createReader(new StringReader(out.getBuffer().toString())), this, null, true);
+            } catch (RuntimeException | Error e) {
+                itemUuid = uuid; // a failed update does not leave it with the identity posted, which is not checked
+                throw e;
+            }
             if (itemUuid == null) {
                 itemUuid = uuid;
             }

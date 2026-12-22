@@ -51,6 +51,7 @@ import java.util.Stack;
 import java.util.StringTokenizer;
 import java.util.function.Predicate;
 import jenkins.model.DirectlyModifiableTopLevelItemGroup;
+import jenkins.model.ItemUuids;
 import jenkins.model.Jenkins;
 import jenkins.util.MemoryReductionUtil;
 import jenkins.util.ThrowingCallable;
@@ -610,9 +611,15 @@ public class Items {
         File destDir = destination.getRootDirFor(item);
         FileUtils.forceMkdir(destDir.getParentFile());
         FileUtils.moveDirectory(item.getRootDir(), destDir);
-        oldParent.remove(item);
-        I newItem = destination.add(item, name);
-        item.movedTo(destination, newItem, destDir);
+        I newItem = null;
+        ItemUuids.moving(item); // out of its old folder before it is in its new one
+        try {
+            oldParent.remove(item);
+            newItem = destination.add(item, name);
+            item.movedTo(destination, newItem, destDir);
+        } finally {
+            ItemUuids.moved(item, newItem);
+        }
         ItemListener.fireLocationChange(newItem, oldFullName);
         return newItem;
     }

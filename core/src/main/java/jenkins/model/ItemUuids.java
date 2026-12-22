@@ -103,6 +103,9 @@ public final class ItemUuids {
          * Deleted, it is no longer indexed.
          */
         boolean replaced() {
+            if (moving.contains(item)) {
+                return false; // whatever is found where it was
+            }
             Jenkins j = Jenkins.get();
             Item now = j.getItemByFullName(item.getFullName());
             if (now == item) {
@@ -122,6 +125,9 @@ public final class ItemUuids {
      * answering with an identity that a restart would lose. Guarded by {@link #lock}.
      */
     private static final Set<Item> unsaved = Collections.newSetFromMap(new WeakHashMap<>());
+
+    /** Items being moved, which are not found by name meanwhile, nor replaced by what is. Guarded by {@link #lock}. */
+    private static final Set<Item> moving = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
      * Held while an identity is checked and indexed, so that two items cannot both take one. Taken after an item's own
@@ -283,6 +289,39 @@ public final class ItemUuids {
     public static void written(@NonNull AbstractItem item) {
         synchronized (lock) {
             unsaved.remove(item);
+        }
+    }
+
+    /** Notes that an item is being moved, by {@link hudson.model.Items#move}; until {@link #moved}, it keeps its identity. */
+    @Restricted(NoExternalUse.class)
+    public static void moving(@NonNull Item item) {
+        synchronized (lock) {
+            moving.add(item);
+        }
+    }
+
+    /**
+     * Notes that an item was moved, or failed to be.
+     *
+     * @param moved the item as its new folder has it (which may be another object, which then has its identity), or
+     *     null if it was not moved
+     */
+    @Restricted(NoExternalUse.class)
+    public static void moved(@NonNull Item item, @CheckForNull Item moved) {
+        synchronized (lock) {
+            moving.remove(item);
+            if (moved == null || moved == item) {
+                return;
+            }
+            String id = indexed.get(item);
+            Entry entry = id == null ? null : items.get(id);
+            if (entry != null && entry.item() == item) {
+                unindex(item);
+                index(moved, id, entry.pinned());
+            }
+            if (unsaved.remove(item)) {
+                unsaved.add(moved);
+            }
         }
     }
 
