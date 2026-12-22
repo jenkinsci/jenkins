@@ -30,7 +30,10 @@ import hudson.Util;
 import hudson.model.Actionable;
 import hudson.model.Computer;
 import hudson.model.Item;
+import hudson.model.Label;
+import hudson.model.Queue;
 import hudson.model.Run;
+import hudson.slaves.Cloud;
 import java.net.URI;
 import java.net.URISyntaxException;
 import org.kohsuke.stapler.Stapler;
@@ -42,7 +45,9 @@ import org.kohsuke.stapler.StaplerRequest2;
  *
  * <p>The link can be absolute ({@code https://sonar.example.com/…}), start with {@code /} to be relative to the
  * Jenkins root URL, or be relative to the URL of the object, such as {@code htmlreports/Coverage/} for a job,
- * like {@link hudson.model.Action#getUrlName()}.
+ * like {@link hudson.model.Action#getUrlName()}. A relative link needs an object with a URL: an {@link Item}, a
+ * {@link Run}, a {@link Computer}, a {@link Label}, a {@link Cloud} or a {@link Queue.Item}. For any other object, the
+ * detail has no link.
  *
  * <pre>
  * return List.of(new LinkDetail(run, "symbol-analytics", "Build scan", scanUrl));
@@ -61,7 +66,7 @@ public class LinkDetail extends Detail {
      * @param iconClassName the icon, such as {@code symbol-document-text}
      * @param displayName the text of the link
      * @param href where the detail links to: absolute, relative to the Jenkins root URL if it starts with {@code /},
-     *             or else relative to the URL of {@code object}
+     *             or else relative to the URL of {@code object}, if it has one, see {@link LinkDetail}
      */
     public LinkDetail(@NonNull Actionable object, @NonNull String iconClassName, @NonNull String displayName, @NonNull String href) {
         super(object);
@@ -101,10 +106,11 @@ public class LinkDetail extends Detail {
         if (href.startsWith("/")) {
             return contextPath + href;
         }
-        return Util.ensureEndsWith(contextPath + "/" + urlOf(object), "/") + href;
+        String url = urlOf(object);
+        return url == null ? null : Util.ensureEndsWith(contextPath + "/" + url, "/") + href;
     }
 
-    private static String urlOf(Actionable object) {
+    private static @CheckForNull String urlOf(Actionable object) {
         if (object instanceof Item item) {
             return item.getUrl();
         }
@@ -114,6 +120,15 @@ public class LinkDetail extends Detail {
         if (object instanceof Computer computer) {
             return computer.getUrl();
         }
-        return "";
+        if (object instanceof Label label) {
+            return label.getUrl();
+        }
+        if (object instanceof Cloud cloud) {
+            return cloud.getUrl();
+        }
+        if (object instanceof Queue.Item item) {
+            return item.getUrl();
+        }
+        return null;
     }
 }
