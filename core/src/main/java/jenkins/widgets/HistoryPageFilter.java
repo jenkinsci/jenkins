@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import jenkins.model.HistoricalBuild;
+import jenkins.model.experimentalflags.NewJobPageUserExperimentalFlag;
 import jenkins.model.queue.QueueItem;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
@@ -87,6 +88,7 @@ public class HistoryPageFilter<T> {
      */
     public HistoryPageFilter(int maxEntries) {
         this.maxEntries = maxEntries;
+        this.newUi = new NewJobPageUserExperimentalFlag().getFlagValue();
     }
 
     /**

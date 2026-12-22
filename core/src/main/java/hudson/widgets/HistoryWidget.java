@@ -232,7 +232,6 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
         boolean newJobPageEnabled = new NewJobPageUserExperimentalFlag().getFlagValue();
         int maxEntries = newJobPageEnabled ? NEW_JOB_PAGE_THRESHOLD : THRESHOLD;
         HistoryPageFilter<T> historyPageFilter = new HistoryPageFilter<>(maxEntries);
-        historyPageFilter.setNewUi(newJobPageEnabled);
         historyPageFilter.widget = this;
 
         if (newerThan != null) {

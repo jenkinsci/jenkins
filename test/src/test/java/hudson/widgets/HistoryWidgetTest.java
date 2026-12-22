@@ -1,6 +1,7 @@
 package hudson.widgets;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.lessThan;
 import static org.hamcrest.Matchers.notNullValue;
@@ -23,6 +24,7 @@ import jenkins.widgets.DescriptionHistoryPageEntryDecorator;
 import jenkins.widgets.HistoryPageEntry;
 import jenkins.widgets.HistoryPageEntryDecorator;
 import org.htmlunit.html.DomNode;
+import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,22 +62,20 @@ class HistoryWidgetTest {
         JenkinsRule.WebClient wc = j.createWebClient();
 
         { // Filter input shouldn't display when there's no build
-            HtmlPage page = wc.goTo("job/" + p.getName());
-            DomNode searchInputContainer = page.querySelector("#jenkins-builds .jenkins-search");
+            DomNode searchInputContainer = buildHistorySearch(wc, p);
             assertTrue(searchInputContainer.getAttributes().getNamedItem("class").getNodeValue().contains("jenkins-hidden"));
         }
 
         j.buildAndAssertSuccess(p);  // Add a build
 
         { // Filter input should display when there's a build
-            HtmlPage page = wc.goTo("job/" + p.getName());
-            DomNode searchInputContainer = page.querySelector("#jenkins-builds .jenkins-search");
+            DomNode searchInputContainer = buildHistorySearch(wc, p);
             assertFalse(searchInputContainer.getAttributes().getNamedItem("class").getNodeValue().contains("jenkins-hidden"));
         }
     }
 
     @Test
-    void workspaceUsesLegacyBuildHistoryWithNewJobPageEnabled() throws Exception {
+    void newJobPageRendersBuildHistoryWithNewJobPageEnabled() throws Exception {
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
 
         User.getById("alice", true)
@@ -86,20 +86,29 @@ class HistoryWidgetTest {
         j.buildAndAssertSuccess(project);
 
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
-            HtmlPage workspace = wc.goTo("job/" + project.getName() + "/ws/");
+            HtmlPage workspace = wc.goTo("job/" + project.getName());
             assertThat(workspace.getElementById("buildHistoryPage"), notNullValue());
-            assertThat(workspace.querySelector(".app-builds-container"), notNullValue());
-            assertTrue(workspace.getWebResponse().getContentAsString().contains("builds-card.js"));
+            assertThat(workspace.getElementById("jenkins-builds"), notNullValue());
+            assertThat(workspace.getWebResponse().getContentAsString(), containsString("builds-card-new.js"));
 
             HtmlPage legacyResponse = wc.goTo("job/" + project.getName() + "/buildHistory/ajax?newUi=false");
             String legacyHtml = legacyResponse.getWebResponse().getContentAsString();
-            assertTrue(legacyHtml.contains("app-builds-container__item"));
+            assertThat(legacyHtml, containsString("app-builds-container__item"));
             assertFalse(legacyHtml.contains("app-build-item--columns"));
 
             HtmlPage newResponse = wc.goTo("job/" + project.getName() + "/buildHistory/ajax?newUi=true");
             String newHtml = newResponse.getWebResponse().getContentAsString();
-            assertTrue(newHtml.contains("app-build-item--columns"));
+            assertThat(newHtml, containsString("app-build-item--columns"));
         }
+    }
+
+    private static DomNode buildHistorySearch(JenkinsRule.WebClient wc, FreeStyleProject p) throws Exception {
+        HtmlPage page = wc.goTo("job/" + p.getName());
+        HtmlElement loading = page.getHtmlElementById("loading-builds");
+        for (int i = 0; i < 50 && !loading.getAttribute("style").contains("display: none"); i++) {
+            wc.waitForBackgroundJavaScript(200);
+        }
+        return page.getFirstByXPath("//div[contains(@class, 'jenkins-search-container')][.//*[@id='build-history-search']]");
     }
 
     /** Each build gets one entry per decorator, in extension order, with {@code null} for an inapplicable decorator. */

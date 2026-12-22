@@ -23,7 +23,7 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
   <st:documentation>
     Generates a strip of actions based on the given Actionable.
 
@@ -41,7 +41,7 @@ THE SOFTWARE.
   <j:set var="url" value="${attrs.url ?: h.getNearestAncestorUrl(request2, it) + '/'}" />
   <j:set var="actions" value="${attrs.it.appBarActions}" />
 
-  <j:if test="${actions != null}">
+  <j:if test="${actions != null and not actions.isEmpty()}">
     <button data-type="auto-overflow"
             class="jenkins-button jenkins-jumplist-link ${attrs.compact ? 'jenkins-button--tertiary' : ''}"
             tooltip="${%More actions}"
@@ -50,15 +50,11 @@ THE SOFTWARE.
             data-testid="app-bar-overflow-button"
             data-compact="${attrs.compact}"
             type="button">
-      <div class="jenkins-overflow-button__ellipsis">
-        <span />
-        <span />
-        <span />
-      </div>
+      <l:icon src="symbol-menu" />
     </button>
 
     <template>
-      ${h.convertActionsToJson(url, attrs.it.appBarActions)}
+      ${h.convertActionsToJson(url, actions)}
     </template>
   </j:if>
 </j:jelly>
