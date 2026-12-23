@@ -61,6 +61,7 @@ import java.nio.file.Files;
 import java.util.Collection;
 import java.util.List;
 import java.util.ListIterator;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -142,6 +143,9 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
     @XStreamNotDeserializable // else configuration posted to this item could set it, unchecked
     private transient volatile UUID publishedItemUuid;
 
+    /** Whether {@link #publishedItemUuid} was set: from then on only {@link ItemUuids} sets it, once it checks one. */
+    private transient volatile boolean itemUuidPublished;
+
     @XStreamNotDeserializable
     private transient ItemGroup parent;
 
@@ -153,6 +157,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
         if (ItemUuids.pinsNewItems()) { // a new item: loading one does not run the constructor
             itemUuid = UUID.randomUUID();
             publishedItemUuid = itemUuid;
+            itemUuidPublished = true;
         }
     }
 
@@ -586,8 +591,11 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
     public void onLoad(ItemGroup<? extends Item> parent, String name) throws IOException {
         this.parent = parent;
         doSetName(name);
-        if (!Items.currentlyUpdatingByXml()) { // as at startup; else ItemUuids publishes it once it is checked
+        if (!Items.currentlyUpdatingByXml() && !itemUuidPublished) {
+            // as loaded at startup; later (as when moved, while configuration may be read into it) ItemUuids publishes it
+            // once it is checked
             publishedItemUuid = itemUuid;
+            itemUuidPublished = true;
         }
     }
 
@@ -624,6 +632,13 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
     @Restricted(NoExternalUse.class)
     public void publishItemUuid(@CheckForNull String id) {
         publishedItemUuid = id == null ? null : UUID.fromString(id);
+        itemUuidPublished = true;
+    }
+
+    /** Whether {@link #getItemUuid} answers with a pinned identity, checked. */
+    @Restricted(NoExternalUse.class)
+    public boolean isPublishedItemUuidPinned() {
+        return publishedItemUuid != null;
     }
 
     /**
@@ -641,12 +656,14 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
     @Restricted(NoExternalUse.class)
     public void newItemUuid() {
         itemUuid = UUID.randomUUID();
+        itemUuidPublished = true;
         publishedItemUuid = itemUuid; // new and random, so no other item's: as saving it tells listeners, before it is indexed
     }
 
     /** Unpins this item's identity, which is then derived from its name again (as for a copy of a pinned item); the caller saves it. */
     void unpinItemUuid() {
         itemUuid = null;
+        itemUuidPublished = true;
         publishedItemUuid = null;
     }
 
@@ -1126,6 +1143,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
 
         // try to reflect the changes by reloading
         UUID uuid;
+        UUID read;
         synchronized (this) { // as ItemUuids.pin is
             uuid = itemUuid;
             itemUuid = null; // as the configuration on disk has it, which an absent field does not change
@@ -1141,12 +1159,15 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
                 itemUuid = uuid;
                 ItemUuids.notSaved(this);
             }
+            read = itemUuid;
         }
         try {
             Items.runWhileUpdatingByXml(() -> onLoad(getParent(), getParent().getItemName(getRootDir(), this)));
         } catch (IOException | RuntimeException | Error e) {
             synchronized (this) { // only partly loaded: the identity it had, checked, not one read from disk, and not saved
-                itemUuid = uuid;
+                if (Objects.equals(itemUuid, read)) { // not pinned (and saved) meanwhile, which is kept
+                    itemUuid = uuid;
+                }
                 ItemUuids.notReloaded(this);
             }
             throw e;

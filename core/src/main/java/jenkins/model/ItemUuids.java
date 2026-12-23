@@ -190,9 +190,11 @@ public final class ItemUuids {
                 String was = ai.isItemUuidPinned() ? ai.getConfiguredItemUuid() : null;
                 String id;
                 boolean retry = false;
+                Item replaced = null;
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     synchronized (lock) {
-                        if (was != null && (!heldByAnother(was, ai) || replacing(was, ai))) {
+                        String reserved = reservedFor(ai);
+                        if (was != null && (was.equals(reserved) || !heldByAnother(was, ai))) {
                             index(ai, was, true);
                             if (!unsaved.remove(ai)) {
                                 return was; // saved with it already
@@ -203,7 +205,13 @@ public final class ItemUuids {
                             id = was;
                             retry = true;
                         } else {
-                            id = UUID.randomUUID().toString();
+                            if (reserved != null) { // what a move puts where this is: its identity, not another the move takes back
+                                id = reserved;
+                                replaced = items.get(reserved).item();
+                                unsaved.remove(replaced); // saved with this now
+                            } else {
+                                id = UUID.randomUUID().toString();
+                            }
                             ai.setItemUuid(id);
                             index(ai, id, true);
                         }
@@ -219,6 +227,10 @@ public final class ItemUuids {
                                 unsaved.add(ai); // still
                             }
                             unindex(ai);
+                            if (replaced != null) { // still the moving item's
+                                index(replaced, id, true);
+                                unsaved.add(replaced);
+                            }
                             String current = ai.getConfiguredItemUuid();
                             if (!heldByAnother(current, ai)) {
                                 index(ai, current, ai.isItemUuidPinned());
@@ -253,29 +265,47 @@ public final class ItemUuids {
      */
     @Restricted(NoExternalUse.class)
     public static void reindex() {
-        List<AbstractItem> renewed = new ArrayList<>();
+        List<Item> clashing = new ArrayList<>();
         try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
             List<Item> all = new ArrayList<>();
             Jenkins.get().allItems().forEach(all::add);
             synchronized (lock) {
                 items.clear();
                 indexed.clear();
-                // a pinned identity is kept by the item it was pinned for, even if it was derived from a name another
-                // item has now (as when an item is pinned, renamed, and another made with its old name); of two pinned
-                // with the same identity (as when a job's directory is copied), the first found keeps it
+                // by the identity each answers with, checked (as loaded), not what configuration being read into it may
+                // hold for a moment, as the item's lock is not held here. A pinned identity is kept by the item it was
+                // pinned for, even if it was derived from a name another item has now (as when an item is pinned,
+                // renamed, and another made with its old name); of two pinned with the same identity (as when a job's
+                // directory is copied), the first found keeps it
                 for (Item item : all) {
-                    if (isPinned(item) && claimLocked(item)) {
-                        renewed.add((AbstractItem) item);
+                    if (isPublishedPinned(item)) {
+                        reindex(item, true, clashing);
                     }
                 }
                 for (Item item : all) {
-                    if (!isPinned(item) && claimLocked(item)) {
-                        renewed.add((AbstractItem) item);
+                    if (!isPublishedPinned(item)) {
+                        reindex(item, false, clashing);
                     }
                 }
             }
         }
-        renewed.forEach(ItemUuids::save);
+        clashing.forEach(ItemUuids::claim); // with each one's lock: given one of its own, and saved
+    }
+
+    private static void reindex(Item item, boolean pinned, List<Item> clashing) {
+        String id = item.getItemUuid();
+        if (id == null) {
+            return;
+        }
+        if (heldByAnother(id, item)) {
+            clashing.add(item);
+        } else {
+            index(item, id, pinned);
+        }
+    }
+
+    private static boolean isPublishedPinned(Item item) {
+        return !(item instanceof AbstractItem ai) || ai.isPublishedItemUuidPinned();
     }
 
     /**
@@ -460,9 +490,8 @@ public final class ItemUuids {
     }
 
     /**
-     * Indexes an item, first giving it an identity of its own if another item has its identity. Indexes it under the
-     * identity checked, even if it changes meanwhile (as in {@link #reindex}, which does not hold the item's lock): the
-     * change is claimed in turn.
+     * Indexes an item, first giving it an identity of its own if another item has its identity. Call with the item's
+     * lock held, then {@link #lock}.
      *
      * @return whether it was given one, and so must be saved
      */
@@ -481,32 +510,45 @@ public final class ItemUuids {
             String own = UUID.randomUUID().toString();
             ai.setItemUuid(own);
             index(item, own, true);
-            unsaved.add(item); // until it is saved, as it is later (in reindex, without its lock)
+            unsaved.add(item); // until it is saved, as it is next
             return true;
         }
         return false; // not taken from the item that has it
     }
 
     /**
-     * Whether an item has a pinned identity of an item being moved (or in a folder being moved) because it is what
-     * replaces it: its new folder made a new object of it, loaded with that identity, where the move puts it, before
-     * the move ends. Pinning it then keeps that identity, rather than giving it another that the move would take back.
-     * Call with {@link #lock} held.
+     * The pinned identity of an item being moved (or in a folder being moved) that an item replaces: its new folder
+     * made a new object of it, where the move puts it, before the move ends. Pinning it then gives it that identity,
+     * rather than another that the move would take back. Call with {@link #lock} held.
+     *
+     * @return the identity, or null if the item replaces none
      */
-    private static boolean replacing(String id, AbstractItem item) {
-        Entry entry = items.get(id);
-        if (entry == null || entry.item() == item || !entry.pinned() || !id.equals(item.getConfiguredItemUuid())) {
-            return false;
+    private static String reservedFor(AbstractItem item) {
+        if (moving.isEmpty()) {
+            return null;
         }
-        for (Object i = entry.item(); i instanceof Item it; i = it.getParent()) {
-            Move move = moving.get(it);
-            if (move != null) {
-                String indexed = entry.fullName();
-                return (indexed.equals(move.fullName()) || indexed.startsWith(move.fullName() + '/'))
-                        && item.getFullName().equals(move.to(it, indexed)); // not another item given its identity elsewhere
+        String name = item.getFullName();
+        for (Map.Entry<Item, Move> m : moving.entrySet()) {
+            Item it = m.getKey();
+            Move move = m.getValue();
+            String to = move.to(it, move.fullName());
+            String from;
+            if (name.equals(to)) {
+                from = move.fullName();
+            } else if (name.startsWith(to + '/')) {
+                from = move.fullName() + name.substring(to.length());
+            } else {
+                continue;
+            }
+            for (Map.Entry<Item, String> e : indexed.entrySet()) {
+                Entry in = items.get(e.getValue());
+                if (in != null && in.item() == e.getKey() && in.item() != item && in.pinned() && in.fullName().equals(from)
+                        && (in.item() == it || within(in.item(), it))) {
+                    return e.getValue();
+                }
             }
         }
-        return false;
+        return null;
     }
 
     /**

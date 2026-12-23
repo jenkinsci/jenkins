@@ -1123,8 +1123,10 @@ class ItemUuidTest {
         } // not committed, so not saved: the new object is loaded without it
         HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
         g.reloads = true;
-        g.afterAdd = ItemUuids::pin; // saved with one of its own, which the move takes back
+        AtomicReference<String> pinned = new AtomicReference<>();
+        g.afterAdd = added -> pinned.set(ItemUuids.pin(added)); // the new object, loaded without it, before the move ends
         FreeStyleProject moved = Items.move(a, g);
+        assertEquals(id, pinned.get(), "what pinning answered with");
         assertEquals(id, moved.getItemUuid());
         assertSame(moved, ItemUuids.get(id));
         assertThat(config(moved), containsString("<itemUuid>" + id + "</itemUuid>"));
@@ -1166,6 +1168,84 @@ class ItemUuidTest {
         assertNotEquals(id, pinned.get());
         assertEquals(id, moved.getItemUuid());
         assertSame(moved, ItemUuids.get(id));
+    }
+
+    @Test
+    void anItemMovedWhileConfigurationIsReadIntoItAnswersWithTheIdentityChecked() throws Exception {
+        String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id = ItemUuids.pin(a);
+        a.setItemUuid(taken); // as configuration posted to it is read, not checked yet
+        try {
+            a.onLoad(a.getParent(), a.getName()); // as Items.move does, through movedTo
+            assertEquals(id, a.getItemUuid());
+        } finally {
+            a.setItemUuid(id);
+        }
+    }
+
+    @Test
+    void aPinMadeWhileAnItemIsReloadedIsKeptIfTheReloadFails() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        p.addProperty(new FailsToLoad());
+        AtomicReference<String> pinned = new AtomicReference<>();
+        FailsToLoad.hook = () -> {
+            pinned.set(ItemUuids.pin(p));
+            return null;
+        }; // while it is loaded, as another thread may
+        assertThrows(RuntimeException.class, p::doReload);
+        assertNotNull(pinned.get());
+        assertEquals(pinned.get(), p.getItemUuid());
+        assertSame(p, ItemUuids.get(pinned.get()));
+        assertThat(config(p), containsString("<itemUuid>" + pinned.get() + "</itemUuid>"));
+    }
+
+    /** Runs a hook, then fails, as the job it is in is loaded. */
+    public static final class FailsToLoad extends JobProperty<FreeStyleProject> {
+        static volatile HookedFolder.Callable hook;
+
+        @Override
+        protected void setOwner(FreeStyleProject owner) {
+            super.setOwner(owner);
+            HookedFolder.Callable h = hook;
+            hook = null;
+            if (h != null) {
+                try {
+                    h.call();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+                throw new IllegalStateException("fails to load");
+            }
+        }
+
+        @TestExtension("aPinMadeWhileAnItemIsReloadedIsKeptIfTheReloadFails")
+        public static final class DescriptorImpl extends JobPropertyDescriptor {}
+    }
+
+    @Test
+    void aReindexWhileConfigurationIsReadIntoAnItemKeepsTheIdentitiesChecked() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id = ItemUuids.pin(a);
+        FreeStyleProject z = r.createFreeStyleProject("z");
+        String taken = ItemUuids.pin(z);
+        a.setItemUuid(null); // as configuration without it is read into it
+        try {
+            ItemUuids.reindex();
+            assertEquals(id, a.getItemUuid());
+            assertSame(a, ItemUuids.get(id));
+        } finally {
+            a.setItemUuid(id);
+        }
+        a.setItemUuid(taken); // as configuration with another's is read into it, not checked yet
+        try {
+            ItemUuids.reindex(); // a found first
+            assertEquals(id, a.getItemUuid());
+            assertEquals(taken, z.getItemUuid());
+            assertSame(z, ItemUuids.get(taken));
+        } finally {
+            a.setItemUuid(id);
+        }
     }
 
     @Test
