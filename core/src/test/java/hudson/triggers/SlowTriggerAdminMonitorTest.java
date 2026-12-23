@@ -1,44 +1,67 @@
 package hudson.triggers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class SlowTriggerAdminMonitorTest {
 
+    private int originalLimit;
+    private final SlowTriggerAdminMonitor monitor = new SlowTriggerAdminMonitor();
+
+    @BeforeEach
+    void rememberLimit() {
+        originalLimit = SlowTriggerAdminMonitor.MAX_ENTRIES;
+    }
+
+    @AfterEach
+    void restoreLimit() {
+        SlowTriggerAdminMonitor.MAX_ENTRIES = originalLimit;
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {0, -1})
     void reportIgnoresNonPositiveLimits(int limit) {
-        int originalLimit = SlowTriggerAdminMonitor.MAX_ENTRIES;
-        try {
-            SlowTriggerAdminMonitor.MAX_ENTRIES = limit;
-            SlowTriggerAdminMonitor monitor = new SlowTriggerAdminMonitor();
+        SlowTriggerAdminMonitor.MAX_ENTRIES = limit;
 
-            monitor.report(TriggerDescriptor.class, "example-job", 1000L);
+        monitor.report(TriggerDescriptor.class, "example-job", 1000L);
 
-            assertTrue(monitor.getErrors().isEmpty());
-        } finally {
-            SlowTriggerAdminMonitor.MAX_ENTRIES = originalLimit;
-        }
+        assertTrue(monitor.getErrors().isEmpty());
     }
 
     @Test
-    void reportRecordsEntryWhenLimitIsPositive() {
-        int originalLimit = SlowTriggerAdminMonitor.MAX_ENTRIES;
-        try {
-            SlowTriggerAdminMonitor.MAX_ENTRIES = 1;
-            SlowTriggerAdminMonitor monitor = new SlowTriggerAdminMonitor();
+    void reportRecordsSlowTrigger() {
+        SlowTriggerAdminMonitor.MAX_ENTRIES = 2;
 
-            monitor.report(TriggerDescriptor.class, "example-job", 1000L);
+        monitor.report(TriggerDescriptor.class, "example-job", 1000L);
 
-            var entries = monitor.getErrors();
-            assertEquals(1, entries.size());
-            assertEquals("example-job", entries.get(TriggerDescriptor.class.getName()).getFullJobName());
-        } finally {
-            SlowTriggerAdminMonitor.MAX_ENTRIES = originalLimit;
-        }
+        var entries = monitor.getErrors();
+        assertEquals(1, entries.size());
+        var entry = entries.get(TriggerDescriptor.class.getName());
+        assertNotNull(entry);
+        assertEquals(TriggerDescriptor.class, entry.getTrigger());
+        assertEquals("example-job", entry.getFullJobName());
+        assertEquals(1000L, entry.getDuration());
+    }
+
+    @Test
+    void secondReportForSameTriggerUpdatesExistingEntry() {
+        SlowTriggerAdminMonitor.MAX_ENTRIES = 2;
+
+        monitor.report(TriggerDescriptor.class, "first-job", 1000L);
+        monitor.report(TriggerDescriptor.class, "second-job", 2000L);
+
+        var entries = monitor.getErrors();
+        assertEquals(1, entries.size());
+        var entry = entries.get(TriggerDescriptor.class.getName());
+        assertNotNull(entry);
+        assertEquals("second-job", entry.getFullJobName());
+        assertEquals(2000L, entry.getDuration());
     }
 }

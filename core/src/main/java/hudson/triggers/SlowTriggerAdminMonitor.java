@@ -78,8 +78,8 @@ public class SlowTriggerAdminMonitor extends AdministrativeMonitor {
                 }
                 errors.remove(oldest_trigger);
             }
-        // TODO: We do not record multiple occurrences of the same trigger; on which instance would 10 different trigger types take forever? Figure out a better presentation.
-           errors.put(trigger.getName(), new Value(trigger, fullJobName, duration));
+            // TODO: We do not record multiple occurrences of the same trigger; on which instance would 10 different trigger types take forever? Figure out a better presentation.
+            errors.put(trigger.getName(), new Value(trigger, fullJobName, duration));
         }
     }
 
