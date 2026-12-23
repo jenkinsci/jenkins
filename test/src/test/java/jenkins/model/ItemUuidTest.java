@@ -62,6 +62,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.lang.management.LockInfo;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;
@@ -1288,8 +1289,8 @@ class ItemUuidTest {
     /** Holds up writing the configuration of the job it is in, by one thread. */
     public static final class HeldUpWriting extends JobProperty<FreeStyleProject> {
         static volatile Thread writer;
-        static final CountDownLatch writing = new CountDownLatch(1);
-        static final CountDownLatch written = new CountDownLatch(1);
+        static volatile CountDownLatch writing = new CountDownLatch(1);
+        static volatile CountDownLatch written = new CountDownLatch(1);
 
         private Object writeReplace() throws InterruptedException {
             if (Thread.currentThread() == writer) {
@@ -1301,7 +1302,7 @@ class ItemUuidTest {
             return this;
         }
 
-        @TestExtension("aFolderMovedWhileAnItemInItIsPinnedWaitsForItsSave")
+        @TestExtension({"aFolderMovedWhileAnItemInItIsPinnedWaitsForItsSave", "aFolderRenamedWhileAnItemInItIsPinnedWaitsForItsSave"})
         public static final class DescriptorImpl extends JobPropertyDescriptor {}
     }
 
@@ -1401,6 +1402,114 @@ class ItemUuidTest {
                 }
             }
         }
+    }
+
+    @Test
+    void aFolderRenamedWhileAnItemInItIsPinnedWaitsForItsSave() throws Exception {
+        HookedFolder f = r.jenkins.createProject(HookedFolder.class, "f");
+        FreeStyleProject c = f.createProject(FreeStyleProject.class, "c");
+        c.addProperty(new HeldUpWriting());
+        final File from = f.getRootDir();
+        HeldUpWriting.writing = new CountDownLatch(1);
+        HeldUpWriting.written = new CountDownLatch(1);
+        FutureTask<String> pin = new FutureTask<>(() -> ItemUuids.pin(c));
+        Thread pinner = new Thread(pin, "pinner");
+        HeldUpWriting.writer = pinner;
+        pinner.start();
+        assertTrue(HeldUpWriting.writing.await(30, TimeUnit.SECONDS), "its configuration is being written, where it is");
+        FutureTask<Void> rename = new FutureTask<>(() -> {
+            f.rename("f2");
+            return null;
+        });
+        Thread renamer = new Thread(rename, "renamer");
+        renamer.start();
+        await().until(() -> rename.isDone() || renamer.getState() != Thread.State.RUNNABLE); // renamed meanwhile, or waiting to be
+        HeldUpWriting.written.countDown();
+        String id = pin.get(30, TimeUnit.SECONDS);
+        rename.get(30, TimeUnit.SECONDS);
+        assertEquals("f2/c", c.getFullName());
+        assertEquals(id, c.getItemUuid());
+        assertFalse(from.exists(), "not saved where it was renamed from");
+        assertThat(config(c), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    @Test
+    void pinningAnItemAsItIsDeletedDoesNotBringItBack() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        File dir = p.getRootDir();
+        PinsWhenDeleted.pinned.clear();
+        p.delete();
+        assertEquals(1, PinsWhenDeleted.pinned.size());
+        assertTrue(PinsWhenDeleted.pinned.get(0) instanceof IllegalArgumentException, String.valueOf(PinsWhenDeleted.pinned.get(0)));
+        assertFalse(dir.exists());
+    }
+
+    /** Pins a job as listeners are told it is deleted, its files removed. */
+    @TestExtension("pinningAnItemAsItIsDeletedDoesNotBringItBack")
+    public static final class PinsWhenDeleted extends SaveableListener {
+        static final List<Object> pinned = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void onDeleted(Saveable o, XmlFile file) {
+            if (o instanceof FreeStyleProject p) {
+                try {
+                    pinned.add(ItemUuids.pin(p));
+                } catch (Exception e) {
+                    pinned.add(e);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aSaveListenerMovingTheItemPinnedDoesNotWaitForItself() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        MovesWhenSaved.into = r.createFolder("g");
+        FutureTask<String> pin = new FutureTask<>(() -> ItemUuids.pin(a));
+        Thread pinner = new Thread(pin, "pinner");
+        pinner.setDaemon(true);
+        pinner.start();
+        String id = pin.get(30, TimeUnit.SECONDS);
+        assertEquals("g/a", a.getFullName());
+        assertEquals(id, a.getItemUuid());
+        assertSame(a, ItemUuids.get(id));
+        assertThat(config(a), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    /** Moves the job saved, once, as it is told of the save. */
+    @TestExtension("aSaveListenerMovingTheItemPinnedDoesNotWaitForItself")
+    public static final class MovesWhenSaved extends SaveableListener {
+        static volatile MockFolder into;
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            MockFolder g = into;
+            if (o instanceof FreeStyleProject p && g != null) {
+                into = null;
+                try {
+                    Items.move(p, g);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+        }
+    }
+
+    @Test
+    void anIdentityNotSavedIsKeptWhenItsFolderLoadsItAgain() throws Exception {
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        FreeStyleProject c = g.createProject(FreeStyleProject.class, "c");
+        String id;
+        try (BulkChange bc = new BulkChange(c)) {
+            id = ItemUuids.pin(c);
+        } // not committed, so not saved: the new object is loaded without it
+        g.reloadsItems = true;
+        g.doReload();
+        FreeStyleProject now = (FreeStyleProject) g.getItem("c");
+        assertNotSame(c, now);
+        assertEquals(id, now.getItemUuid());
+        assertSame(now, ItemUuids.get(id));
+        assertThat(config(now), containsString("<itemUuid>" + id + "</itemUuid>"));
     }
 
     /** Runs a hook, then fails, as the job it is in is loaded. */
@@ -1507,6 +1616,10 @@ class ItemUuidTest {
             super(parent, name);
         }
 
+        void rename(String newName) throws IOException {
+            renameTo(newName);
+        }
+
         @Override
         public void onLoad(ItemGroup<? extends Item> parent, String name) throws IOException {
             super.onLoad(parent, name);
@@ -1576,7 +1689,8 @@ class ItemUuidTest {
                 "anItemPinnedAsAFolderThatLoadsItAgainHasItKeepsItsIdentity", "anIdentityNotSavedIsSavedWhenAMoveGivesItBack",
                 "anItemWithTheIdentityOfAMovingItemElsewhereDoesNotTakeIt", "anItemPinnedWhileItIsMovedIsSavedWhereItIsMoved",
                 "anUnpinnedItemPinnedAsAFolderThatLoadsItAgainHasItKeepsTheIdentityPinned", "anItemsIdentityIsNotTakenWhileItsFolderLoadsIt",
-                "pinningADeletedOrMovedAwayObjectDoesNotBringItBack"})
+                "pinningADeletedOrMovedAwayObjectDoesNotBringItBack",
+                "aFolderRenamedWhileAnItemInItIsPinnedWaitsForItsSave", "anIdentityNotSavedIsKeptWhenItsFolderLoadsItAgain"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

@@ -149,10 +149,19 @@ public final class ItemUuids {
     }
 
     /**
-     * Items pinned (or given an identity) being saved, counted, so that a move waits for them: saved after the directory
-     * is moved, they would be saved where it was moved from. Guarded by {@link #lock}, which is notified as each is done.
+     * Items pinned (or given an identity) being saved, with the thread saving each, so that a move or rename on another
+     * thread waits for them: saved after the directory is moved, they would be saved where it was moved from. Guarded by
+     * {@link #lock}, which is notified as each is done.
      */
-    private static final Map<AbstractItem, Integer> saving = new IdentityHashMap<>();
+    private static final List<Saving> saving = new ArrayList<>();
+
+    private record Saving(AbstractItem item, Thread thread) {}
+
+    /**
+     * Items being renamed, by {@link AbstractItem#renameTo}, with the items in them pinned meanwhile, saved once the
+     * rename ends, as until then they would be saved where it is renamed from. Guarded by {@link #lock}.
+     */
+    private static final Map<Item, List<AbstractItem>> renaming = new IdentityHashMap<>();
 
     /**
      * Items being loaded again (as a folder reloaded, whose items are new objects), whose identities, and those of the
@@ -393,16 +402,61 @@ public final class ItemUuids {
     @Restricted(NoExternalUse.class)
     public static void moving(@NonNull Item item, @NonNull ItemGroup<?> destination) {
         synchronized (lock) {
-            // once pins saving it, or items in it, are done; pins after are saved once it is moved
-            while (saving.keySet().stream().anyMatch(i -> i == item || within(i, item))) {
-                try {
-                    lock.wait();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException("interrupted while waiting to move " + item.getFullName(), e);
-                }
-            }
+            awaitSaves(item); // pins after are saved once it is moved
             moving.put(item, new Move(item.getFullName(), destination, new ArrayList<>()));
+        }
+    }
+
+    /**
+     * Waits for saves of an item, or of items in it, on other threads: not on this one, as a save listener moving the
+     * item it is told of would wait for itself (its configuration is written by then). Call with {@link #lock} held.
+     */
+    private static void awaitSaves(Item item) {
+        Thread self = Thread.currentThread();
+        while (saving.stream().anyMatch(s -> s.thread() != self && (s.item() == item || within(s.item(), item)))) {
+            try {
+                lock.wait();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted while waiting to move " + item.getFullName(), e);
+            }
+        }
+    }
+
+    /**
+     * Notes that an item is being renamed, by {@link AbstractItem#renameTo}, once saves of the items in it on other
+     * threads are done; until {@link #renamed}, items in it pinned are saved once it is renamed. Call with the item's
+     * lock held.
+     */
+    @Restricted(NoExternalUse.class)
+    public static void renaming(@NonNull AbstractItem item) {
+        synchronized (lock) {
+            awaitSaves(item);
+            renaming.put(item, new ArrayList<>());
+        }
+    }
+
+    /** Notes that an item was renamed, or failed to be, and saves the items in it pinned meanwhile, where they are now. */
+    @Restricted(NoExternalUse.class)
+    public static void renamed(@NonNull AbstractItem item) {
+        List<AbstractItem> pinned = new ArrayList<>();
+        synchronized (lock) {
+            List<AbstractItem> meanwhile = renaming.remove(item);
+            if (meanwhile != null) {
+                meanwhile.stream().filter(unsaved::contains).forEach(pinned::add);
+            }
+        }
+        pinned.forEach(ItemUuids::save);
+    }
+
+    /**
+     * Notes that an item was deleted, its files removed, before anyone is told: pinning it then does not save it again.
+     * Call with the item's lock held.
+     */
+    @Restricted(NoExternalUse.class)
+    public static void deleted(@NonNull AbstractItem item) {
+        synchronized (lock) {
+            gone.add(item);
         }
     }
 
@@ -562,6 +616,7 @@ public final class ItemUuids {
         claim(item);
         if (item instanceof ItemGroup<?> group) { // its items are new objects (as a folder loads them again), not told
             List<Item> all = new ArrayList<>();
+            Map<AbstractItem, String> given = new IdentityHashMap<>();
             try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                 synchronized (lock) {
                     String prefix = item.getFullName() + '/';
@@ -570,8 +625,19 @@ public final class ItemUuids {
                         if (in != null && in.item() == e.getKey() && in.fullName().startsWith(prefix) && !in.loaded()) {
                             unindex(in.item()); // the old objects; their identities go to the new ones loaded with them
                             Item now = Jenkins.get().getItemByFullName(in.fullName());
-                            if (now != null && !indexed.containsKey(now) && e.getValue().equals(configured(now))) {
+                            if (now == null || indexed.containsKey(now)) {
+                                continue;
+                            }
+                            boolean wasUnsaved = unsaved.remove(in.item());
+                            if (e.getValue().equals(configured(now))) {
                                 index(now, e.getValue(), in.pinned());
+                                if (wasUnsaved) {
+                                    unsaved.add(now);
+                                }
+                            } else if (in.pinned() && now instanceof AbstractItem ai && !ai.isItemUuidPinned()) {
+                                // pinned but not saved (as within a BulkChange abandoned): kept, and saved
+                                index(now, e.getValue(), true);
+                                given.put(ai, e.getValue());
                             }
                         }
                     }
@@ -579,6 +645,7 @@ public final class ItemUuids {
                 }
                 Items.allItems2(ACL.SYSTEM2, group, Item.class).forEach(all::add);
             }
+            restore(given);
             // as at startup: pinned identities first
             all.stream().filter(ItemUuids::isPinned).forEach(ItemUuids::claim);
             all.stream().filter(i -> !isPinned(i)).forEach(ItemUuids::claim);
@@ -705,19 +772,47 @@ public final class ItemUuids {
      * where it is moved to. Call with {@link #lock} held; if it returns true, call {@link #doneSaving} after saving.
      */
     private static boolean startSaving(AbstractItem item) {
-        Move move = movedWith(item);
-        if (move != null) {
+        List<AbstractItem> later = savedLater(item);
+        if (later != null) {
             unsaved.add(item);
-            move.pinned().add(item);
+            later.add(item);
             return false;
         }
-        saving.merge(item, 1, Integer::sum);
+        saving.add(new Saving(item, Thread.currentThread()));
         return true;
+    }
+
+    /**
+     * Where to note an item pinned while it, or a folder it is in, is moved or renamed, to be saved once that ends.
+     * Call with {@link #lock} held.
+     *
+     * @return the list, or null if it is neither moved nor renamed
+     */
+    private static List<AbstractItem> savedLater(Item item) {
+        Move move = movedWith(item);
+        if (move != null) {
+            return move.pinned();
+        }
+        if (!renaming.isEmpty()) {
+            for (Object i = item; i instanceof Item it; i = it.getParent()) {
+                List<AbstractItem> later = renaming.get(it);
+                if (later != null) {
+                    return later;
+                }
+            }
+        }
+        return null;
     }
 
     private static void doneSaving(AbstractItem item) {
         synchronized (lock) {
-            saving.computeIfPresent(item, (k, n) -> n == 1 ? null : n - 1);
+            Thread self = Thread.currentThread();
+            for (int i = saving.size() - 1; i >= 0; i--) {
+                if (saving.get(i).item() == item && saving.get(i).thread() == self) {
+                    saving.remove(i);
+                    break;
+                }
+            }
             lock.notifyAll();
         }
     }
