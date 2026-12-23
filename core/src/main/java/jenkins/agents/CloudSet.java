@@ -29,6 +29,8 @@ import hudson.ExtensionList;
 import hudson.Functions;
 import hudson.Util;
 import hudson.model.AbstractModelObject;
+import hudson.model.Action;
+import hudson.model.Actionable;
 import hudson.model.AutoCompletionCandidates;
 import hudson.model.Describable;
 import hudson.model.Descriptor;
@@ -52,6 +54,7 @@ import java.util.logging.Logger;
 import jenkins.model.Jenkins;
 import jenkins.model.ModelObjectWithChildren;
 import jenkins.model.ModelObjectWithContextMenu;
+import jenkins.model.TransientActionFactory;
 import net.sf.json.JSONObject;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.DoNotUse;
@@ -162,6 +165,20 @@ public class CloudSet extends AbstractModelObject implements Describable<CloudSe
     @Restricted(DoNotUse.class) // stapler
     public Jenkins.CloudList getClouds() {
         return Jenkins.get().clouds;
+    }
+
+    /**
+     * Actions that plugins add to the clouds page with a {@link TransientActionFactory} of {@link CloudSet}, such as a
+     * report on all clouds, shown in its app bar.
+     */
+    @Restricted(NoExternalUse.class)
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public List<Action> getAppBarActions() {
+        List<Action> actions = new ArrayList<>();
+        for (TransientActionFactory<?> taf : TransientActionFactory.factoriesFor(CloudSet.class, Action.class)) {
+            actions.addAll(((TransientActionFactory) taf).createFor(this));
+        }
+        return actions.stream().filter(Actionable::isAppBarAction).sorted(Actionable.APP_BAR_ORDER).toList();
     }
 
     @SuppressWarnings("unused") // stapler

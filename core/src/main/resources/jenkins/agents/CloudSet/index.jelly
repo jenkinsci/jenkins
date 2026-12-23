@@ -41,6 +41,10 @@ THE SOFTWARE.
           </l:isAdmin>
         </j:if>
         <t:help href="https://www.jenkins.io/redirect/distributed-builds" />
+        <!-- pages that plugins add, such as statistics for all clouds, like the Build Queue button on the Nodes page -->
+        <j:forEach var="action" items="${it.appBarActions}">
+          <a class="jenkins-button" href="${h.getActionUrl(rootURL + '/manage/cloud', action)}">${action.displayName}</a>
+        </j:forEach>
       </l:app-bar>
       <p class="jenkins-page-description">
         <j:choose>
