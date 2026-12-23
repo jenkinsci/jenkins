@@ -275,7 +275,14 @@ public abstract class ItemGroupMixIn {
                 copy.unpinItemUuid();
             }
             add(result); // found where it is (not the object createProject made) by what saving it tells
-            copy.save();
+            try {
+                copy.save();
+            } catch (IOException | RuntimeException e) {
+                if (copy.isItemUuidPinned()) {
+                    ItemUuids.notSaved(copy); // its configuration has the source's: pinning it saves its own
+                }
+                throw e;
+            }
         } else {
             add(result);
         }

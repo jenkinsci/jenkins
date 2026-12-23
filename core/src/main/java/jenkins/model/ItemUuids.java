@@ -239,7 +239,9 @@ public final class ItemUuids {
                             throw new IllegalArgumentException(ai.getFullName() + " is not the item loaded here");
                         }
                         String reserved = reservedFor(ai);
-                        if (was != null && (was.equals(reserved) || !heldByAnother(was, ai))) {
+                        // what it replaces has the identity reserved, not one it was loaded with (as when another
+                        // was posted to it, and not saved): that is what it has once the move or reload ends
+                        if (was != null && (reserved == null ? !heldByAnother(was, ai) : was.equals(reserved))) {
                             index(ai, was, true);
                             if (!unsaved.remove(ai)) {
                                 return was; // saved with it already
@@ -623,16 +625,17 @@ public final class ItemUuids {
             Map<AbstractItem, String> given = new IdentityHashMap<>();
             try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                 synchronized (lock) {
-                    String prefix = item.getFullName() + '/';
                     for (Map.Entry<Item, String> e : new ArrayList<>(indexed.entrySet())) {
                         Entry in = items.get(e.getValue());
                         if (in != null && in.item() != e.getKey() && within(e.getKey(), item)) {
                             indexed.remove(e.getKey()); // what replaces it was pinned meanwhile (see reservedOnReload)
                             continue;
                         }
-                        if (in != null && in.item() == e.getKey() && in.fullName().startsWith(prefix) && !in.loaded()) {
+                        // in it by object, not by the name indexed, which may be older (as when it is loaded again
+                        // while it is renamed, before its items are told)
+                        if (in != null && in.item() == e.getKey() && within(in.item(), item) && !in.loaded()) {
                             unindex(in.item()); // the old objects; their identities go to the new ones loaded with them
-                            Item now = Jenkins.get().getItemByFullName(in.fullName());
+                            Item now = Jenkins.get().getItemByFullName(in.item().getFullName());
                             if (now == null || indexed.containsKey(now)) {
                                 continue;
                             }
@@ -755,9 +758,10 @@ public final class ItemUuids {
                 String name = item.getFullName();
                 for (Map.Entry<Item, String> e : indexed.entrySet()) {
                     Entry in = items.get(e.getValue());
-                    if (in != null && in.item() == e.getKey() && in.item() != item && in.pinned() && in.fullName().equals(name)
+                    if (in != null && in.item() == e.getKey() && in.item() != item && in.pinned() && in.item().getFullName().equals(name)
                             && within(in.item(), folder) && !in.loaded()) {
-                        return e.getValue();
+                        // unless loaded with another pinned identity (as edited on disk), which it keeps, as reloaded does
+                        return !item.isItemUuidPinned() || e.getValue().equals(item.getConfiguredItemUuid()) ? e.getValue() : null;
                     }
                 }
             }
@@ -795,6 +799,13 @@ public final class ItemUuids {
             }
         }
         return false;
+    }
+
+    /** Whether another object is loaded where an item is (see {@link #loadedInstead}). Call with {@link #lock} held. */
+    private static boolean replacedHere(Item item) {
+        try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+            return loadedInstead(item) != null;
+        }
     }
 
     /** The item indexed under an identity, or null. Call with {@link #lock} held. */
@@ -945,8 +956,9 @@ public final class ItemUuids {
     private static void save(AbstractItem item) {
         synchronized (item) { // so what is noted is what was saved, not an identity given it meanwhile
             synchronized (lock) {
-                if (isGone(item)) {
-                    return; // deleted meanwhile (as by a listener to an earlier save): not brought back
+                if (isGone(item) || replacedHere(item)) {
+                    return; // deleted meanwhile (as by a listener to an earlier save), not brought back, or loaded
+                    // again, not saved over the object loaded instead (which its identity is passed to)
                 }
                 if (!startSaving(item)) {
                     return; // once moved
