@@ -50,12 +50,15 @@ import hudson.util.FormApply;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Future;
 import jenkins.model.Jenkins;
+import jenkins.model.Tab;
 import net.sf.json.JSONObject;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.DoNotUse;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.HttpRedirect;
 import org.kohsuke.stapler.HttpResponse;
@@ -295,6 +298,14 @@ public abstract class Cloud extends Actionable implements ExtensionPoint, Descri
 
     public String getIcon() {
         return "symbol-cloud";
+    }
+
+    /**
+     * The tabs of the cloud's page, on the experimental agent page.
+     */
+    @Restricted(NoExternalUse.class)
+    public List<Tab> getCloudTabs() {
+        return getActions(Tab.class).stream().filter(e -> e.getIconFileName() != null).toList();
     }
 
     public String getIconClassName() {
