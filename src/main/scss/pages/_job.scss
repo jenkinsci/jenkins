@@ -340,8 +340,16 @@
     height: 1.5rem;
   }
 
-  &__title {
+  &__text {
     flex-grow: 1;
+  }
+
+  &__reason {
+    margin-top: 0.25rem;
+
+    p {
+      margin: 0;
+    }
   }
 
   form {
