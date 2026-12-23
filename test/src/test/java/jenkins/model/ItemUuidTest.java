@@ -59,6 +59,7 @@ import hudson.security.ACL;
 import hudson.security.ACLContext;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
 import java.lang.management.LockInfo;
@@ -1130,6 +1131,44 @@ class ItemUuidTest {
     }
 
     @Test
+    void anItemThatFailsToReloadAfterItIsReadIsNotSaved() throws Exception {
+        String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        String had = ItemUuids.pin(p);
+        Path config = Items.getConfigFile(p).getFile().toPath();
+        String onDisk = Files.readString(config).replace(had, taken);
+        Files.writeString(config, onDisk);
+        Files.createDirectories(p.getBuildDir().toPath().resolve("legacyIds").resolve("x")); // which Job.onLoad fails to delete
+        assertThrows(IOException.class, p::doReload);
+        assertEquals(had, p.getItemUuid(), "as it was");
+        assertEquals(onDisk, Files.readString(config), "what failed to load is not overwritten");
+        assertSame(r.jenkins.getItem("q"), ItemUuids.get(taken));
+        assertSame(p, ItemUuids.get(had));
+    }
+
+    @Test
+    void anItemWithTheIdentityOfAMovingItemElsewhereDoesNotTakeIt() throws Exception {
+        MockFolder f = r.createFolder("f");
+        FreeStyleProject a = f.createProject(FreeStyleProject.class, "a");
+        String id = ItemUuids.pin(a);
+        MockFolder h = r.createFolder("h");
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        AtomicReference<String> pinned = new AtomicReference<>();
+        String xml = config(a);
+        g.beforeAdd = () -> { // an item of the same name, with its identity, loaded and pinned elsewhere while it moves
+            File dir = new File(h.getRootDir(), "jobs/a");
+            Files.createDirectories(dir.toPath());
+            Files.writeString(dir.toPath().resolve("config.xml"), xml);
+            pinned.set(ItemUuids.pin(Items.load(h, dir)));
+            return null;
+        };
+        FreeStyleProject moved = Items.move(a, g);
+        assertNotEquals(id, pinned.get());
+        assertEquals(id, moved.getItemUuid());
+        assertSame(moved, ItemUuids.get(id));
+    }
+
+    @Test
     void theIdentityAnItemAnswersWithIsTheOneChecked() throws Exception {
         String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
         FreeStyleProject a = r.createFreeStyleProject("a");
@@ -1228,7 +1267,8 @@ class ItemUuidTest {
                 "anIdentityPinnedButNotSavedIsKeptWhenMovedToAFolderThatLoadsItAgain",
                 "anItemMadeWhereAnItemInAMovedFolderWasDoesNotTakeItsIdentity", "theItemsInAFolderMovedToAFolderThatLoadsItAgainKeepTheirIdentities",
                 "anItemMadeInAFolderMadeWhereAMovedFolderWasDoesNotGiveItsIdentityToTheMovedFoldersItem",
-                "anItemPinnedAsAFolderThatLoadsItAgainHasItKeepsItsIdentity", "anIdentityNotSavedIsSavedWhenAMoveGivesItBack"})
+                "anItemPinnedAsAFolderThatLoadsItAgainHasItKeepsItsIdentity", "anIdentityNotSavedIsSavedWhenAMoveGivesItBack",
+                "anItemWithTheIdentityOfAMovingItemElsewhereDoesNotTakeIt"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

@@ -130,10 +130,19 @@ public final class ItemUuids {
     private static final Set<Item> unsaved = Collections.newSetFromMap(new WeakHashMap<>());
 
     /**
-     * Items being moved, which are not found by name meanwhile, nor replaced by what is, with their full names before.
-     * Guarded by {@link #lock}.
+     * Items being moved, which are not found by name meanwhile, nor replaced by what is, with where they are moved from
+     * and to. Guarded by {@link #lock}.
      */
-    private static final Map<Item, String> moving = new IdentityHashMap<>();
+    private static final Map<Item, Move> moving = new IdentityHashMap<>();
+
+    /** @param fullName an item's full name before it is moved */
+    private record Move(String fullName, ItemGroup<?> destination) {
+        /** The full name an item in the moved item (or the moved item itself), indexed by this one, has once moved. */
+        String to(Item moved, String indexed) {
+            String folder = destination.getFullName();
+            return (folder.isEmpty() ? "" : folder + '/') + moved.getName() + indexed.substring(fullName.length());
+        }
+    }
 
     /**
      * Held while an identity is checked and indexed, so that two items cannot both take one. Taken after an item's own
@@ -308,9 +317,9 @@ public final class ItemUuids {
 
     /** Notes that an item is being moved, by {@link hudson.model.Items#move}; until {@link #moved}, it keeps its identity. */
     @Restricted(NoExternalUse.class)
-    public static void moving(@NonNull Item item) {
+    public static void moving(@NonNull Item item, @NonNull ItemGroup<?> destination) {
         synchronized (lock) {
-            moving.put(item, item.getFullName());
+            moving.put(item, new Move(item.getFullName(), destination));
         }
     }
 
@@ -324,7 +333,7 @@ public final class ItemUuids {
     public static void moved(@NonNull Item item, @CheckForNull Item moved) {
         Map<AbstractItem, String> given = new IdentityHashMap<>();
         synchronized (lock) {
-            String was = moving.remove(item);
+            Move move = moving.remove(item);
             if (moved == null || moved == item) {
                 return;
             }
@@ -338,7 +347,7 @@ public final class ItemUuids {
                 from = entry.fullName() + '/';
                 pass(item, moved, id, entry, given);
             } else if (entry.item() == moved) { // pinned meanwhile, as what replaces it (see replacing)
-                from = (was != null ? was : item.getFullName()) + '/';
+                from = (move != null ? move.fullName() : item.getFullName()) + '/';
                 indexed.remove(item);
                 if (unsaved.remove(item)) {
                     unsaved.add(moved);
@@ -480,20 +489,40 @@ public final class ItemUuids {
 
     /**
      * Whether an item has a pinned identity of an item being moved (or in a folder being moved) because it is what
-     * replaces it: its new folder made a new object of it, loaded with that identity, before the move ends. Pinning it
-     * then keeps that identity, rather than giving it another that the move would take back. Call with {@link #lock} held.
+     * replaces it: its new folder made a new object of it, loaded with that identity, where the move puts it, before
+     * the move ends. Pinning it then keeps that identity, rather than giving it another that the move would take back.
+     * Call with {@link #lock} held.
      */
     private static boolean replacing(String id, AbstractItem item) {
         Entry entry = items.get(id);
-        if (entry == null || entry.item() == item || !entry.pinned() || !entry.item().getName().equals(item.getName())) {
+        if (entry == null || entry.item() == item || !entry.pinned() || !id.equals(item.getConfiguredItemUuid())) {
             return false;
         }
         for (Object i = entry.item(); i instanceof Item it; i = it.getParent()) {
-            if (moving.containsKey(it)) {
-                return id.equals(item.getConfiguredItemUuid());
+            Move move = moving.get(it);
+            if (move != null) {
+                String indexed = entry.fullName();
+                return (indexed.equals(move.fullName()) || indexed.startsWith(move.fullName() + '/'))
+                        && item.getFullName().equals(move.to(it, indexed)); // not another item given its identity elsewhere
             }
         }
         return false;
+    }
+
+    /**
+     * Indexes an item that failed to be reloaded under the identity it had, without giving it another or saving it,
+     * as it may be only partly loaded. Call with the item's lock held.
+     */
+    @Restricted(NoExternalUse.class)
+    public static void notReloaded(@NonNull AbstractItem item) {
+        try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+            synchronized (lock) {
+                String id = item.getConfiguredItemUuid();
+                if (!heldByAnother(id, item)) {
+                    index(item, id, item.isItemUuidPinned());
+                }
+            }
+        }
     }
 
     /**

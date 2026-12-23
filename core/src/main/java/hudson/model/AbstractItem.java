@@ -1125,8 +1125,9 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
         checkPermission(CONFIGURE);
 
         // try to reflect the changes by reloading
+        UUID uuid;
         synchronized (this) { // as ItemUuids.pin is
-            UUID uuid = itemUuid;
+            uuid = itemUuid;
             itemUuid = null; // as the configuration on disk has it, which an absent field does not change
             try {
                 getConfigFile().unmarshal(this);
@@ -1143,9 +1144,14 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
         }
         try {
             Items.runWhileUpdatingByXml(() -> onLoad(getParent(), getParent().getItemName(getRootDir(), this)));
-        } finally {
-            ItemUuids.reloaded(this); // its identity may have changed on disk; and a folder's items are new objects
+        } catch (IOException | RuntimeException | Error e) {
+            synchronized (this) { // only partly loaded: the identity it had, checked, not one read from disk, and not saved
+                itemUuid = uuid;
+                ItemUuids.notReloaded(this);
+            }
+            throw e;
         }
+        ItemUuids.reloaded(this); // its identity may have changed on disk; and a folder's items are new objects
         Jenkins.get().rebuildDependencyGraphAsync();
     }
 

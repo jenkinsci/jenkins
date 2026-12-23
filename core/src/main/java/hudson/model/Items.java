@@ -612,7 +612,7 @@ public class Items {
         FileUtils.forceMkdir(destDir.getParentFile());
         FileUtils.moveDirectory(item.getRootDir(), destDir);
         I newItem = null;
-        ItemUuids.moving(item); // out of its old folder before it is in its new one
+        ItemUuids.moving(item, destination); // out of its old folder before it is in its new one
         try {
             oldParent.remove(item);
             newItem = destination.add(item, name);
