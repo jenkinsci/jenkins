@@ -1624,6 +1624,48 @@ class ItemUuidTest {
         assertThat(config(now), containsString("<itemUuid>" + id + "</itemUuid>"));
     }
 
+    @Test
+    void anItemDeletedBeforeItsDeferredSaveIsNotBroughtBack() throws Exception {
+        HookedFolder f = r.jenkins.createProject(HookedFolder.class, "f");
+        FreeStyleProject a = f.createProject(FreeStyleProject.class, "a");
+        FreeStyleProject b = f.createProject(FreeStyleProject.class, "b");
+        List<String> pinned = new ArrayList<>();
+        f.whileRenamed = () -> { // saved once it is renamed
+            pinned.add(ItemUuids.pin(a));
+            pinned.add(ItemUuids.pin(b));
+            return null;
+        };
+        DeletesWhenSaved.saved = a;
+        DeletesWhenSaved.deleted = b;
+        f.rename("f2");
+        assertEquals(2, pinned.size());
+        assertNull(DeletesWhenSaved.saved, "a saved");
+        assertNull(f.getItem("b"));
+        assertFalse(b.getRootDir().exists(), "b not saved again once deleted");
+        assertThat(config(a), containsString("<itemUuid>" + pinned.get(0) + "</itemUuid>"));
+    }
+
+    /** Deletes one job as another is saved, once. */
+    @TestExtension("anItemDeletedBeforeItsDeferredSaveIsNotBroughtBack")
+    public static final class DeletesWhenSaved extends SaveableListener {
+        static volatile FreeStyleProject saved;
+        static volatile FreeStyleProject deleted;
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            FreeStyleProject d = deleted;
+            if (o == saved && d != null) {
+                saved = null;
+                deleted = null;
+                try {
+                    d.delete();
+                } catch (IOException | InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+    }
+
     /** Runs a hook, then fails, as the job it is in is loaded. */
     public static final class FailsToLoad extends JobProperty<FreeStyleProject> {
         static volatile HookedFolder.Callable hook;
@@ -1723,6 +1765,7 @@ class ItemUuidTest {
         transient boolean reloads;
         transient Callable afterLoad;
         transient boolean reloadsItems;
+        transient Callable whileRenamed;
 
         HookedFolder(ItemGroup<?> parent, String name) {
             super(parent, name);
@@ -1730,6 +1773,20 @@ class ItemUuidTest {
 
         void rename(String newName) throws IOException {
             renameTo(newName);
+        }
+
+        @Override
+        protected void doSetName(String name) {
+            Callable hook = whileRenamed; // with the rename noted, before its directory is moved
+            whileRenamed = null;
+            if (hook != null) {
+                try {
+                    hook.call();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            super.doSetName(name);
         }
 
         @Override
@@ -1804,7 +1861,7 @@ class ItemUuidTest {
                 "pinningADeletedOrMovedAwayObjectDoesNotBringItBack",
                 "aFolderRenamedWhileAnItemInItIsPinnedWaitsForItsSave", "anIdentityNotSavedIsKeptWhenItsFolderLoadsItAgain",
                 "aFolderRenamedWhileASaveListenerPinsItDoesNotDeadlock", "anItemPinnedAsItsFolderLoadsItAgainKeepsItsIdentity",
-                "anIdentityNotSavedIsKeptWhenAFolderMovedLoadsItAgain"})
+                "anIdentityNotSavedIsKeptWhenAFolderMovedLoadsItAgain", "anItemDeletedBeforeItsDeferredSaveIsNotBroughtBack"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

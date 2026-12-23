@@ -945,6 +945,9 @@ public final class ItemUuids {
     private static void save(AbstractItem item) {
         synchronized (item) { // so what is noted is what was saved, not an identity given it meanwhile
             synchronized (lock) {
+                if (isGone(item)) {
+                    return; // deleted meanwhile (as by a listener to an earlier save): not brought back
+                }
                 if (!startSaving(item)) {
                     return; // once moved
                 }
