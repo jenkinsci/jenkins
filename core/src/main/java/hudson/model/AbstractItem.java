@@ -410,23 +410,24 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
         final ItemGroup parent = getParent();
         String oldName = this.name;
         String oldFullName = getFullName();
-        synchronized (parent) {
-            synchronized (this) {
-                // sanity check
-                if (newName == null)
-                    throw new IllegalArgumentException("New name is not given");
+        // before the locks below: a save it waits for may need them (as a save listener pinning this item)
+        ItemUuids.renaming(this); // items in it pinned meanwhile are saved once it is renamed
+        try {
+            synchronized (parent) {
+                synchronized (this) {
+                    // sanity check
+                    if (newName == null)
+                        throw new IllegalArgumentException("New name is not given");
 
-                // noop?
-                if (this.name.equals(newName))
-                    return;
+                    // noop?
+                    if (this.name.equals(newName))
+                        return;
 
-                // the lookup is case insensitive, so we should not fail if this item was the “existing” one
-                // to allow people to rename "Foo" to "foo", for example.
-                // see http://www.nabble.com/error-on-renaming-project-tt18061629.html
-                Items.verifyItemDoesNotAlreadyExist(parent, newName, this);
+                    // the lookup is case insensitive, so we should not fail if this item was the “existing” one
+                    // to allow people to rename "Foo" to "foo", for example.
+                    // see http://www.nabble.com/error-on-renaming-project-tt18061629.html
+                    Items.verifyItemDoesNotAlreadyExist(parent, newName, this);
 
-                ItemUuids.renaming(this); // items in it pinned meanwhile are saved once it is renamed
-                try {
                     // Kept to the directory move only: the fallback copy below overwrites, so nothing may
                     // write into either root directory meanwhile, and no parent/plugin code may run here.
                     synchronized (getRenameLock()) {
@@ -522,10 +523,10 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
                     }
 
                     parent.onRenamed(this, oldName, newName);
-                } finally {
-                    ItemUuids.renamed(this);
                 }
             }
+        } finally {
+            ItemUuids.renamed(this);
         }
         ItemListener.fireLocationChange(this, oldFullName);
     }

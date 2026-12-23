@@ -1302,7 +1302,8 @@ class ItemUuidTest {
             return this;
         }
 
-        @TestExtension({"aFolderMovedWhileAnItemInItIsPinnedWaitsForItsSave", "aFolderRenamedWhileAnItemInItIsPinnedWaitsForItsSave"})
+        @TestExtension({"aFolderMovedWhileAnItemInItIsPinnedWaitsForItsSave", "aFolderRenamedWhileAnItemInItIsPinnedWaitsForItsSave",
+                "aFolderRenamedWhileASaveListenerPinsItDoesNotDeadlock"})
         public static final class DescriptorImpl extends JobPropertyDescriptor {}
     }
 
@@ -1512,6 +1513,117 @@ class ItemUuidTest {
         assertThat(config(now), containsString("<itemUuid>" + id + "</itemUuid>"));
     }
 
+    @Test
+    void aFolderRenamedWhileASaveListenerPinsItDoesNotDeadlock() throws Exception {
+        HookedFolder f = r.jenkins.createProject(HookedFolder.class, "f");
+        FreeStyleProject c = f.createProject(FreeStyleProject.class, "c");
+        c.addProperty(new HeldUpWriting());
+        HeldUpWriting.writing = new CountDownLatch(1);
+        HeldUpWriting.written = new CountDownLatch(1);
+        PinsFolderWhenSaved.pinned.set(null);
+        PinsFolderWhenSaved.folder = f;
+        FutureTask<String> pin = new FutureTask<>(() -> ItemUuids.pin(c));
+        Thread pinner = new Thread(pin, "pinner");
+        pinner.setDaemon(true);
+        HeldUpWriting.writer = pinner;
+        pinner.start();
+        assertTrue(HeldUpWriting.writing.await(30, TimeUnit.SECONDS), "its configuration is being written");
+        FutureTask<Void> rename = new FutureTask<>(() -> {
+            f.rename("f2");
+            return null;
+        });
+        Thread renamer = new Thread(rename, "renamer");
+        renamer.setDaemon(true);
+        renamer.start();
+        await().until(() -> rename.isDone() || renamer.getState() != Thread.State.RUNNABLE); // waiting for the save
+        HeldUpWriting.written.countDown();
+        String id = pin.get(30, TimeUnit.SECONDS);
+        rename.get(30, TimeUnit.SECONDS);
+        Object folderId = PinsFolderWhenSaved.pinned.get();
+        assertTrue(folderId instanceof String, "the folder pinned, not waited for: " + folderId);
+        assertEquals("f2/c", c.getFullName());
+        assertEquals(folderId, f.getItemUuid());
+        assertEquals(id, c.getItemUuid());
+        assertThat(config(f), containsString("<itemUuid>" + folderId + "</itemUuid>"));
+        assertThat(config(c), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    /**
+     * Pins the folder of the job saved, once, as it is told of the save: on another thread, given a while to, so that
+     * the test fails rather than hangs if it cannot take the folder's lock.
+     */
+    @TestExtension("aFolderRenamedWhileASaveListenerPinsItDoesNotDeadlock")
+    public static final class PinsFolderWhenSaved extends SaveableListener {
+        static volatile HookedFolder folder;
+        static final AtomicReference<Object> pinned = new AtomicReference<>();
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            HookedFolder f = folder;
+            if (o instanceof FreeStyleProject p && f != null && p.getParent() == f) {
+                folder = null;
+                FutureTask<String> pin = new FutureTask<>(() -> ItemUuids.pin(f));
+                Thread pinner = new Thread(pin, "folder pinner");
+                pinner.setDaemon(true);
+                pinner.start();
+                try {
+                    pinned.set(pin.get(10, TimeUnit.SECONDS));
+                } catch (Exception e) {
+                    pinned.set(e);
+                }
+            }
+        }
+    }
+
+    @Test
+    void anItemPinnedAsItsFolderLoadsItAgainKeepsItsIdentity() throws Exception {
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        FreeStyleProject c = g.createProject(FreeStyleProject.class, "c");
+        String id = ItemUuids.pin(c);
+        FreeStyleProject d = g.createProject(FreeStyleProject.class, "d");
+        String notSaved;
+        try (BulkChange bc = new BulkChange(d)) {
+            notSaved = ItemUuids.pin(d);
+        } // not committed: the new object is loaded without it
+        g.reloadsItems = true;
+        List<String> pinned = new ArrayList<>();
+        g.afterLoad = () -> { // the new objects, before they are indexed
+            pinned.add(ItemUuids.pin(g.getItem("c")));
+            pinned.add(ItemUuids.pin(g.getItem("d")));
+            return null;
+        };
+        g.doReload();
+        FreeStyleProject nowC = (FreeStyleProject) g.getItem("c");
+        FreeStyleProject nowD = (FreeStyleProject) g.getItem("d");
+        assertNotSame(c, nowC);
+        assertNotSame(d, nowD);
+        assertEquals(List.of(id, notSaved), pinned);
+        assertEquals(id, nowC.getItemUuid());
+        assertSame(nowC, ItemUuids.get(id));
+        assertEquals(notSaved, nowD.getItemUuid());
+        assertSame(nowD, ItemUuids.get(notSaved));
+        assertThat(config(nowD), containsString("<itemUuid>" + notSaved + "</itemUuid>"));
+    }
+
+    @Test
+    void anIdentityNotSavedIsKeptWhenAFolderMovedLoadsItAgain() throws Exception {
+        HookedFolder f = r.jenkins.createProject(HookedFolder.class, "f");
+        FreeStyleProject c = f.createProject(FreeStyleProject.class, "c");
+        String id;
+        try (BulkChange bc = new BulkChange(c)) {
+            id = ItemUuids.pin(c);
+        } // not committed: the new object is loaded without it
+        MockFolder g = r.createFolder("g");
+        f.reloadsItems = true; // as it is loaded where it is moved to, keeping its own object
+        assertSame(f, Items.move(f, g));
+        FreeStyleProject now = (FreeStyleProject) f.getItem("c");
+        assertNotSame(c, now);
+        assertEquals("g/f/c", now.getFullName());
+        assertEquals(id, now.getItemUuid());
+        assertSame(now, ItemUuids.get(id));
+        assertThat(config(now), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
     /** Runs a hook, then fails, as the job it is in is loaded. */
     public static final class FailsToLoad extends JobProperty<FreeStyleProject> {
         static volatile HookedFolder.Callable hook;
@@ -1690,7 +1802,9 @@ class ItemUuidTest {
                 "anItemWithTheIdentityOfAMovingItemElsewhereDoesNotTakeIt", "anItemPinnedWhileItIsMovedIsSavedWhereItIsMoved",
                 "anUnpinnedItemPinnedAsAFolderThatLoadsItAgainHasItKeepsTheIdentityPinned", "anItemsIdentityIsNotTakenWhileItsFolderLoadsIt",
                 "pinningADeletedOrMovedAwayObjectDoesNotBringItBack",
-                "aFolderRenamedWhileAnItemInItIsPinnedWaitsForItsSave", "anIdentityNotSavedIsKeptWhenItsFolderLoadsItAgain"})
+                "aFolderRenamedWhileAnItemInItIsPinnedWaitsForItsSave", "anIdentityNotSavedIsKeptWhenItsFolderLoadsItAgain",
+                "aFolderRenamedWhileASaveListenerPinsItDoesNotDeadlock", "anItemPinnedAsItsFolderLoadsItAgainKeepsItsIdentity",
+                "anIdentityNotSavedIsKeptWhenAFolderMovedLoadsItAgain"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

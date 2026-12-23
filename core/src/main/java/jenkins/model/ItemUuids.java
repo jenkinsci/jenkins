@@ -425,8 +425,8 @@ public final class ItemUuids {
 
     /**
      * Notes that an item is being renamed, by {@link AbstractItem#renameTo}, once saves of the items in it on other
-     * threads are done; until {@link #renamed}, items in it pinned are saved once it is renamed. Call with the item's
-     * lock held.
+     * threads are done; until {@link #renamed}, items in it pinned are saved once it is renamed. Call without the
+     * item's lock or its folder's: a save waited for may need them (as a save listener pinning the item).
      */
     @Restricted(NoExternalUse.class)
     public static void renaming(@NonNull AbstractItem item) {
@@ -495,16 +495,20 @@ public final class ItemUuids {
      * Call with {@link #lock} held.
      */
     private static void passOn(Item item, @CheckForNull Item moved, @CheckForNull Move move, Map<AbstractItem, String> given) {
-        if (moved == null || moved == item) {
+        if (moved == null) {
             return;
         }
         String id = indexed.get(item);
         Entry entry = id == null ? null : items.get(id);
-        if (entry == null) {
-            return;
-        }
         String from;
-        if (entry.item() == item) {
+        if (moved == item) { // kept, with its identity; the items in it may still be new objects (as its onLoad may make)
+            if (move == null) {
+                return;
+            }
+            from = move.fullName() + '/';
+        } else if (entry == null) {
+            return;
+        } else if (entry.item() == item) {
             from = entry.fullName() + '/';
             pass(item, moved, id, entry, given);
         } else if (entry.item() == moved) { // pinned meanwhile, as what replaces it (see replacing)
@@ -622,6 +626,10 @@ public final class ItemUuids {
                     String prefix = item.getFullName() + '/';
                     for (Map.Entry<Item, String> e : new ArrayList<>(indexed.entrySet())) {
                         Entry in = items.get(e.getValue());
+                        if (in != null && in.item() != e.getKey() && within(e.getKey(), item)) {
+                            indexed.remove(e.getKey()); // what replaces it was pinned meanwhile (see reservedOnReload)
+                            continue;
+                        }
                         if (in != null && in.item() == e.getKey() && in.fullName().startsWith(prefix) && !in.loaded()) {
                             unindex(in.item()); // the old objects; their identities go to the new ones loaded with them
                             Item now = Jenkins.get().getItemByFullName(in.fullName());
@@ -697,13 +705,15 @@ public final class ItemUuids {
     /**
      * The pinned identity of an item being moved (or in a folder being moved) that an item replaces: its new folder
      * made a new object of it, where the move puts it, before the move ends. Pinning it then gives it that identity,
-     * rather than another that the move would take back. Call with {@link #lock} held.
+     * rather than another that the move would take back. So too for an item a folder loaded again made a new object
+     * of (see {@link #reservedOnReload}). Call with {@link #lock} held, as {@link ACL#SYSTEM2}.
      *
      * @return the identity, or null if the item replaces none
      */
     private static String reservedFor(AbstractItem item) {
-        if (moving.isEmpty()) {
-            return null;
+        String reloaded = reservedOnReload(item);
+        if (reloaded != null || moving.isEmpty()) {
+            return reloaded;
         }
         String name = item.getFullName();
         for (Map.Entry<Item, Move> m : moving.entrySet()) {
@@ -723,6 +733,32 @@ public final class ItemUuids {
                 if (in != null && in.item() == e.getKey() && in.item() != item && in.pinned() && in.fullName().equals(from)
                         && (in.item() == it || within(in.item(), it))) {
                     return e.getValue();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The pinned identity of the item an item replaces while a folder it is in is loaded again (as one whose
+     * {@code onLoad} makes new objects of its items, and pins one before they are indexed): the old object's, at the
+     * same full name, no longer loaded. Call with {@link #lock} held, as {@link ACL#SYSTEM2}.
+     *
+     * @return the identity, or null if the item replaces none
+     */
+    private static String reservedOnReload(AbstractItem item) {
+        if (reloading.isEmpty()) {
+            return null;
+        }
+        for (ItemGroup<?> g = item.getParent(); g instanceof Item folder; g = folder.getParent()) {
+            if (reloading.contains(folder)) {
+                String name = item.getFullName();
+                for (Map.Entry<Item, String> e : indexed.entrySet()) {
+                    Entry in = items.get(e.getValue());
+                    if (in != null && in.item() == e.getKey() && in.item() != item && in.pinned() && in.fullName().equals(name)
+                            && within(in.item(), folder) && !in.loaded()) {
+                        return e.getValue();
+                    }
                 }
             }
         }
