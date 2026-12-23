@@ -272,15 +272,25 @@ class AsyncPeriodicWorkConcurrencyTest {
     void pendingHandoffLoggingFailureResetsRunningState() throws Exception {
         CountDownLatch firstEntered = new CountDownLatch(1);
         CountDownLatch releaseFirst = new CountDownLatch(1);
+        CountDownLatch handoffEntered = new CountDownLatch(1);
+        CountDownLatch allowHandoffThrow = new CountDownLatch(1);
         CountDownLatch recoveredCompleted = new CountDownLatch(1);
-        AtomicBoolean throwOnSlowLog = new AtomicBoolean();
+        AtomicBoolean failNextSlowLog = new AtomicBoolean();
         AtomicInteger executions = new AtomicInteger();
         AtomicReference<Thread> firstWorker = new AtomicReference<>();
+        AtomicReference<Thread> recoveredWorker = new AtomicReference<>();
 
         TestAsyncPeriodicWork work = new TestAsyncPeriodicWork(true) {
             @Override
             protected Level getSlowLoggingLevel() {
-                if (throwOnSlowLog.get()) {
+                if (failNextSlowLog.compareAndSet(true, false)) {
+                    handoffEntered.countDown();
+                    try {
+                        assertTrue(allowHandoffThrow.await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
                     throw new IllegalStateException("simulated logging failure");
                 }
                 return super.getSlowLoggingLevel();
@@ -293,28 +303,49 @@ class AsyncPeriodicWorkConcurrencyTest {
                     firstEntered.countDown();
                     assertTrue(releaseFirst.await(5, TimeUnit.SECONDS));
                 } else {
+                    recoveredWorker.set(Thread.currentThread());
                     recoveredCompleted.countDown();
                 }
             }
         };
 
-        work.doRun();
-        assertTrue(firstEntered.await(5, TimeUnit.SECONDS));
+        try {
+            work.doRun();
+            assertTrue(firstEntered.await(5, TimeUnit.SECONDS));
 
-        // Queue a pending run while getSlowLoggingLevel() still succeeds
-        work.doRun();
+            // Queue a pending run while getSlowLoggingLevel() still succeeds
+            work.doRun();
 
-        // Force the pending handoff log call to throw before startWorker()
-        throwOnSlowLog.set(true);
-        releaseFirst.countDown();
-        firstWorker.get().join(5000);
-        assertFalse(firstWorker.get().isAlive());
+            // Force the pending handoff log call to pause and then throw before startWorker()
+            failNextSlowLog.set(true);
+            releaseFirst.countDown();
+            assertTrue(handoffEntered.await(5, TimeUnit.SECONDS));
 
-        // Clear the fault and verify the instance is not stuck with running=true
-        throwOnSlowLog.set(false);
-        work.doRun();
-        assertTrue(recoveredCompleted.await(5, TimeUnit.SECONDS));
-        assertEquals(2, executions.get());
+            // Concurrent doRun() during the handoff window sets pending = true while running == true
+            work.doRun();
+
+            allowHandoffThrow.countDown();
+            firstWorker.get().join(5000);
+            assertFalse(firstWorker.get().isAlive());
+
+            // Subsequent independent invocation must execute once, with no stale pending follow-up
+            work.doRun();
+            assertTrue(recoveredCompleted.await(5, TimeUnit.SECONDS));
+            recoveredWorker.get().join(5000);
+            assertFalse(recoveredWorker.get().isAlive());
+            assertEquals(2, executions.get());
+        } finally {
+            releaseFirst.countDown();
+            allowHandoffThrow.countDown();
+            Thread w1 = firstWorker.get();
+            if (w1 != null) {
+                w1.join(5000);
+            }
+            Thread w2 = recoveredWorker.get();
+            if (w2 != null) {
+                w2.join(5000);
+            }
+        }
     }
 
     @Test

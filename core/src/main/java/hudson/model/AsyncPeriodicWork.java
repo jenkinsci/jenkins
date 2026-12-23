@@ -100,13 +100,19 @@ public abstract class AsyncPeriodicWork extends PeriodicWork {
             }
             if (alreadyRunning) {
                 if (queueIfAlreadyRunning()) {
-                    logger.log(this.getSlowLoggingLevel(), "Scheduling another run of {0} since it is already running", name);
+                    boolean queued;
                     synchronized (lock) {
                         if (running) {
                             pending = true;
-                            return;
+                            queued = true;
+                        } else {
+                            running = true;
+                            queued = false;
                         }
-                        running = true;
+                    }
+                    if (queued) {
+                        logger.log(this.getSlowLoggingLevel(), "Scheduling another run of {0} since it is already running", name);
+                        return;
                     }
                 } else {
                     logger.log(this.getSlowLoggingLevel(), "{0} thread is still running. Execution aborted.", name);
@@ -163,6 +169,7 @@ public abstract class AsyncPeriodicWork extends PeriodicWork {
                         } catch (Throwable t) {
                             synchronized (lock) {
                                 running = false;
+                                pending = false;
                             }
                             LogRecord lr = new LogRecord(this.getErrorLoggingLevel(), "{0} thread failed with error");
                             lr.setThrown(t);
@@ -176,6 +183,7 @@ public abstract class AsyncPeriodicWork extends PeriodicWork {
         } catch (Throwable t) {
             synchronized (lock) {
                 running = false;
+                pending = false;
             }
             throw t;
         }
