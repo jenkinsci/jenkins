@@ -67,6 +67,7 @@ import jenkins.model.ArtifactManagerFactory;
 import jenkins.model.ArtifactManagerFactoryDescriptor;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
+import jenkins.model.details.KeptForeverDetail;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import jenkins.util.VirtualFile;
 import net.sf.json.JSONArray;
@@ -128,9 +129,8 @@ class RunTest  {
         assertEquals(0, b.getBadgeActions().size());
         assertTrue(b.canToggleLogKeep());
         b.keepLog();
-        List<BuildBadgeAction> badgeActions = b.getBadgeActions();
-        assertEquals(1, badgeActions.size());
-        assertEquals(Run.KeepLogBuildBadge.class, badgeActions.getFirst().getClass());
+        assertEquals(0, b.getBadgeActions().size());
+        assertEquals("symbol-lock-closed", new KeptForeverDetail(b).getIconClassName());
     }
 
     @Issue("JENKINS-51819")
@@ -214,9 +214,13 @@ class RunTest  {
     private void ensureXssIsPrevented(FreeStyleProject upProject, String validationPart, String dangerousPart) throws Exception {
         JenkinsRule.WebClient wc = j.createWebClient();
         HtmlPage htmlPage = wc.goTo(upProject.getUrl());
+        String tooltipIcon = "#jenkins-build-history .jenkins-item-list__item__description svg[tooltip]";
+        for (int i = 0; i < 50 && htmlPage.querySelector(tooltipIcon) == null; i++) {
+            wc.waitForBackgroundJavaScript(200);
+        }
 
         // trigger the tooltip display
-        htmlPage.executeJavaScript("document.querySelector('#jenkins-build-history .app-builds-container__item__inner__controls svg')._tippy.show()");
+        htmlPage.executeJavaScript("document.querySelector('" + tooltipIcon + "')._tippy.show()");
         wc.waitForBackgroundJavaScript(500);
         ScriptResult result = htmlPage.executeJavaScript("document.querySelector('.tippy-content').innerHTML;");
         Object jsResult = result.getJavaScriptResult();

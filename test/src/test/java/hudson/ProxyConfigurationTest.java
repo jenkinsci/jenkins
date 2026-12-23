@@ -29,7 +29,11 @@ import static org.hamcrest.Matchers.is;
 
 import hudson.model.InvisibleAction;
 import hudson.model.UnprotectedRootAction;
+import java.net.Proxy;
+import java.net.ProxySelector;
 import java.net.URI;
+import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
@@ -47,6 +51,22 @@ class ProxyConfigurationTest {
     @BeforeEach
     void setUp(JenkinsRule rule) {
         r = rule;
+    }
+
+    @Test
+    void noProxyHostIgnoresDefaultLocale() {
+        r.jenkins.setProxy(new ProxyConfiguration("proxy.example.com", 8080, null, null, "internal.example.com"));
+        ProxySelector selector = ProxyConfiguration.newHttpClientBuilder().build().proxy().orElseThrow();
+        assertThat(selector.select(URI.create("https://INTERNAL.example.com/")), is(List.of(Proxy.NO_PROXY)));
+        assertThat(selector.select(URI.create("https://example.org/")).get(0).type(), is(Proxy.Type.HTTP));
+        Locale defaultLocale = Locale.getDefault();
+        // In the Turkish locale, "I".toLowerCase() is the dotless "ı".
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            assertThat(selector.select(URI.create("https://INTERNAL.example.com/")), is(List.of(Proxy.NO_PROXY)));
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 
     @Disabled("prone to timing out on CI")
