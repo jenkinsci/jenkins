@@ -1200,6 +1200,67 @@ class ItemUuidTest {
         assertThat(config(p), containsString("<itemUuid>" + pinned.get() + "</itemUuid>"));
     }
 
+    @Test
+    void anIdentityReadAndPinnedWhileAnItemIsReloadedIsKeptIfTheReloadFails() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        String had = ItemUuids.pin(p);
+        p.addProperty(new FailsToLoad());
+        String read = UUID.randomUUID().toString(); // a new one, which no other item has
+        Path config = Items.getConfigFile(p).getFile().toPath();
+        Files.writeString(config, Files.readString(config).replace(had, read));
+        AtomicReference<String> pinned = new AtomicReference<>();
+        FailsToLoad.hook = () -> {
+            pinned.set(ItemUuids.pin(p));
+            return null;
+        }; // while it is loaded, as another thread may
+        assertThrows(RuntimeException.class, p::doReload);
+        assertEquals(read, pinned.get());
+        assertEquals(read, p.getItemUuid());
+        assertSame(p, ItemUuids.get(read));
+        assertNull(ItemUuids.get(had));
+        assertThat(config(p), containsString("<itemUuid>" + read + "</itemUuid>"));
+    }
+
+    @Test
+    void anItemPinnedWhileItIsMovedIsSavedWhereItIsMoved() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        File from = a.getRootDir();
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        AtomicReference<String> pinned = new AtomicReference<>();
+        g.beforeAdd = () -> {
+            pinned.set(ItemUuids.pin(a));
+            return null;
+        }; // its directory moved, and it not yet in its new folder
+        FreeStyleProject moved = Items.move(a, g);
+        assertSame(a, moved);
+        assertNotNull(pinned.get());
+        assertEquals(pinned.get(), a.getItemUuid());
+        assertFalse(from.exists(), "not saved where it was moved from");
+        assertThat(config(a), containsString("<itemUuid>" + pinned.get() + "</itemUuid>"));
+        assertSame(a, ItemUuids.get(pinned.get()));
+        assertEquals(pinned.get(), ItemUuids.pin(a));
+    }
+
+    @Test
+    void pinningAnObjectOfAJobLoadedAgainDoesNotSaveItOverTheJob() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        String id = ItemUuids.pin(p);
+        FreeStyleProject q = r.createFreeStyleProject("q");
+        r.jenkins.reload(); // a running build keeps the old objects
+        FreeStyleProject liveP = r.jenkins.getItemByFullName("p", FreeStyleProject.class);
+        FreeStyleProject liveQ = r.jenkins.getItemByFullName("q", FreeStyleProject.class);
+        assertNotSame(p, liveP);
+        assertNotSame(q, liveQ);
+        String pConfig = config(liveP);
+        String qConfig = config(liveQ);
+        assertEquals(id, ItemUuids.pin(p), "the identity it was loaded again with");
+        assertThrows(IllegalArgumentException.class, () -> ItemUuids.pin(q));
+        assertEquals(pConfig, config(liveP));
+        assertEquals(qConfig, config(liveQ));
+        assertSame(liveP, ItemUuids.get(id));
+        assertEquals(derived("q"), liveQ.getItemUuid());
+    }
+
     /** Runs a hook, then fails, as the job it is in is loaded. */
     public static final class FailsToLoad extends JobProperty<FreeStyleProject> {
         static volatile HookedFolder.Callable hook;
@@ -1219,7 +1280,7 @@ class ItemUuidTest {
             }
         }
 
-        @TestExtension("aPinMadeWhileAnItemIsReloadedIsKeptIfTheReloadFails")
+        @TestExtension({"aPinMadeWhileAnItemIsReloadedIsKeptIfTheReloadFails", "anIdentityReadAndPinnedWhileAnItemIsReloadedIsKeptIfTheReloadFails"})
         public static final class DescriptorImpl extends JobPropertyDescriptor {}
     }
 
@@ -1348,7 +1409,7 @@ class ItemUuidTest {
                 "anItemMadeWhereAnItemInAMovedFolderWasDoesNotTakeItsIdentity", "theItemsInAFolderMovedToAFolderThatLoadsItAgainKeepTheirIdentities",
                 "anItemMadeInAFolderMadeWhereAMovedFolderWasDoesNotGiveItsIdentityToTheMovedFoldersItem",
                 "anItemPinnedAsAFolderThatLoadsItAgainHasItKeepsItsIdentity", "anIdentityNotSavedIsSavedWhenAMoveGivesItBack",
-                "anItemWithTheIdentityOfAMovingItemElsewhereDoesNotTakeIt"})
+                "anItemWithTheIdentityOfAMovingItemElsewhereDoesNotTakeIt", "anItemPinnedWhileItIsMovedIsSavedWhereItIsMoved"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

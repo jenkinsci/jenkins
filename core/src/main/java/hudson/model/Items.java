@@ -610,10 +610,12 @@ public class Items {
         // TODO AbstractItem.renameTo has a more baroque implementation; factor it out into a utility method perhaps?
         File destDir = destination.getRootDirFor(item);
         FileUtils.forceMkdir(destDir.getParentFile());
-        FileUtils.moveDirectory(item.getRootDir(), destDir);
+        synchronized (item) { // once a pin saving it is done; one after waits to save it until it is where it is moved
+            ItemUuids.moving(item, destination); // out of its old folder before it is in its new one
+        }
         I newItem = null;
-        ItemUuids.moving(item, destination); // out of its old folder before it is in its new one
         try {
+            FileUtils.moveDirectory(item.getRootDir(), destDir);
             oldParent.remove(item);
             newItem = destination.add(item, name);
             item.movedTo(destination, newItem, destDir);

@@ -135,8 +135,12 @@ public final class ItemUuids {
      */
     private static final Map<Item, Move> moving = new IdentityHashMap<>();
 
-    /** @param fullName an item's full name before it is moved */
-    private record Move(String fullName, ItemGroup<?> destination) {
+    /**
+     * @param fullName an item's full name before it is moved
+     * @param pinned items pinned while it is moved (it, or items in it), saved once the move ends, as until then they
+     *     would be saved where it is moved from
+     */
+    private record Move(String fullName, ItemGroup<?> destination, List<AbstractItem> pinned) {
         /** The full name an item in the moved item (or the moved item itself), indexed by this one, has once moved. */
         String to(Item moved, String indexed) {
             String folder = destination.getFullName();
@@ -179,9 +183,12 @@ public final class ItemUuids {
      * should be keyed only by its pinned identity. A pinned item keeps its identity, unless another item has it (as
      * configuration posted with another item's, not yet checked), when it is given a new one too. Saves the item if it
      * gets an identity; does nothing otherwise. Every new item is pinned already where {@link #pinsNewItems} holds.
+     * An item pinned while it is moved is saved once the move ends, where it is moved to.
      *
      * @return the pinned identity
-     * @throws IllegalArgumentException if this kind of item has no identity
+     * @throws IllegalArgumentException if this kind of item has no identity, or the item is not the one loaded here
+     *     (as an object a running build keeps once its job is loaded again), unless it was pinned with the identity of
+     *     the one loaded here, which is then returned
      */
     @NonNull
     public static String pin(@NonNull Item item) throws IOException {
@@ -193,11 +200,25 @@ public final class ItemUuids {
                 Item replaced = null;
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     synchronized (lock) {
+                        Item instead = loadedInstead(ai);
+                        if (instead != null) { // not saved: it would be saved over the item loaded here
+                            if (was != null && instead instanceof AbstractItem live && live.isPublishedItemUuidPinned()
+                                    && was.equals(live.getItemUuid())) {
+                                return was; // the same item, as loaded again, saved with it
+                            }
+                            throw new IllegalArgumentException(ai.getFullName() + " is not the item loaded here");
+                        }
                         String reserved = reservedFor(ai);
+                        Move move = movedWith(ai);
                         if (was != null && (was.equals(reserved) || !heldByAnother(was, ai))) {
                             index(ai, was, true);
                             if (!unsaved.remove(ai)) {
                                 return was; // saved with it already
+                            }
+                            if (move != null) { // saved once moved
+                                unsaved.add(ai);
+                                move.pinned().add(ai);
+                                return was;
                             }
                             // given when another item had its last one, and not saved then; no longer noted as unsaved
                             // while it is saved, so that pinning it again meanwhile (as a SaveableListener may) does not
@@ -214,6 +235,11 @@ public final class ItemUuids {
                             }
                             ai.setItemUuid(id);
                             index(ai, id, true);
+                            if (move != null) { // saved once moved, not where it is moved from
+                                unsaved.add(ai);
+                                move.pinned().add(ai);
+                                return id;
+                            }
                         }
                     }
                 }
@@ -349,7 +375,7 @@ public final class ItemUuids {
     @Restricted(NoExternalUse.class)
     public static void moving(@NonNull Item item, @NonNull ItemGroup<?> destination) {
         synchronized (lock) {
-            moving.put(item, new Move(item.getFullName(), destination));
+            moving.put(item, new Move(item.getFullName(), destination, new ArrayList<>()));
         }
     }
 
@@ -362,48 +388,73 @@ public final class ItemUuids {
     @Restricted(NoExternalUse.class)
     public static void moved(@NonNull Item item, @CheckForNull Item moved) {
         Map<AbstractItem, String> given = new IdentityHashMap<>();
+        List<AbstractItem> pinned = new ArrayList<>();
         synchronized (lock) {
             Move move = moving.remove(item);
-            if (moved == null || moved == item) {
-                return;
-            }
-            String id = indexed.get(item);
-            Entry entry = id == null ? null : items.get(id);
-            if (entry == null) {
-                return;
-            }
-            String from;
-            if (entry.item() == item) {
-                from = entry.fullName() + '/';
-                pass(item, moved, id, entry, given);
-            } else if (entry.item() == moved) { // pinned meanwhile, as what replaces it (see replacing)
-                from = (move != null ? move.fullName() : item.getFullName()) + '/';
-                indexed.remove(item);
-                if (unsaved.remove(item)) {
-                    unsaved.add(moved);
+            passOn(item, moved, move, given);
+            if (move != null && moved != null) { // pinned while moved, and still indexed so (not passed to a new object)
+                for (AbstractItem ai : move.pinned()) {
+                    String id = indexed.get(ai);
+                    Entry entry = id == null ? null : items.get(id);
+                    if (entry != null && entry.item() == ai && unsaved.contains(ai)) {
+                        pinned.add(ai);
+                    }
                 }
-            } else {
-                return;
+            } // else noted as not saved, so pinning it saves it
+        }
+        pinned.forEach(ItemUuids::save); // where it is now
+        restore(given);
+    }
+
+    /**
+     * Passes the identities of a moved item, and of the items in it, to the new objects its new folder made of them.
+     * Call with {@link #lock} held.
+     */
+    private static void passOn(Item item, @CheckForNull Item moved, @CheckForNull Move move, Map<AbstractItem, String> given) {
+        if (moved == null || moved == item) {
+            return;
+        }
+        String id = indexed.get(item);
+        Entry entry = id == null ? null : items.get(id);
+        if (entry == null) {
+            return;
+        }
+        String from;
+        if (entry.item() == item) {
+            from = entry.fullName() + '/';
+            pass(item, moved, id, entry, given);
+        } else if (entry.item() == moved) { // pinned meanwhile, as what replaces it (see replacing)
+            from = (move != null ? move.fullName() : item.getFullName()) + '/';
+            indexed.remove(item);
+            if (unsaved.remove(item)) {
+                unsaved.add(moved);
             }
-            if (moved instanceof ItemGroup) { // and the items in it, which its new folder made new objects of too
-                String to = moved.getFullName() + '/';
-                try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
-                    for (Map.Entry<Item, String> e : new ArrayList<>(indexed.entrySet())) {
-                        Entry in = items.get(e.getValue());
-                        if (in != null && in.item() != e.getKey() && within(e.getKey(), item)) {
-                            indexed.remove(e.getKey()); // what replaces it was pinned meanwhile (see replacing)
-                        } else if (in != null && in.item() == e.getKey() && in.fullName().startsWith(from) && within(in.item(), item)) {
-                            Item now = Jenkins.get().getItemByFullName(to + in.fullName().substring(from.length()));
-                            if (now != null && now != in.item()) {
-                                pass(in.item(), now, e.getValue(), in, given);
-                            }
+        } else {
+            return;
+        }
+        if (moved instanceof ItemGroup) { // and the items in it, which its new folder made new objects of too
+            String to = moved.getFullName() + '/';
+            try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+                for (Map.Entry<Item, String> e : new ArrayList<>(indexed.entrySet())) {
+                    Entry in = items.get(e.getValue());
+                    if (in != null && in.item() != e.getKey() && within(e.getKey(), item)) {
+                        indexed.remove(e.getKey()); // what replaces it was pinned meanwhile (see replacing)
+                    } else if (in != null && in.item() == e.getKey() && in.fullName().startsWith(from) && within(in.item(), item)) {
+                        Item now = Jenkins.get().getItemByFullName(to + in.fullName().substring(from.length()));
+                        if (now != null && now != in.item()) {
+                            pass(in.item(), now, e.getValue(), in, given);
                         }
                     }
                 }
             }
         }
-        // a new object loaded from disk has the identity saved there, not one pinned but not saved yet; its lock is taken
-        // before the index lock, not within it
+    }
+
+    /**
+     * Gives new objects the pinned identities passed to them, and saves them. A new object loaded from disk has the
+     * identity saved there, not one pinned but not saved yet; its lock is taken before the index lock, not within it.
+     */
+    private static void restore(Map<AbstractItem, String> given) {
         for (Map.Entry<AbstractItem, String> g : given.entrySet()) {
             AbstractItem to = g.getKey();
             String id = g.getValue();
@@ -549,6 +600,40 @@ public final class ItemUuids {
             }
         }
         return null;
+    }
+
+    /**
+     * The move an item is in, as the item moved or an item in a folder moved, while it is saved where it is moved from.
+     * Call with {@link #lock} held.
+     *
+     * @return the move, or null if it is not being moved
+     */
+    private static Move movedWith(Item item) {
+        if (moving.isEmpty()) {
+            return null;
+        }
+        for (Object i = item; i instanceof Item it; i = it.getParent()) {
+            Move move = moving.get(it);
+            if (move != null) {
+                return move;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Another item loaded here where an item is, which then is no longer loaded here (as an object a running build
+     * keeps once its job, or its folder, is loaded again, or one deleted and made again), rather than one not found
+     * for a moment (as while it is moved or renamed). Call with {@link #lock} held, as {@link ACL#SYSTEM2}.
+     *
+     * @return the other item, or null if there is none
+     */
+    private static Item loadedInstead(Item item) {
+        if (movedWith(item) != null) {
+            return null;
+        }
+        Item now = Jenkins.get().getItemByFullName(item.getFullName());
+        return now == item ? null : now;
     }
 
     /**

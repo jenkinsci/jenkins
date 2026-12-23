@@ -1165,7 +1165,9 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
             Items.runWhileUpdatingByXml(() -> onLoad(getParent(), getParent().getItemName(getRootDir(), this)));
         } catch (IOException | RuntimeException | Error e) {
             synchronized (this) { // only partly loaded: the identity it had, checked, not one read from disk, and not saved
-                if (Objects.equals(itemUuid, read)) { // not pinned (and saved) meanwhile, which is kept
+                // not pinned (and saved) meanwhile, nor what was read checked and answered with (as pinning it does),
+                // either of which is kept
+                if (Objects.equals(itemUuid, read) && (Objects.equals(read, uuid) || !Objects.equals(publishedItemUuid, read))) {
                     itemUuid = uuid;
                 }
                 ItemUuids.notReloaded(this);
