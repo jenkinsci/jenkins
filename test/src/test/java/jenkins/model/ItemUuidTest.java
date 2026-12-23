@@ -1085,6 +1085,51 @@ class ItemUuidTest {
     }
 
     @Test
+    void anIdentityNotOnDiskWhenReloadedIsSavedWhenPinned() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        String id = ItemUuids.pin(p);
+        XmlFile file = p.getConfigFile();
+        file.write(p); // as written before it was pinned, or replaced there by one without it
+        Files.writeString(file.getFile().toPath(), file.asString().replace("<itemUuid>" + id + "</itemUuid>", ""), StandardCharsets.UTF_8);
+        p.load();
+        assertEquals(id, p.getItemUuid(), "kept");
+        assertEquals(id, ItemUuids.pin(p));
+        assertThat(config(p), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    @Test
+    void anItemPinnedAsAFolderThatLoadsItAgainHasItKeepsItsIdentity() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id = ItemUuids.pin(a);
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        AtomicReference<String> pinned = new AtomicReference<>();
+        g.afterAdd = added -> pinned.set(ItemUuids.pin(added)); // the new object, before the move ends
+        FreeStyleProject moved = Items.move(a, g);
+        assertNotSame(a, moved);
+        assertEquals(id, pinned.get());
+        assertEquals(id, moved.getItemUuid());
+        assertSame(moved, ItemUuids.get(id));
+        assertThat(config(moved), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    @Test
+    void anIdentityNotSavedIsSavedWhenAMoveGivesItBack() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id;
+        try (BulkChange bc = new BulkChange(a)) {
+            id = ItemUuids.pin(a);
+        } // not committed, so not saved: the new object is loaded without it
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        g.afterAdd = ItemUuids::pin; // saved with one of its own, which the move takes back
+        FreeStyleProject moved = Items.move(a, g);
+        assertEquals(id, moved.getItemUuid());
+        assertSame(moved, ItemUuids.get(id));
+        assertThat(config(moved), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    @Test
     void theIdentityAnItemAnswersWithIsTheOneChecked() throws Exception {
         String taken = ItemUuids.pin(r.createFreeStyleProject("q"));
         FreeStyleProject a = r.createFreeStyleProject("a");
@@ -1131,6 +1176,7 @@ class ItemUuidTest {
     /** A folder that can do something as an item is moved into it, or have a new object of the item moved. */
     public static final class HookedFolder extends MockFolder {
         transient Callable beforeAdd;
+        transient AfterAdd afterAdd;
         transient boolean reloads;
 
         HookedFolder(ItemGroup<?> parent, String name) {
@@ -1152,7 +1198,17 @@ class ItemUuidTest {
             if (reloads) {
                 item = (I) Items.load(this, getRootDirFor(item));
             }
-            return super.add(item, name);
+            I added = super.add(item, name);
+            AfterAdd after = afterAdd;
+            afterAdd = null;
+            if (after != null) { // found here, before the move ends
+                try {
+                    after.call(added);
+                } catch (Exception e) {
+                    throw new IOException(e);
+                }
+            }
+            return added;
         }
 
         @Override
@@ -1164,10 +1220,15 @@ class ItemUuidTest {
             Object call() throws Exception;
         }
 
+        interface AfterAdd {
+            void call(TopLevelItem added) throws Exception;
+        }
+
         @TestExtension({"anItemMadeWhereAnItemWasMovedFromDoesNotTakeItsIdentity", "anItemMovedToAFolderThatLoadsItAgainKeepsItsIdentity",
                 "anIdentityPinnedButNotSavedIsKeptWhenMovedToAFolderThatLoadsItAgain",
                 "anItemMadeWhereAnItemInAMovedFolderWasDoesNotTakeItsIdentity", "theItemsInAFolderMovedToAFolderThatLoadsItAgainKeepTheirIdentities",
-                "anItemMadeInAFolderMadeWhereAMovedFolderWasDoesNotGiveItsIdentityToTheMovedFoldersItem"})
+                "anItemMadeInAFolderMadeWhereAMovedFolderWasDoesNotGiveItsIdentityToTheMovedFoldersItem",
+                "anItemPinnedAsAFolderThatLoadsItAgainHasItKeepsItsIdentity", "anIdentityNotSavedIsSavedWhenAMoveGivesItBack"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

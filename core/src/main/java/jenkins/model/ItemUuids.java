@@ -105,7 +105,7 @@ public final class ItemUuids {
          */
         boolean replaced() {
             for (Object i = item; i instanceof Item it; i = it.getParent()) {
-                if (moving.contains(it)) {
+                if (moving.containsKey(it)) {
                     return false; // whatever is found where it was, or its folder was
                 }
             }
@@ -129,8 +129,11 @@ public final class ItemUuids {
      */
     private static final Set<Item> unsaved = Collections.newSetFromMap(new WeakHashMap<>());
 
-    /** Items being moved, which are not found by name meanwhile, nor replaced by what is. Guarded by {@link #lock}. */
-    private static final Set<Item> moving = Collections.newSetFromMap(new IdentityHashMap<>());
+    /**
+     * Items being moved, which are not found by name meanwhile, nor replaced by what is, with their full names before.
+     * Guarded by {@link #lock}.
+     */
+    private static final Map<Item, String> moving = new IdentityHashMap<>();
 
     /**
      * Held while an identity is checked and indexed, so that two items cannot both take one. Taken after an item's own
@@ -180,7 +183,7 @@ public final class ItemUuids {
                 boolean retry = false;
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     synchronized (lock) {
-                        if (was != null && !heldByAnother(was, ai)) {
+                        if (was != null && (!heldByAnother(was, ai) || replacing(was, ai))) {
                             index(ai, was, true);
                             if (!unsaved.remove(ai)) {
                                 return was; // saved with it already
@@ -307,7 +310,7 @@ public final class ItemUuids {
     @Restricted(NoExternalUse.class)
     public static void moving(@NonNull Item item) {
         synchronized (lock) {
-            moving.add(item);
+            moving.put(item, item.getFullName());
         }
     }
 
@@ -321,23 +324,36 @@ public final class ItemUuids {
     public static void moved(@NonNull Item item, @CheckForNull Item moved) {
         Map<AbstractItem, String> given = new IdentityHashMap<>();
         synchronized (lock) {
-            moving.remove(item);
+            String was = moving.remove(item);
             if (moved == null || moved == item) {
                 return;
             }
             String id = indexed.get(item);
             Entry entry = id == null ? null : items.get(id);
-            if (entry == null || entry.item() != item) {
+            if (entry == null) {
                 return;
             }
-            pass(item, moved, id, entry, given);
+            String from;
+            if (entry.item() == item) {
+                from = entry.fullName() + '/';
+                pass(item, moved, id, entry, given);
+            } else if (entry.item() == moved) { // pinned meanwhile, as what replaces it (see replacing)
+                from = (was != null ? was : item.getFullName()) + '/';
+                indexed.remove(item);
+                if (unsaved.remove(item)) {
+                    unsaved.add(moved);
+                }
+            } else {
+                return;
+            }
             if (moved instanceof ItemGroup) { // and the items in it, which its new folder made new objects of too
-                String from = entry.fullName() + '/';
                 String to = moved.getFullName() + '/';
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     for (Map.Entry<Item, String> e : new ArrayList<>(indexed.entrySet())) {
                         Entry in = items.get(e.getValue());
-                        if (in != null && in.item() == e.getKey() && in.fullName().startsWith(from) && within(in.item(), item)) {
+                        if (in != null && in.item() != e.getKey() && within(e.getKey(), item)) {
+                            indexed.remove(e.getKey()); // what replaces it was pinned meanwhile (see replacing)
+                        } else if (in != null && in.item() == e.getKey() && in.fullName().startsWith(from) && within(in.item(), item)) {
                             Item now = Jenkins.get().getItemByFullName(to + in.fullName().substring(from.length()));
                             if (now != null && now != in.item()) {
                                 pass(in.item(), now, e.getValue(), in, given);
@@ -349,16 +365,24 @@ public final class ItemUuids {
         }
         // a new object loaded from disk has the identity saved there, not one pinned but not saved yet; its lock is taken
         // before the index lock, not within it
-        given.forEach((to, id) -> {
+        for (Map.Entry<AbstractItem, String> g : given.entrySet()) {
+            AbstractItem to = g.getKey();
+            String id = g.getValue();
             synchronized (to) {
+                boolean restored = false;
                 synchronized (lock) {
                     Entry entry = items.get(id);
                     if (entry != null && entry.item() == to) { // not pinned with another meanwhile
                         to.setItemUuid(id);
+                        unsaved.add(to);
+                        restored = true;
                     }
                 }
+                if (restored) { // not on disk (as it was not saved, or another was saved meanwhile): a restart would lose it
+                    save(to);
+                }
             }
-        });
+        }
     }
 
     /** Whether an item is in a folder, at any depth: not another item made at a path in it meanwhile. */
@@ -452,6 +476,35 @@ public final class ItemUuids {
             return true;
         }
         return false; // not taken from the item that has it
+    }
+
+    /**
+     * Whether an item has a pinned identity of an item being moved (or in a folder being moved) because it is what
+     * replaces it: its new folder made a new object of it, loaded with that identity, before the move ends. Pinning it
+     * then keeps that identity, rather than giving it another that the move would take back. Call with {@link #lock} held.
+     */
+    private static boolean replacing(String id, AbstractItem item) {
+        Entry entry = items.get(id);
+        if (entry == null || entry.item() == item || !entry.pinned() || !entry.item().getName().equals(item.getName())) {
+            return false;
+        }
+        for (Object i = entry.item(); i instanceof Item it; i = it.getParent()) {
+            if (moving.containsKey(it)) {
+                return id.equals(item.getConfiguredItemUuid());
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Notes that an item's pinned identity is not saved with it (as reloaded from configuration without one), so that
+     * {@link #pin} saves it. Call with the item's lock held.
+     */
+    @Restricted(NoExternalUse.class)
+    public static void notSaved(@NonNull AbstractItem item) {
+        synchronized (lock) {
+            unsaved.add(item);
+        }
     }
 
     /**

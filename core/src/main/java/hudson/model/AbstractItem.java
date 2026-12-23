@@ -1127,11 +1127,18 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
         // try to reflect the changes by reloading
         synchronized (this) { // as ItemUuids.pin is
             UUID uuid = itemUuid;
+            itemUuid = null; // as the configuration on disk has it, which an absent field does not change
             try {
                 getConfigFile().unmarshal(this);
             } catch (IOException | RuntimeException | Error e) {
                 itemUuid = uuid; // as it was: one read before the failure is not checked
                 throw e;
+            }
+            if (itemUuid == null && uuid != null) {
+                // not on disk (as it was written before it was pinned, or replaced there): kept, so that what is kept
+                // elsewhere under it is not lost, and saved when it is pinned, as a restart would lose it
+                itemUuid = uuid;
+                ItemUuids.notSaved(this);
             }
         }
         try {
