@@ -68,9 +68,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 import jenkins.model.ArtifactManager;
 import jenkins.model.ArtifactManagerConfiguration;
@@ -221,30 +225,54 @@ class RunTest  {
     @Test
     void concurrentDeleteDoesNotOverlap() throws Exception {
         BlockingDeleteListener.calls.set(0);
+        BlockingDeleteListener.failure.set(null);
         BlockingDeleteListener.started = new CountDownLatch(1);
         BlockingDeleteListener.proceed = new CountDownLatch(1);
         FreeStyleProject p = j.createFreeStyleProject();
         FreeStyleBuild b = j.buildAndAssertSuccess(p);
 
-        Thread first = new Thread(() -> {
-            try {
-                b.delete();
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
-        });
-        first.start();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Future<Void> first = null;
+        Future<Void> second = null;
         try {
+            first = executor.submit(() -> {
+                b.delete();
+                return null;
+            });
             assertTrue(BlockingDeleteListener.started.await(10, TimeUnit.SECONDS));
 
             // Second concurrent delete must return early without invoking deletion listeners again
-            b.delete();
+            second = executor.submit(() -> {
+                b.delete();
+                return null;
+            });
+            second.get(5, TimeUnit.SECONDS);
             assertEquals(1, BlockingDeleteListener.calls.get());
+
+            BlockingDeleteListener.proceed.countDown();
+            first.get(10, TimeUnit.SECONDS);
         } finally {
             BlockingDeleteListener.proceed.countDown();
+            if (second != null && !second.isDone()) {
+                second.cancel(true);
+            }
+            if (first != null && !first.isDone()) {
+                first.cancel(true);
+            }
+            executor.shutdownNow();
+            try {
+                if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    LOGGER.warning("Timed out waiting for concurrent delete test executor to terminate");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
-        first.join(10_000);
-        assertFalse(first.isAlive());
+
+        Throwable callbackFailure = BlockingDeleteListener.failure.get();
+        if (callbackFailure != null) {
+            throw new AssertionError("BlockingDeleteListener.onDeleted failed", callbackFailure);
+        }
         assertEquals(1, BlockingDeleteListener.calls.get());
         assertNull(p.getBuildByNumber(b.getNumber()));
     }
@@ -441,6 +469,7 @@ class RunTest  {
     @TestExtension("concurrentDeleteDoesNotOverlap")
     public static final class BlockingDeleteListener extends RunListener<Run<?, ?>> {
         static final AtomicInteger calls = new AtomicInteger();
+        static final AtomicReference<Throwable> failure = new AtomicReference<>();
         static CountDownLatch started;
         static CountDownLatch proceed;
 
@@ -449,10 +478,12 @@ class RunTest  {
             calls.incrementAndGet();
             started.countDown();
             try {
-                assertTrue(proceed.await(10, TimeUnit.SECONDS));
+                if (!proceed.await(10, TimeUnit.SECONDS)) {
+                    failure.compareAndSet(null, new AssertionError("Timed out waiting to proceed from onDeleted"));
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new AssertionError(e);
+                failure.compareAndSet(null, new AssertionError("Interrupted while waiting to proceed from onDeleted", e));
             }
         }
     }
