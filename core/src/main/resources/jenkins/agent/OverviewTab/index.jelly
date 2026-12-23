@@ -44,7 +44,9 @@ THE SOFTWARE.
     </j:if>
 
     <div class="app-agent-overview__content">
-      <j:if test="${it.manualLaunchAllowed}">
+      <!-- Agents Jenkins cannot launch itself (inbound agents) have no launch action to hide,
+           and the launcher view contains the connection instructions, which are useful while offline. -->
+      <j:if test="${it.manualLaunchAllowed or !it.launchSupported}">
         <l:card title="${%Launcher}">
           <st:include from="${it.launcher}" page="main.jelly" optional="true"/>
         </l:card>
