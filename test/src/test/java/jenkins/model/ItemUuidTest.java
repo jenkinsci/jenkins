@@ -1261,6 +1261,148 @@ class ItemUuidTest {
         assertEquals(derived("q"), liveQ.getItemUuid());
     }
 
+    @Test
+    void aFolderMovedWhileAnItemInItIsPinnedWaitsForItsSave() throws Exception {
+        MockFolder f = r.createFolder("f");
+        FreeStyleProject c = f.createProject(FreeStyleProject.class, "c");
+        c.addProperty(new HeldUpWriting());
+        MockFolder g = r.createFolder("g");
+        File from = f.getRootDir();
+        FutureTask<String> pin = new FutureTask<>(() -> ItemUuids.pin(c));
+        Thread pinner = new Thread(pin, "pinner");
+        HeldUpWriting.writer = pinner;
+        pinner.start();
+        assertTrue(HeldUpWriting.writing.await(30, TimeUnit.SECONDS), "its configuration is being written, where it is");
+        FutureTask<MockFolder> move = new FutureTask<>(() -> Items.move(f, g));
+        Thread mover = new Thread(move, "mover");
+        mover.start();
+        await().until(() -> move.isDone() || mover.getState() != Thread.State.RUNNABLE); // moved meanwhile (then waiting for its lock), or waiting to be
+        HeldUpWriting.written.countDown();
+        String id = pin.get(30, TimeUnit.SECONDS);
+        assertSame(f, move.get(30, TimeUnit.SECONDS));
+        assertEquals(id, c.getItemUuid());
+        assertFalse(from.exists(), "not saved where it was moved from");
+        assertThat(config(c), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    /** Holds up writing the configuration of the job it is in, by one thread. */
+    public static final class HeldUpWriting extends JobProperty<FreeStyleProject> {
+        static volatile Thread writer;
+        static final CountDownLatch writing = new CountDownLatch(1);
+        static final CountDownLatch written = new CountDownLatch(1);
+
+        private Object writeReplace() throws InterruptedException {
+            if (Thread.currentThread() == writer) {
+                writing.countDown();
+                if (!written.await(30, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("not let go");
+                }
+            }
+            return this;
+        }
+
+        @TestExtension("aFolderMovedWhileAnItemInItIsPinnedWaitsForItsSave")
+        public static final class DescriptorImpl extends JobPropertyDescriptor {}
+    }
+
+    @Test
+    void anUnpinnedItemPinnedAsAFolderThatLoadsItAgainHasItKeepsTheIdentityPinned() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        AtomicReference<String> pinned = new AtomicReference<>();
+        g.afterAdd = added -> pinned.set(ItemUuids.pin(added)); // the new object, before the move ends
+        SeesMoves.seen.clear();
+        FreeStyleProject moved = Items.move(a, g);
+        assertNotSame(a, moved);
+        assertNotNull(pinned.get());
+        assertEquals(List.of(pinned.get()), SeesMoves.seen, "as soon as the move ends");
+        assertEquals(pinned.get(), moved.getItemUuid());
+        assertSame(moved, ItemUuids.get(pinned.get()));
+    }
+
+    /** Sees the identity a moved item answers with, before ItemUuids.Listener (sorted after it, by name). */
+    @TestExtension("anUnpinnedItemPinnedAsAFolderThatLoadsItAgainHasItKeepsTheIdentityPinned")
+    public static final class SeesMoves extends ItemListener {
+        static final List<String> seen = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void onLocationChanged(Item item, String oldFullName, String newFullName) {
+            seen.add(item.getItemUuid());
+        }
+    }
+
+    @Test
+    void anItemsIdentityIsNotTakenWhileItsFolderLoadsIt() throws Exception {
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        FreeStyleProject c = g.createProject(FreeStyleProject.class, "c");
+        String id = ItemUuids.pin(c);
+        FreeStyleProject x = r.createFreeStyleProject("x");
+        String had = ItemUuids.pin(x);
+        g.reloadsItems = true;
+        g.afterLoad = () -> { // its items are new objects, not indexed yet
+            x.updateByXml(new StreamSource(new ByteArrayInputStream(("<project><itemUuid>" + id + "</itemUuid></project>").getBytes(StandardCharsets.UTF_8))));
+            return null;
+        };
+        g.doReload();
+        FreeStyleProject now = g.getItem("c") instanceof FreeStyleProject p ? p : null;
+        assertNotNull(now);
+        assertNotSame(c, now);
+        assertEquals(id, now.getItemUuid());
+        assertSame(now, ItemUuids.get(id));
+        assertThat(config(now), containsString("<itemUuid>" + id + "</itemUuid>"));
+        assertEquals(had, x.getItemUuid());
+    }
+
+    @Test
+    void pinningADeletedOrMovedAwayObjectDoesNotBringItBack() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        File dir = p.getRootDir();
+        p.delete(); // a running build may keep it
+        assertThrows(IllegalArgumentException.class, () -> ItemUuids.pin(p));
+        assertFalse(dir.exists());
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id = ItemUuids.pin(a);
+        File from = a.getRootDir();
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        FreeStyleProject moved = Items.move(a, g);
+        assertNotSame(a, moved);
+        assertEquals(id, ItemUuids.pin(a), "the identity it was moved with");
+        assertFalse(from.exists());
+        assertSame(moved, ItemUuids.get(id));
+    }
+
+    @Test
+    void aCopyPinnedWhenSavedIsFoundWhereItIs() throws Exception {
+        FreeStyleProject src = r.createFreeStyleProject("src");
+        src.setDescription("copied"); // which the object made first does not have
+        ItemUuids.pin(src);
+        PinsCopies.pinned.clear();
+        FreeStyleProject copy = (FreeStyleProject) r.jenkins.copy((TopLevelItem) src, "copy");
+        assertFalse(PinsCopies.pinned.isEmpty());
+        assertEquals(copy.getItemUuid(), PinsCopies.pinned.get(0), "as it is first saved");
+        assertSame(copy, ItemUuids.get(copy.getItemUuid()));
+        assertThat(config(copy), containsString("<itemUuid>" + copy.getItemUuid() + "</itemUuid>"));
+    }
+
+    /** Pins the copy as it is saved, once it is the copy (not the object made first, which it replaces). */
+    @TestExtension("aCopyPinnedWhenSavedIsFoundWhereItIs")
+    public static final class PinsCopies extends SaveableListener {
+        static final List<Object> pinned = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            if (o instanceof FreeStyleProject p && p.getName().equals("copy") && p.getDescription() != null && pinned.size() < 5) {
+                try {
+                    pinned.add(ItemUuids.pin(p));
+                } catch (Exception e) {
+                    pinned.add(e);
+                }
+            }
+        }
+    }
+
     /** Runs a hook, then fails, as the job it is in is loaded. */
     public static final class FailsToLoad extends JobProperty<FreeStyleProject> {
         static volatile HookedFolder.Callable hook;
@@ -1358,9 +1500,32 @@ class ItemUuidTest {
         transient Callable beforeAdd;
         transient AfterAdd afterAdd;
         transient boolean reloads;
+        transient Callable afterLoad;
+        transient boolean reloadsItems;
 
         HookedFolder(ItemGroup<?> parent, String name) {
             super(parent, name);
+        }
+
+        @Override
+        public void onLoad(ItemGroup<? extends Item> parent, String name) throws IOException {
+            super.onLoad(parent, name);
+            if (reloadsItems) { // new objects of its items, as a folder may make (core's keeps them)
+                for (TopLevelItem item : new ArrayList<>(getItems())) {
+                    TopLevelItem loaded = (TopLevelItem) Items.load(this, item.getRootDir());
+                    remove(item);
+                    super.add(loaded, item.getName());
+                }
+            }
+            Callable hook = afterLoad;
+            afterLoad = null;
+            if (hook != null) {
+                try {
+                    hook.call();
+                } catch (Exception e) {
+                    throw new IOException(e);
+                }
+            }
         }
 
         @Override
@@ -1409,7 +1574,9 @@ class ItemUuidTest {
                 "anItemMadeWhereAnItemInAMovedFolderWasDoesNotTakeItsIdentity", "theItemsInAFolderMovedToAFolderThatLoadsItAgainKeepTheirIdentities",
                 "anItemMadeInAFolderMadeWhereAMovedFolderWasDoesNotGiveItsIdentityToTheMovedFoldersItem",
                 "anItemPinnedAsAFolderThatLoadsItAgainHasItKeepsItsIdentity", "anIdentityNotSavedIsSavedWhenAMoveGivesItBack",
-                "anItemWithTheIdentityOfAMovingItemElsewhereDoesNotTakeIt", "anItemPinnedWhileItIsMovedIsSavedWhereItIsMoved"})
+                "anItemWithTheIdentityOfAMovingItemElsewhereDoesNotTakeIt", "anItemPinnedWhileItIsMovedIsSavedWhereItIsMoved",
+                "anUnpinnedItemPinnedAsAFolderThatLoadsItAgainHasItKeepsTheIdentityPinned", "anItemsIdentityIsNotTakenWhileItsFolderLoadsIt",
+                "pinningADeletedOrMovedAwayObjectDoesNotBringItBack"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

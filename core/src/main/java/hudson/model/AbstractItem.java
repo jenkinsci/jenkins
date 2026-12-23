@@ -1161,6 +1161,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
             }
             read = itemUuid;
         }
+        ItemUuids.reloading(this); // as a folder makes new objects of its items, whose identities are kept meanwhile
         try {
             Items.runWhileUpdatingByXml(() -> onLoad(getParent(), getParent().getItemName(getRootDir(), this)));
         } catch (IOException | RuntimeException | Error e) {

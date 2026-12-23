@@ -274,10 +274,11 @@ public abstract class ItemGroupMixIn {
             } else {
                 copy.unpinItemUuid();
             }
+            add(result); // found where it is (not the object createProject made) by what saving it tells
             copy.save();
+        } else {
+            add(result);
         }
-
-        add(result);
         ItemListener.fireOnCopied(src, result);
         Jenkins.get().rebuildDependencyGraphAsync();
 

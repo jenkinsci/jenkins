@@ -105,8 +105,8 @@ public final class ItemUuids {
          */
         boolean replaced() {
             for (Object i = item; i instanceof Item it; i = it.getParent()) {
-                if (moving.containsKey(it)) {
-                    return false; // whatever is found where it was, or its folder was
+                if (moving.containsKey(it) || reloading.contains(it)) {
+                    return false; // whatever is found where it was, or its folder was, until its new object is indexed
                 }
             }
             Jenkins j = Jenkins.get();
@@ -147,6 +147,25 @@ public final class ItemUuids {
             return (folder.isEmpty() ? "" : folder + '/') + moved.getName() + indexed.substring(fullName.length());
         }
     }
+
+    /**
+     * Items pinned (or given an identity) being saved, counted, so that a move waits for them: saved after the directory
+     * is moved, they would be saved where it was moved from. Guarded by {@link #lock}, which is notified as each is done.
+     */
+    private static final Map<AbstractItem, Integer> saving = new IdentityHashMap<>();
+
+    /**
+     * Items being loaded again (as a folder reloaded, whose items are new objects), whose identities, and those of the
+     * items in them, are kept meanwhile rather than taken by another while the new objects are not indexed yet.
+     * Guarded by {@link #lock}.
+     */
+    private static final Set<Item> reloading = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /**
+     * Objects of items no longer loaded here though no other is found where they were: deleted, or moved and made new
+     * objects of by their new folder. Guarded by {@link #lock}.
+     */
+    private static final Set<Item> gone = Collections.newSetFromMap(new WeakHashMap<>());
 
     /**
      * Held while an identity is checked and indexed, so that two items cannot both take one. Taken after an item's own
@@ -200,25 +219,24 @@ public final class ItemUuids {
                 Item replaced = null;
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     synchronized (lock) {
-                        Item instead = loadedInstead(ai);
-                        if (instead != null) { // not saved: it would be saved over the item loaded here
-                            if (was != null && instead instanceof AbstractItem live && live.isPublishedItemUuidPinned()
+                        boolean obsolete = isGone(ai);
+                        Item instead = obsolete ? holderOf(was) : loadedInstead(ai);
+                        if (obsolete || instead != null) { // not saved: it would be saved over the item loaded here, or
+                            // bring back one deleted
+                            if (was != null && instead instanceof AbstractItem live && live != ai && live.isPublishedItemUuidPinned()
                                     && was.equals(live.getItemUuid())) {
-                                return was; // the same item, as loaded again, saved with it
+                                return was; // the same item, as loaded again or moved, saved with it
                             }
                             throw new IllegalArgumentException(ai.getFullName() + " is not the item loaded here");
                         }
                         String reserved = reservedFor(ai);
-                        Move move = movedWith(ai);
                         if (was != null && (was.equals(reserved) || !heldByAnother(was, ai))) {
                             index(ai, was, true);
                             if (!unsaved.remove(ai)) {
                                 return was; // saved with it already
                             }
-                            if (move != null) { // saved once moved
-                                unsaved.add(ai);
-                                move.pinned().add(ai);
-                                return was;
+                            if (!startSaving(ai)) {
+                                return was; // saved once moved
                             }
                             // given when another item had its last one, and not saved then; no longer noted as unsaved
                             // while it is saved, so that pinning it again meanwhile (as a SaveableListener may) does not
@@ -235,10 +253,8 @@ public final class ItemUuids {
                             }
                             ai.setItemUuid(id);
                             index(ai, id, true);
-                            if (move != null) { // saved once moved, not where it is moved from
-                                unsaved.add(ai);
-                                move.pinned().add(ai);
-                                return id;
+                            if (!startSaving(ai)) {
+                                return id; // saved once moved, not where it is moved from
                             }
                         }
                     }
@@ -246,6 +262,7 @@ public final class ItemUuids {
                 try {
                     ai.save();
                 } catch (IOException | RuntimeException e) {
+                    doneSaving(ai);
                     try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                         synchronized (lock) {
                             ai.setItemUuid(was); // as it was, and as it is saved
@@ -265,6 +282,7 @@ public final class ItemUuids {
                     }
                     throw e;
                 }
+                doneSaving(ai);
                 saved(ai);
                 return id;
             }
@@ -375,6 +393,15 @@ public final class ItemUuids {
     @Restricted(NoExternalUse.class)
     public static void moving(@NonNull Item item, @NonNull ItemGroup<?> destination) {
         synchronized (lock) {
+            // once pins saving it, or items in it, are done; pins after are saved once it is moved
+            while (saving.keySet().stream().anyMatch(i -> i == item || within(i, item))) {
+                try {
+                    lock.wait();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("interrupted while waiting to move " + item.getFullName(), e);
+                }
+            }
             moving.put(item, new Move(item.getFullName(), destination, new ArrayList<>()));
         }
     }
@@ -392,6 +419,9 @@ public final class ItemUuids {
         synchronized (lock) {
             Move move = moving.remove(item);
             passOn(item, moved, move, given);
+            if (moved != null && moved != item) {
+                gone.add(item); // and so the items in it: their new folder made new objects of them
+            }
             if (move != null && moved != null) { // pinned while moved, and still indexed so (not passed to a new object)
                 for (AbstractItem ai : move.pinned()) {
                     String id = indexed.get(ai);
@@ -491,6 +521,10 @@ public final class ItemUuids {
      * @param given where to note a pinned identity the new object does not have yet
      */
     private static void pass(Item item, Item to, String id, Entry entry, Map<AbstractItem, String> given) {
+        if (!entry.pinned() && indexed.containsKey(to)) { // pinned meanwhile (see reservedFor): kept, not unpinned
+            unindex(item);
+            return;
+        }
         unindex(item);
         index(to, id, entry.pinned());
         if (unsaved.remove(item)) {
@@ -501,9 +535,30 @@ public final class ItemUuids {
         }
     }
 
+    /**
+     * Notes that an item is being loaded again, by {@link AbstractItem#load}; until {@link #reloaded} or
+     * {@link #notReloaded}, its identity and those of the items in it are kept.
+     */
+    @Restricted(NoExternalUse.class)
+    public static void reloading(@NonNull Item item) {
+        synchronized (lock) {
+            reloading.add(item);
+        }
+    }
+
+    /** Call with {@link #lock} held. */
+    private static void doneReloading(Item item) {
+        reloading.remove(item);
+    }
+
     /** Indexes an item reloaded from disk, whose identity may have changed there. */
     @Restricted(NoExternalUse.class)
     public static void reloaded(@NonNull Item item) {
+        if (!(item instanceof ItemGroup<?>)) {
+            synchronized (lock) {
+                doneReloading(item);
+            }
+        }
         claim(item);
         if (item instanceof ItemGroup<?> group) { // its items are new objects (as a folder loads them again), not told
             List<Item> all = new ArrayList<>();
@@ -513,9 +568,14 @@ public final class ItemUuids {
                     for (Map.Entry<Item, String> e : new ArrayList<>(indexed.entrySet())) {
                         Entry in = items.get(e.getValue());
                         if (in != null && in.item() == e.getKey() && in.fullName().startsWith(prefix) && !in.loaded()) {
-                            unindex(in.item()); // the old objects
+                            unindex(in.item()); // the old objects; their identities go to the new ones loaded with them
+                            Item now = Jenkins.get().getItemByFullName(in.fullName());
+                            if (now != null && !indexed.containsKey(now) && e.getValue().equals(configured(now))) {
+                                index(now, e.getValue(), in.pinned());
+                            }
                         }
                     }
+                    doneReloading(item);
                 }
                 Items.allItems2(ACL.SYSTEM2, group, Item.class).forEach(all::add);
             }
@@ -621,6 +681,47 @@ public final class ItemUuids {
         return null;
     }
 
+    /** Whether an item, or a folder it is in, is {@link #gone}. Call with {@link #lock} held. */
+    private static boolean isGone(Item item) {
+        if (gone.isEmpty()) {
+            return false;
+        }
+        for (Object i = item; i instanceof Item it; i = it.getParent()) {
+            if (gone.contains(it)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The item indexed under an identity, or null. Call with {@link #lock} held. */
+    private static Item holderOf(@CheckForNull String id) {
+        Entry entry = id == null ? null : items.get(id);
+        return entry == null ? null : entry.item();
+    }
+
+    /**
+     * Starts saving an item, unless it is being moved, when it is noted as not saved and saved once the move ends,
+     * where it is moved to. Call with {@link #lock} held; if it returns true, call {@link #doneSaving} after saving.
+     */
+    private static boolean startSaving(AbstractItem item) {
+        Move move = movedWith(item);
+        if (move != null) {
+            unsaved.add(item);
+            move.pinned().add(item);
+            return false;
+        }
+        saving.merge(item, 1, Integer::sum);
+        return true;
+    }
+
+    private static void doneSaving(AbstractItem item) {
+        synchronized (lock) {
+            saving.computeIfPresent(item, (k, n) -> n == 1 ? null : n - 1);
+            lock.notifyAll();
+        }
+    }
+
     /**
      * Another item loaded here where an item is, which then is no longer loaded here (as an object a running build
      * keeps once its job, or its folder, is loaded again, or one deleted and made again), rather than one not found
@@ -644,6 +745,7 @@ public final class ItemUuids {
     public static void notReloaded(@NonNull AbstractItem item) {
         try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
             synchronized (lock) {
+                doneReloading(item);
                 String id = item.getConfiguredItemUuid();
                 if (!heldByAnother(id, item)) {
                     index(item, id, item.isItemUuidPinned());
@@ -711,10 +813,17 @@ public final class ItemUuids {
 
     private static void save(AbstractItem item) {
         synchronized (item) { // so what is noted is what was saved, not an identity given it meanwhile
+            synchronized (lock) {
+                if (!startSaving(item)) {
+                    return; // once moved
+                }
+            }
             try {
                 item.save();
+                doneSaving(item);
                 saved(item);
             } catch (IOException | RuntimeException e) {
+                doneSaving(item);
                 synchronized (lock) {
                     unsaved.add(item); // pinning it saves it
                 }
@@ -766,6 +875,7 @@ public final class ItemUuids {
         public void onDeleted(Item item) {
             synchronized (lock) {
                 String prefix = item.getFullName() + '/';
+                gone.add(item); // and so the items in it
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     unindex(item);
                     if (item instanceof ItemGroup) { // and the items in it, which are not told
