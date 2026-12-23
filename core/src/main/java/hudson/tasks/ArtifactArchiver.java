@@ -44,7 +44,9 @@ import hudson.util.FormValidation;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.logging.Level;
@@ -119,6 +121,12 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
      */
     @NonNull
     private Boolean followSymlinks = true;
+
+    /**
+     * Archive the files that can be archived and report the others, instead of failing the whole step
+     * as soon as one file cannot be archived (e.g. because it is locked by another process).
+     */
+    private boolean skipFailedArchive;
 
     @DataBoundConstructor public ArtifactArchiver(String artifacts) {
         this.artifacts = artifacts.trim();
@@ -235,6 +243,14 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
         this.followSymlinks = followSymlinks;
     }
 
+    public boolean isSkipFailedArchive() {
+        return skipFailedArchive;
+    }
+
+    @DataBoundSetter public final void setSkipFailedArchive(boolean skipFailedArchive) {
+        this.skipFailedArchive = skipFailedArchive;
+    }
+
     @Override
     public void perform(Run<?, ?> build, FilePath ws, EnvVars environment, Launcher launcher, TaskListener listener) throws IOException, InterruptedException {
         if (artifacts.isEmpty()) {
@@ -256,7 +272,7 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
 
             Set<String> files = ws.act(new ListFiles(artifacts, excludes, defaultExcludes, caseSensitive, followSymlinks));
             if (!files.isEmpty()) {
-                build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), files.stream().collect(Collectors.toMap(f -> f, f -> f)));
+                archive(build, ws, launcher, listener, files);
                 if (fingerprint) {
                     Fingerprinter f = new Fingerprinter(artifacts);
                     f.setExcludes(excludes);
@@ -296,6 +312,44 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
             LOG.log(Level.FINE, message, e);
             throw new AbortException(message);
         }
+    }
+
+    /**
+     * Archives the given files.
+     * <p>When {@link #isSkipFailedArchive()} is set, files that cannot be archived are reported and skipped
+     * instead of failing the whole step, so that the remaining files are still archived.
+     */
+    private void archive(Run<?, ?> build, FilePath ws, Launcher launcher, TaskListener listener, Set<String> files) throws IOException, InterruptedException {
+        Map<String, String> artifacts = files.stream().collect(Collectors.toMap(f -> f, f -> f));
+        if (!skipFailedArchive) {
+            build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), artifacts);
+            return;
+        }
+        try {
+            build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), artifacts);
+        } catch (IOException e) {
+            // The transfer cannot skip an individual file, so redo it one file at a time to archive
+            // everything that is readable and to report only the files that actually failed.
+            LOG.log(Level.FINE, "Failed to archive " + files.size() + " files at once, retrying file by file", e);
+            for (String file : files) {
+                try {
+                    build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), Collections.singletonMap(file, file));
+                } catch (IOException e2) {
+                    LOG.log(Level.FINE, "Failed to archive " + file, e2);
+                    listener.getLogger().println(Messages.ArtifactArchiver_ArchiveFailedSkipping(file, describe(e2, ws)));
+                }
+            }
+        }
+    }
+
+    private static String describe(IOException e, FilePath ws) {
+        if (e instanceof AccessDeniedException denied) {
+            String deniedPath = denied.getFile() != null
+                    ? denied.getFile()
+                    : Objects.toString(denied.getMessage(), denied.getClass().getName());
+            return Messages.ArtifactArchiver_AccessDenied(deniedPath, ws.getRemote());
+        }
+        return Objects.toString(e.getMessage(), e.getClass().getName());
     }
 
     private static final class ListFiles extends MasterToSlaveFileCallable<Set<String>> {

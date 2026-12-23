@@ -520,6 +520,36 @@ class ArtifactArchiverTest {
     }
 
     @Test
+    void archiveNotReadableSkipsFailedFiles() throws Exception {
+        assumeFalse(Functions.isWindows()); // No permission support
+
+        final String READABLE = "readable";
+        final String UNREADABLE = "unreadable";
+        DumbSlave slave = j.createOnlineSlave(Label.get("target"));
+
+        FreeStyleProject p = j.createFreeStyleProject();
+        p.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
+                FilePath ws = build.getWorkspace();
+                ws.child(READABLE).write("contents", "UTF-8");
+                ws.child(UNREADABLE).act(new RemoveReadPermission());
+                return true;
+            }
+        });
+        ArtifactArchiver aa = new ArtifactArchiver(READABLE + ", " + UNREADABLE);
+        aa.setSkipFailedArchive(true);
+        p.getPublishersList().add(aa);
+        p.setAssignedNode(slave);
+
+        FreeStyleBuild build = j.buildAndAssertSuccess(p);
+        assumeFalse(new File(build.getWorkspace().child(UNREADABLE).getRemote()).canRead(), UNREADABLE + " should not be readable by " + System.getProperty("user.name"));
+        assertEquals(List.of(READABLE), build.getArtifacts().stream().map(a -> a.relativePath).toList());
+        j.assertLogContains("Failed to archive " + UNREADABLE, build);
+        assertThat("No stacktrace shown", build.getLog(31), Matchers.iterableWithSize(lessThan(30)));
+    }
+
+    @Test
     @Issue("JENKINS-55049")
     void lengthOfArtifactIsCorrect_eventForInvalidSymlink() throws Exception {
         assumeFalse("true".equals(System.getenv("DISABLE_SYMLINK_TESTS")));
