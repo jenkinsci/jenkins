@@ -23,7 +23,7 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:t="/lib/hudson">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
   <j:set var="object" value="${it.object}" />
   <div class="jenkins-details__item">
     <div class="jenkins-details__item__icon">
@@ -38,10 +38,6 @@ THE SOFTWARE.
           ${%Took} ${object.durationString}
         </j:otherwise>
       </j:choose>
-      <j:set var="build" value="${it.build}" />
-      <j:if test="${detailContext != 'compact' and build != null and (!empty(app.nodes) or (build.builtOnStr != null and build.builtOnStr != ''))}">
-        ${%on} <t:node value="${build.builtOn}" valueStr="${build.builtOnStr}"/>
-      </j:if>
       <st:include page="details.jelly" optional="true" />
     </div>
   </div>
