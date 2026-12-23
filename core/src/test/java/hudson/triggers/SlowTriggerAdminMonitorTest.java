@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,5 +66,31 @@ class SlowTriggerAdminMonitorTest {
         assertNotNull(entry);
         assertEquals("second-job", entry.getFullJobName());
         assertEquals(2000L, entry.getDuration());
+    }
+
+    @Test
+    void concurrentReportsRespectEntryLimit() throws Exception {
+        SlowTriggerAdminMonitor.MAX_ENTRIES = 1;
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            for (int round = 0; round < 100; round++) {
+                monitor.clear();
+                var start = new CyclicBarrier(2);
+
+                var worker = executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    monitor.report(TimerTrigger.DescriptorImpl.class, "timer-job", 1000L);
+                    return null;
+                });
+
+                start.await(10, TimeUnit.SECONDS);
+                monitor.report(SCMTrigger.DescriptorImpl.class, "scm-job", 2000L);
+                worker.get(10, TimeUnit.SECONDS);
+
+                assertEquals(1, monitor.getErrors().size(), "Entry limit exceeded in round " + round);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
     }
 }
