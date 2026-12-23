@@ -19,6 +19,11 @@ behaviorShim.specify(
       }).then((rsp) => {
         if (rsp.status === 201) {
           notificationBar.show(success, notificationBar.SUCCESS);
+          document.dispatchEvent(
+            new CustomEvent("jenkins:build-scheduled", {
+              detail: { url: button.dataset.baseUrl },
+            }),
+          );
         } else {
           notificationBar.show(failure, notificationBar.ERROR);
         }
