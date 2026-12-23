@@ -68,7 +68,7 @@ THE SOFTWARE.
 
   <j:choose>
     <j:when test="${iconSrc.startsWith('symbol-')}">
-      <j:invokeStatic var="icon" className="org.jenkins.ui.icon.IconSet" method="getSymbol">
+      <j:invokeStatic var="icon" className="org.jenkins.ui.icon.IconSet" method="renderSymbolOrPlaceholder">
         <j:arg value="${iconSrc.substring(7)}" />
         <j:arg value="${alt ?: ''}" />
         <j:arg value="${attrs.tooltip ?: ''}" />

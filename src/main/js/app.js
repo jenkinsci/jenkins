@@ -11,8 +11,10 @@ import Defer from "@/components/defer";
 import RelativeTime from "@/components/relative-time";
 import SidePanel from "@/components/side-panel";
 import BuildProgress from "@/components/build-progress";
+import SymbolTemplates from "@/components/symbol-templates";
 import Tabs from "@/components/tabs";
 
+SymbolTemplates.init();
 AppBar.init();
 Dropdowns.init();
 CommandPalette.init();

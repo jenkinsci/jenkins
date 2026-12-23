@@ -67,6 +67,7 @@ THE SOFTWARE.
     </st:attribute>
   </st:documentation>
 <l:view contentType="text/html;charset=UTF-8">
+<j:invokeStatic var="symbolTemplatesOwner" className="org.jenkins.ui.icon.IconSet" method="enableSymbolTemplates" />
 <st:setHeader name="Expires" value="0" />
 <st:setHeader name="Cache-Control" value="no-cache,no-store,must-revalidate" />
 <st:setHeader name="X-Hudson-Theme" value="default" />
@@ -191,6 +192,10 @@ THE SOFTWARE.
       <j:forEach var="pd" items="${h.pageDecorators}">
         <st:include it="${pd}" page="footer.jelly" optional="true" />
       </j:forEach>
+    </j:if>
+    <j:if test="${symbolTemplatesOwner}">
+      <j:invokeStatic var="symbolTemplates" className="org.jenkins.ui.icon.IconSet" method="flushSymbolTemplates" />
+      <j:out value="${symbolTemplates}" />
     </j:if>
   </body>
 </html>
