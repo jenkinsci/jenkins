@@ -113,20 +113,13 @@
       height: 1.625rem;
     }
 
-    .jenkins-badge {
-      --item-background: var(--color, var(--accent-color));
-
+    .jenkins-header__badge {
       position: absolute;
-      top: calc(16%);
-      right: calc(16%);
-      min-width: 5px;
-      min-height: 5px;
-      padding: 0;
-
-      &::before {
-        border: var(--jenkins-border--subtle);
-        background-clip: unset;
-      }
+      top: 0;
+      right: 0;
+      width: 0.875rem;
+      height: 0.875rem;
+      pointer-events: none;
     }
   }
 
