@@ -37,6 +37,10 @@ THE SOFTWARE.
     <st:attribute name="permission">
       Permission to check for accessing the page. Defaults to Jenkins.SYSTEM_READ.
     </st:attribute>
+    <st:attribute name="hideActions" type="boolean">
+      If true, leaves the cloud's actions out of the header, on a page such as its configuration, where configuring
+      or deleting the cloud is no use.
+    </st:attribute>
   </st:documentation>
 
   <l:userExperimentalFlag var="newAgentPage" flagClassName="jenkins.model.experimentalflags.NewAgentPageUserExperimentalFlag" />
@@ -88,10 +92,12 @@ THE SOFTWARE.
               <l:tabs items="${attrs.cloud.cloudTabs}" />
             </div>
 
-            <div class="app-build-bar__controls">
-              <st:include page="app-controls.jelly" it="${attrs.cloud}" optional="true"/>
-              <l:actions it="${attrs.cloud}" />
-            </div>
+            <j:if test="${!attrs.hideActions}">
+              <div class="app-build-bar__controls">
+                <st:include page="app-controls.jelly" it="${attrs.cloud}" optional="true"/>
+                <l:actions it="${attrs.cloud}" />
+              </div>
+            </j:if>
           </div>
 
           <div class="app-build-content app-agent-content">

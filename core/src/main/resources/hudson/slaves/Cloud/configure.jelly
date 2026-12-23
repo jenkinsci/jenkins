@@ -27,7 +27,7 @@ THE SOFTWARE.
   <l:userExperimentalFlag var="newAgentPage" flagClassName="jenkins.model.experimentalflags.NewAgentPageUserExperimentalFlag" />
   <j:choose>
     <j:when test="${newAgentPage}">
-      <l:cloud-subpage cloud="${it}" title="${%Configure}">
+      <l:cloud-subpage cloud="${it}" title="${%Configure}" hideActions="true">
         <j:set var="readOnlyMode" value="${!app.hasPermission(app.ADMINISTER)}"/>
         <l:app-bar title="${%Configure}"/>
         <div class="app-agent-configure">

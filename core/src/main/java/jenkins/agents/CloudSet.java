@@ -57,6 +57,7 @@ import jenkins.model.ModelObjectWithContextMenu;
 import jenkins.model.TransientActionFactory;
 import net.sf.json.JSONObject;
 import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.DoNotUse;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.QueryParameter;
@@ -67,7 +68,7 @@ import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 import org.kohsuke.stapler.verb.POST;
 
-@Restricted(NoExternalUse.class)
+@Restricted(Beta.class) // plugins add actions to the clouds page with a TransientActionFactory of CloudSet
 public class CloudSet extends AbstractModelObject implements Describable<CloudSet>, ModelObjectWithChildren, RootAction, StaplerProxy {
     private static final Logger LOGGER = Logger.getLogger(CloudSet.class.getName());
 
@@ -157,8 +158,18 @@ public class CloudSet extends AbstractModelObject implements Describable<CloudSe
         return m;
     }
 
-    public Cloud getDynamic(String name, StaplerRequest2 req, StaplerResponse2 rsp) throws IOException, ServletException {
-        return Jenkins.get().clouds.getByName(name);
+    public Object getDynamic(String name, StaplerRequest2 req, StaplerResponse2 rsp) throws IOException, ServletException {
+        Cloud cloud = Jenkins.get().clouds.getByName(name);
+        if (cloud != null) {
+            return cloud;
+        }
+        // the pages of actions that plugins add, at URLs relative to this page
+        for (Action action : getAppBarActions()) {
+            if (name.equals(action.getUrlName())) {
+                return action;
+            }
+        }
+        return null;
     }
 
     @SuppressWarnings("unused") // stapler
@@ -169,7 +180,8 @@ public class CloudSet extends AbstractModelObject implements Describable<CloudSe
 
     /**
      * Actions that plugins add to the clouds page with a {@link TransientActionFactory} of {@link CloudSet}, such as a
-     * report on all clouds, shown in its app bar.
+     * report on all clouds, shown as buttons in its app bar. An action with a relative URL is served below the clouds
+     * page, unless a cloud has the same name.
      */
     @Restricted(NoExternalUse.class)
     @SuppressWarnings({"rawtypes", "unchecked"})

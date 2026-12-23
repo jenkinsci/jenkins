@@ -2,6 +2,7 @@ package jenkins.agents;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
@@ -13,6 +14,7 @@ import hudson.model.User;
 import hudson.slaves.AbstractCloudImpl;
 import hudson.slaves.Cloud;
 import hudson.slaves.NodeProvisioner;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -24,6 +26,7 @@ import jenkins.model.Tab;
 import jenkins.model.TransientActionFactory;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import org.htmlunit.html.DomNode;
+import org.htmlunit.html.HtmlAnchor;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +34,7 @@ import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.kohsuke.stapler.StaplerResponse2;
 
 /**
  * A cloud's page on the experimental agent page, and the clouds page.
@@ -64,6 +68,8 @@ class CloudPageTest {
             HtmlPage configure = wc.goTo("cloud/a/configure");
             assertThat(configure.querySelector(".app-build-bar h1").getTextContent(), is("a"));
             assertThat(configure.getFormByName("config"), notNullValue());
+            // the cloud's actions, Configure and Delete, are on its other pages
+            assertThat(page.querySelector(".app-build-bar__controls"), notNullValue());
         }
     }
 
@@ -82,6 +88,35 @@ class CloudPageTest {
             HtmlPage page = wc.goTo("manage/cloud/");
             assertThat(page.getAnchorByText("Report on all clouds").getHrefAttribute(),
                     is(j.contextPath + "/manage/cloud-report/"));
+            // an action with a relative URL has its page below the clouds page
+            HtmlAnchor summary = page.getAnchorByText("Summary");
+            assertThat(summary.getHrefAttribute(), is(j.contextPath + "/manage/cloud/summary"));
+            assertThat(summary.click().getWebResponse().getContentAsString(), containsString("summary of all clouds"));
+            // a cloud is still found by its name
+            assertThat(wc.goTo("manage/cloud/a/").getWebResponse().getStatusCode(), is(200));
+        }
+    }
+
+    public static final class SummaryAction implements Action {
+
+        @Override
+        public String getIconFileName() {
+            return "symbol-analytics";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Summary";
+        }
+
+        @Override
+        public String getUrlName() {
+            return "summary";
+        }
+
+        public void doIndex(StaplerResponse2 rsp) throws IOException {
+            rsp.setContentType("text/plain");
+            rsp.getWriter().print("summary of all clouds");
         }
     }
 
@@ -158,7 +193,7 @@ class CloudPageTest {
         @NonNull
         @Override
         public Collection<? extends Action> createFor(@NonNull CloudSet target) {
-            return Set.of(new Action() {
+            return Set.of(new SummaryAction(), new Action() {
                 @Override
                 public String getIconFileName() {
                     return "symbol-analytics";
