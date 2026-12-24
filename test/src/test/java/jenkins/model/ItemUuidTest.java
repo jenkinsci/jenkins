@@ -1273,9 +1273,11 @@ class ItemUuidTest {
         FreeStyleProject c = f.createProject(FreeStyleProject.class, "c");
         c.addProperty(new HeldUpWriting());
         MockFolder g = r.createFolder("g");
-        File from = f.getRootDir();
+        final File from = f.getRootDir();
         FutureTask<String> pin = new FutureTask<>(() -> ItemUuids.pin(c));
         Thread pinner = new Thread(pin, "pinner");
+        HeldUpWriting.writing = new CountDownLatch(1);
+        HeldUpWriting.written = new CountDownLatch(1);
         HeldUpWriting.writer = pinner;
         pinner.start();
         assertTrue(HeldUpWriting.writing.await(30, TimeUnit.SECONDS), "its configuration is being written, where it is");
@@ -2014,6 +2016,139 @@ class ItemUuidTest {
         assertSame(d, ItemUuids.get(d.getItemUuid()));
     }
 
+    @Test
+    void anIdentityLoadedWithAMarkThatItWasCheckedIsStillChecked() throws Exception {
+        String id = UUID.randomUUID().toString();
+        File dir = new File(r.jenkins.getRootDir(), "jobs/q");
+        Files.createDirectories(dir.toPath());
+        Files.writeString(dir.toPath().resolve("config.xml"),
+                "<project><itemUuidPublished>true</itemUuidPublished><itemUuid>" + id + "</itemUuid></project>");
+        Item q = Items.load(r.jenkins, dir);
+        assertEquals(id, q.getItemUuid());
+    }
+
+    @Test
+    void anItemDeletedAndImportedAgainWhileItemsAreIndexedAgainKeepsItsIdentity() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id = ItemUuids.pin(a);
+        String xml = config(a);
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        AtomicReference<TopLevelItem> imported = new AtomicReference<>();
+        g.whileListed = () -> { // once the items at the top are listed, a among them
+            a.delete();
+            imported.set(r.jenkins.createProjectFromXML("b", new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))));
+            return null;
+        };
+        ItemUuids.reindex();
+        assertNotNull(imported.get());
+        assertEquals(id, imported.get().getItemUuid());
+        assertSame(imported.get(), ItemUuids.get(id));
+    }
+
+    @Test
+    void aFolderMovedByAListenerToItsRenameKeepsTheIdentitiesOfItsItems() throws Exception {
+        HookedFolder f = r.jenkins.createProject(HookedFolder.class, "f");
+        String id = ItemUuids.pin(f.createProject(FreeStyleProject.class, "c"));
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        MovesFolderWhenRenamed.to = g;
+        f.rename("f2"); // its listeners move it, once it is indexed at its new name, before c is told of the rename
+        MockFolder moved = (MockFolder) g.getItem("f2");
+        assertNotNull(moved);
+        assertNotSame(f, moved);
+        Item c = moved.getItem("c");
+        assertEquals(id, c.getItemUuid());
+        assertSame(c, ItemUuids.get(id));
+    }
+
+    /** Moves folder f2 once it is renamed so, after it is indexed at its new name. */
+    @TestExtension("aFolderMovedByAListenerToItsRenameKeepsTheIdentitiesOfItsItems")
+    public static final class MovesFolderWhenRenamed extends ItemListener {
+        static volatile HookedFolder to;
+
+        @Override
+        public void onLocationChanged(Item item, String oldFullName, String newFullName) {
+            HookedFolder g = to;
+            if (g != null && item instanceof HookedFolder f && newFullName.equals("f2")) {
+                to = null;
+                for (ItemListener l : ItemListener.all()) { // the index's listener first, as it may be run
+                    if (l.getClass().getName().equals(ItemUuids.class.getName() + "$Listener")) {
+                        l.onLocationChanged(item, oldFullName, newFullName);
+                    }
+                }
+                try {
+                    Items.move(f, g);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+        }
+    }
+
+    @Test
+    void theItemsOfAFolderThatFailsToReloadKeepTheirIdentities() throws Exception {
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        FreeStyleProject c = g.createProject(FreeStyleProject.class, "c");
+        String id = ItemUuids.pin(c);
+        g.reloadsItems = true;
+        g.afterLoad = () -> { // once its items are new objects
+            throw new IllegalStateException("fails");
+        };
+        assertThrows(IOException.class, g::doReload);
+        Item now = g.getItem("c");
+        assertNotSame(c, now);
+        assertEquals(id, now.getItemUuid());
+        assertSame(now, ItemUuids.get(id));
+    }
+
+    @Test
+    void anIdentityNotSavedIsKeptWhenItemsAreIndexedAgainAsItsFolderLoadsIt() throws Exception {
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        FreeStyleProject c = g.createProject(FreeStyleProject.class, "c");
+        String id;
+        try (BulkChange bc = new BulkChange(c)) {
+            id = ItemUuids.pin(c);
+        } // not committed, so not saved: the new object is loaded without it
+        g.reloadsItems = true;
+        g.afterLoad = () -> { // indexing the new object under the identity derived from its name
+            ItemUuids.reindex();
+            return null;
+        };
+        g.doReload();
+        FreeStyleProject now = (FreeStyleProject) g.getItem("c");
+        assertNotSame(c, now);
+        assertEquals(id, now.getItemUuid());
+        assertSame(now, ItemUuids.get(id));
+        assertThat(config(now), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    @Test
+    void anIdentityPinnedInACommittedBulkChangeIsNotSavedAgain() throws Exception {
+        FreeStyleProject c = r.createFreeStyleProject("c");
+        String id;
+        try (BulkChange bc = new BulkChange(c)) {
+            id = ItemUuids.pin(c);
+            bc.commit();
+        }
+        assertThat(config(c), containsString("<itemUuid>" + id + "</itemUuid>"));
+        CountsSaves.saves.set(0);
+        assertEquals(id, ItemUuids.pin(c));
+        assertEquals(0, CountsSaves.saves.get());
+    }
+
+    /** Counts the saves of jobs. */
+    @TestExtension("anIdentityPinnedInACommittedBulkChangeIsNotSavedAgain")
+    public static final class CountsSaves extends SaveableListener {
+        static final AtomicInteger saves = new AtomicInteger();
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            if (o instanceof FreeStyleProject) {
+                saves.incrementAndGet();
+            }
+        }
+    }
+
     /** Runs a hook, then fails, as the job it is in is loaded. */
     public static final class FailsToLoad extends JobProperty<FreeStyleProject> {
         static volatile HookedFolder.Callable hook;
@@ -2230,7 +2365,10 @@ class ItemUuidTest {
                 "anItemCreatedWhileItemsAreIndexedAgainIsFound", "pinningAnObjectWhoseReplacementFailedToSaveTheIdentitySavesItThere",
                 "anItemImportedAfterAReindexDuringAMoveDoesNotTakeTheMovedItemsIdentity",
                 "aSaveListenerPinningAMovedItemLoadedWithAnOlderIdentityGetsTheOneHandedOn",
-                "anItemMovedByAListenerToItsFoldersRenameKeepsItsIdentity", "aFolderUpdatedFromXmlThatLoadsItsItemsAgainKeepsTheirIdentities"})
+                "anItemMovedByAListenerToItsFoldersRenameKeepsItsIdentity", "aFolderUpdatedFromXmlThatLoadsItsItemsAgainKeepsTheirIdentities",
+                "anItemDeletedAndImportedAgainWhileItemsAreIndexedAgainKeepsItsIdentity",
+                "aFolderMovedByAListenerToItsRenameKeepsTheIdentitiesOfItsItems", "theItemsOfAFolderThatFailsToReloadKeepTheirIdentities",
+                "anIdentityNotSavedIsKeptWhenItemsAreIndexedAgainAsItsFolderLoadsIt"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

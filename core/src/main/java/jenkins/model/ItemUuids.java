@@ -412,7 +412,7 @@ public final class ItemUuids {
 
     private static void reindex(Item item, boolean pinned, List<Item> clashing) {
         String id = item.getItemUuid();
-        if (id == null) {
+        if (id == null || isGone(item)) { // or deleted since it was listed, whose identity another may have now
             return;
         }
         if (heldByAnother(id, item)) {
@@ -566,19 +566,15 @@ public final class ItemUuids {
         }
         String id = indexed.get(item);
         Entry entry = id == null ? null : items.get(id);
-        String from;
         if (moved == item) { // kept, with its identity; the items in it may still be new objects (as its onLoad may make)
             if (move == null) {
                 return;
             }
-            from = move.fullName() + '/';
         } else if (entry == null) {
             return;
         } else if (entry.item() == item) {
-            from = entry.fullName() + '/';
             pass(item, moved, id, entry, given);
         } else if (entry.item() == moved) { // pinned meanwhile, as what replaces it (see replacing)
-            from = (move != null ? move.fullName() : item.getFullName()) + '/';
             indexed.remove(item);
             if (unsaved.remove(item)) {
                 unsaved.add(moved);
@@ -593,8 +589,10 @@ public final class ItemUuids {
                     Entry in = items.get(e.getValue());
                     if (in != null && in.item() != e.getKey() && within(e.getKey(), item)) {
                         indexed.remove(e.getKey()); // what replaces it was pinned meanwhile (see replacing)
-                    } else if (in != null && in.item() == e.getKey() && in.fullName().startsWith(from) && within(in.item(), item)) {
-                        Item now = Jenkins.get().getItemByFullName(to + in.fullName().substring(from.length()));
+                    } else if (in != null && in.item() == e.getKey() && within(in.item(), item)) {
+                        // by where it is in the moved item, not the name indexed, which may be older (as when a listener
+                        // to the folder's rename moves it, before the items in it are told)
+                        Item now = Jenkins.get().getItemByFullName(to + pathWithin(in.item(), item));
                         if (now != null && now != in.item()) {
                             pass(in.item(), now, e.getValue(), in, given);
                         }
@@ -609,6 +607,11 @@ public final class ItemUuids {
      * identity saved there, not one pinned but not saved yet; its lock is taken before the index lock, not within it.
      */
     private static void restore(Map<AbstractItem, String> given) {
+        restore(given, true);
+    }
+
+    /** @param save whether to save them (else each is saved when it is pinned) */
+    private static void restore(Map<AbstractItem, String> given, boolean save) {
         for (Map.Entry<AbstractItem, String> g : given.entrySet()) {
             AbstractItem to = g.getKey();
             String id = g.getValue();
@@ -624,7 +627,7 @@ public final class ItemUuids {
                         restored = true;
                     }
                 }
-                if (restored) { // not on disk (as it was not saved, or another was saved meanwhile): a restart would lose it
+                if (restored && save) { // not on disk (as it was not saved, or another was saved meanwhile): a restart would lose it
                     save(to);
                 }
             }
@@ -646,6 +649,15 @@ public final class ItemUuids {
         // not one loaded with an identity of its own (as read from disk while it is loaded again), which it keeps,
         // unless the identity handed on replaces that (as an older one a move's new object loads)
         return !item.isItemUuidPinned() || id.equals(handing.get(item)) ? id : null;
+    }
+
+    /** An item's path in a folder it is in, by the names its objects have, not those indexed (which may be older). */
+    private static String pathWithin(Item item, Item folder) {
+        StringBuilder path = new StringBuilder(item.getName());
+        for (ItemGroup<?> g = item.getParent(); g instanceof Item i && i != folder; g = i.getParent()) {
+            path.insert(0, i.getName() + '/');
+        }
+        return path.toString();
     }
 
     /** Whether an item is in a folder, at any depth: not another item made at a path in it meanwhile. */
@@ -706,51 +718,86 @@ public final class ItemUuids {
         }
         claim(item);
         if (item instanceof ItemGroup<?> group) { // its items are new objects (as a folder loads them again), not told
-            List<Item> all = new ArrayList<>();
-            Map<AbstractItem, String> given = new IdentityHashMap<>();
-            try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
-                synchronized (lock) {
-                    for (Map.Entry<Item, String> e : new ArrayList<>(indexed.entrySet())) {
-                        Entry in = items.get(e.getValue());
-                        if (in != null && in.item() != e.getKey() && within(e.getKey(), item)) {
-                            indexed.remove(e.getKey()); // what replaces it was pinned meanwhile (see reservedOnReload)
+            reconcile(item, group, true);
+        }
+    }
+
+    /**
+     * Indexes the items of a folder that failed to be reloaded (see {@link #notReloaded}): its {@code onLoad} may have
+     * made new objects of some before it failed, which keep their identities. Nothing is saved, as the folder is only
+     * partly loaded; an identity not saved with its new object is saved when the object is pinned. Call without the
+     * folder's lock.
+     */
+    @Restricted(NoExternalUse.class)
+    public static void itemsNotReloaded(@NonNull AbstractItem item) {
+        if (item instanceof ItemGroup<?> group) {
+            reconcile(item, group, false);
+        }
+    }
+
+    /**
+     * Passes the identities of a folder's items loaded again to their new objects, and indexes them.
+     *
+     * @param save whether to save new objects given identities they were not loaded with
+     */
+    private static void reconcile(Item item, ItemGroup<?> group, boolean save) {
+        List<Item> all = new ArrayList<>();
+        Map<AbstractItem, String> given = new IdentityHashMap<>();
+        try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+            synchronized (lock) {
+                for (Map.Entry<Item, String> e : new ArrayList<>(indexed.entrySet())) {
+                    Entry in = items.get(e.getValue());
+                    if (in != null && in.item() != e.getKey() && within(e.getKey(), item)) {
+                        indexed.remove(e.getKey()); // what replaces it was pinned meanwhile (see reservedOnReload)
+                        continue;
+                    }
+                    // in it by object, not by the name indexed, which may be older (as when it is loaded again
+                    // while it is renamed, before its items are told)
+                    if (in != null && in.item() == e.getKey() && within(in.item(), item) && !in.loaded()) {
+                        unindex(in.item()); // the old objects; their identities go to the new ones loaded with them
+                        Item now = Jenkins.get().getItemByFullName(in.item().getFullName());
+                        if (now == null || pinnedHere(now)) { // pinned meanwhile (see reservedOnReload); not one
+                            // indexed under the identity derived from its name (as by a reindex meanwhile)
                             continue;
                         }
-                        // in it by object, not by the name indexed, which may be older (as when it is loaded again
-                        // while it is renamed, before its items are told)
-                        if (in != null && in.item() == e.getKey() && within(in.item(), item) && !in.loaded()) {
-                            unindex(in.item()); // the old objects; their identities go to the new ones loaded with them
-                            Item now = Jenkins.get().getItemByFullName(in.item().getFullName());
-                            if (now == null || indexed.containsKey(now)) {
-                                continue;
+                        boolean wasUnsaved = unsaved.remove(in.item());
+                        if (e.getValue().equals(configured(now))) {
+                            index(now, e.getValue(), in.pinned());
+                            if (wasUnsaved) {
+                                unsaved.add(now);
                             }
-                            boolean wasUnsaved = unsaved.remove(in.item());
-                            if (e.getValue().equals(configured(now))) {
-                                index(now, e.getValue(), in.pinned());
-                                if (wasUnsaved) {
-                                    unsaved.add(now);
-                                }
-                            } else if (in.pinned() && now instanceof AbstractItem ai && !ai.isItemUuidPinned()) {
-                                // pinned but not saved (as within a BulkChange abandoned): kept, and saved
-                                index(now, e.getValue(), true);
-                                given.put(ai, e.getValue());
-                                handing.put(ai, e.getValue());
-                            }
+                        } else if (in.pinned() && now instanceof AbstractItem ai && !ai.isItemUuidPinned()) {
+                            // pinned but not saved (as within a BulkChange abandoned): kept, and saved
+                            index(now, e.getValue(), true);
+                            given.put(ai, e.getValue());
+                            handing.put(ai, e.getValue());
                         }
                     }
-                    doneReloading(item);
                 }
-                Items.allItems2(ACL.SYSTEM2, group, Item.class).forEach(all::add);
+                doneReloading(item);
             }
-            restore(given);
-            // as at startup: pinned identities first
-            all.stream().filter(ItemUuids::isPinned).forEach(ItemUuids::claim);
-            all.stream().filter(i -> !isPinned(i)).forEach(ItemUuids::claim);
+            Items.allItems2(ACL.SYSTEM2, group, Item.class).forEach(all::add);
         }
+        restore(given, save);
+        // as at startup: pinned identities first
+        all.stream().filter(ItemUuids::isPinned).forEach(i -> claim(i, save));
+        all.stream().filter(i -> !isPinned(i)).forEach(i -> claim(i, save));
+    }
+
+    /** Whether an item is indexed under a pinned identity. Call with {@link #lock} held. */
+    private static boolean pinnedHere(Item item) {
+        String id = indexed.get(item);
+        Entry entry = id == null ? null : items.get(id);
+        return entry != null && entry.item() == item && entry.pinned();
     }
 
     /** Indexes an item, after giving it an identity of its own if it has another item's. */
     private static void claim(Item item) {
+        claim(item, true);
+    }
+
+    /** @param save whether to save it if it is given an identity of its own (else it is saved when it is pinned) */
+    private static void claim(Item item, boolean save) {
         synchronized (item) { // its identity is not changed meanwhile (as by configuration posted); before the index lock, as everywhere
             boolean renewed;
             try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
@@ -758,7 +805,7 @@ public final class ItemUuids {
                     renewed = claimLocked(item);
                 }
             }
-            if (renewed) {
+            if (renewed && save) {
                 save((AbstractItem) item);
             }
         }
@@ -772,7 +819,8 @@ public final class ItemUuids {
      */
     private static boolean claimLocked(Item item) {
         String id = configured(item);
-        if (id == null) {
+        if (id == null || isGone(item)) { // not one deleted, or moved and made a new object of, as when told of a
+            // rename after that
             return false;
         }
         if (!heldByAnother(id, item)) {
@@ -981,7 +1029,8 @@ public final class ItemUuids {
 
     /**
      * Indexes an item that failed to be reloaded under the identity it had, without giving it another or saving it,
-     * as it may be only partly loaded. Call with the item's lock held.
+     * as it may be only partly loaded. Call with the item's lock held; for a folder, then {@link #itemsNotReloaded}
+     * without it.
      */
     @Restricted(NoExternalUse.class)
     public static void notReloaded(@NonNull AbstractItem item) {

@@ -144,6 +144,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
     private transient volatile UUID publishedItemUuid;
 
     /** Whether {@link #publishedItemUuid} was set: from then on only {@link ItemUuids} sets it, once it checks one. */
+    @XStreamNotDeserializable // else configuration could stop the identity it has being answered with
     private transient volatile boolean itemUuidPublished;
 
     @XStreamNotDeserializable
@@ -783,6 +784,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
     public synchronized void save() throws IOException {
         if (BulkChange.contains(this))   return;
         getConfigFile().write(this);
+        ItemUuids.written(this); // its identity with it (as one pinned within a BulkChange, now committed)
         SaveableListener.fireOnChange(this, getConfigFile());
     }
 
@@ -1128,6 +1130,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
                 synchronized (this) {
                     ItemUuids.notReloaded(this);
                 }
+                ItemUuids.itemsNotReloaded(this); // which may be new objects already, without its lock
             }
             throw e;
         }
@@ -1196,6 +1199,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
                 }
                 ItemUuids.notReloaded(this);
             }
+            ItemUuids.itemsNotReloaded(this); // which may be new objects already, without its lock
             throw e;
         }
         ItemUuids.reloaded(this); // its identity may have changed on disk; and a folder's items are new objects
