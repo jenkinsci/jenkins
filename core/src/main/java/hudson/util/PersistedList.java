@@ -150,6 +150,7 @@ public class PersistedList<T> extends AbstractList<T> {
                 copy.set(i, to);
         }
         data.replaceBy(copy);
+        onModified();
     }
 
     @Override

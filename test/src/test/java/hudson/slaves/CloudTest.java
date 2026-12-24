@@ -1,8 +1,10 @@
 package hudson.slaves;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -11,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.model.Action;
 import hudson.model.Computer;
+import hudson.model.Descriptor;
 import hudson.model.Label;
 import hudson.security.Permission;
 import hudson.security.SidACL;
@@ -21,6 +24,7 @@ import java.util.Collections;
 import jenkins.model.Jenkins;
 import jenkins.model.TransientActionFactory;
 import org.acegisecurity.acls.sid.Sid;
+import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +33,7 @@ import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.WithoutJenkins;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.StaplerResponse2;
 
 @WithJenkins
@@ -93,6 +98,47 @@ class CloudTest {
         ACloud aCloud = new ACloud("../../gibberish", "0");
 
         assertEquals("cloud/..%2F..%2Fgibberish/", aCloud.getUrl(), "Cloud name is encoded in Cloud#getUrl");
+    }
+
+    @Test
+    void savingCloudRefreshesLabels() throws Exception {
+        LabelledCloud cloud = new LabelledCloud("labelled", "a");
+        j.jenkins.clouds.add(cloud);
+        assertThat(j.jenkins.getLabel("a").getClouds(), contains(cloud));
+        assertThat(j.jenkins.getLabel("b").getClouds(), empty());
+
+        HtmlForm form = j.createWebClient().goTo(cloud.getUrl() + "configure").getFormByName("config");
+        form.getInputByName("_.labelString").setValue("b");
+        j.submit(form);
+
+        Cloud saved = j.jenkins.getCloud("labelled");
+        assertThat(j.jenkins.getLabel("b").getClouds(), contains(saved));
+        assertThat(j.jenkins.getLabel("a").getClouds(), empty());
+    }
+
+    public static final class LabelledCloud extends Cloud {
+
+        private final String labelString;
+
+        @SuppressWarnings("checkstyle:redundantmodifier")
+        @DataBoundConstructor
+        public LabelledCloud(String name, String labelString) {
+            super(name);
+            this.labelString = labelString;
+        }
+
+        public String getLabelString() {
+            return labelString;
+        }
+
+        @Override public boolean canProvision(CloudState state) {
+            Label label = state.getLabel();
+            return label != null && label.getName().equals(labelString);
+        }
+
+        @TestExtension("savingCloudRefreshesLabels")
+        public static final class DescriptorImpl extends Descriptor<Cloud> {
+        }
     }
 
     public static final class ACloud extends AbstractCloudImpl {

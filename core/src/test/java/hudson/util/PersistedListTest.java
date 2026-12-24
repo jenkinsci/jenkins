@@ -13,6 +13,8 @@ import static org.hamcrest.Matchers.nullValue;
 
 import hudson.model.Describable;
 import hudson.model.Descriptor;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class PersistedListTest {
@@ -127,6 +129,19 @@ class PersistedListTest {
         final Object fromXML = xstream.fromXML(serialized);
         assertThat(fromXML, instanceOf(Data.class));
         assertThat(((Data) fromXML).strings, empty());
+    }
+
+    @Test
+    void replaceSavesOwner() throws Exception {
+        AtomicInteger saves = new AtomicInteger();
+        PersistedList<String> list = new PersistedList<>(saves::incrementAndGet);
+        list.replaceBy(List.of("a", "b"));
+        saves.set(0);
+
+        list.replace("a", "c");
+
+        assertThat(list, contains("c", "b"));
+        assertThat(saves.get(), is(1));
     }
 
     private static class PersistedListSubtype<T, E> extends PersistedList<E> {
