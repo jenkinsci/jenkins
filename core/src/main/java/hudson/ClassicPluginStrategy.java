@@ -46,6 +46,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -475,29 +476,54 @@ public class ClassicPluginStrategy implements PluginStrategy {
      * Selects the archives that {@link #expandAhead} can expand at the same time as each other and before
      * any plugin is inspected: archives whose expansion directory does not overlap a listed plugin or the
      * expansion directory of another archive, and that are not expanded already.
-     * Paths are compared both as given and resolved, ignoring case.
-     * No archive is selected if a path is invalid or cannot be resolved, or if a linked plugin or a plugin directory
-     * is listed, as when developing a plugin: those can refer to files anywhere.
+     * Paths are compared where they really are, ignoring case. An archive may be a symbolic link to a regular file,
+     * which is compared too.
+     * No archive is selected if a linked plugin or a plugin directory is listed, as when developing a plugin:
+     * those can refer to files anywhere. Nor is any selected if a path is invalid, contains {@code .} or {@code ..},
+     * or cannot be resolved, if an archive links to another link rather than straight to a regular file, if a {@code .disabled} marker is a link,
+     * or if an expansion directory is a link or a junction.
      */
     List<File> getArchivesToExpandAhead(Collection<File> archives) {
         List<String> listed = new ArrayList<>();
-        Map<File, List<String>> expandDirs = new LinkedHashMap<>();
+        Map<File, String> expandDirs = new LinkedHashMap<>();
         try {
             for (File archive : archives) {
                 if (archive.isDirectory() || isLinked(archive)) {
                     return List.of();
                 }
-                listed.addAll(comparablePaths(archive));
-                expandDirs.put(archive, comparablePaths(getExpandDir(archive)));
+                Path location = location(archive);
+                listed.add(comparable(location));
+                Path parent = location.getParent();
+                if (parent != null && Files.isSymbolicLink(location)) {
+                    Path target = location.toRealPath();
+                    Path linked = parent.resolve(Files.readSymbolicLink(location));
+                    Path linkedParent = linked.getParent();
+                    // the link must lead straight to the file, and not through another link
+                    if (linkedParent == null || !Files.isRegularFile(target)
+                            || !comparable(linkedParent.toRealPath().resolve(linked.getFileName())).equals(comparable(target))) {
+                        throw new IOException(archive + " does not link straight to a regular file");
+                    }
+                    listed.add(comparable(target));
+                } else if (isLink(location)) {
+                    throw new IOException(archive + " is a link");
+                }
+                if (isLink(location(new File(archive.getPath() + ".disabled")))) {
+                    throw new IOException("The disabled marker of " + archive + " is a link");
+                }
+                Path expandDir = location(getExpandDir(archive));
+                if (isLink(expandDir)) {
+                    throw new IOException("The expansion directory of " + archive + " is a link");
+                }
+                expandDirs.put(archive, comparable(expandDir));
             }
         } catch (IOException | InvalidPathException e) {
             LOGGER.log(Level.FINE, "Not expanding plugin archives ahead of loading them", e);
             return List.of();
         }
         List<File> result = new ArrayList<>();
-        for (Map.Entry<File, List<String>> entry : expandDirs.entrySet()) {
-            List<String> expandDir = entry.getValue();
-            boolean overlaps = overlap(listed, expandDir)
+        for (Map.Entry<File, String> entry : expandDirs.entrySet()) {
+            String expandDir = entry.getValue();
+            boolean overlaps = listed.stream().anyMatch(path -> overlap(path, expandDir))
                     || expandDirs.entrySet().stream().anyMatch(other -> other != entry && overlap(other.getValue(), expandDir));
             // an archive expanded already needs no task
             if (!overlaps && !isExpanded(entry.getKey(), getExpandDir(entry.getKey()))) {
@@ -508,37 +534,41 @@ public class ClassicPluginStrategy implements PluginStrategy {
     }
 
     /**
-     * The path as given, the real path of where it is and the real path of where it points, in lower case,
-     * so that a symbolic link or junction is compared both where it is and where it points, whichever of its
-     * ancestors are links too, and paths differing only in case are taken as the same, as they are on some file systems.
+     * Where a file really is: the real path of its parent, followed by its name.
      */
-    private static List<String> comparablePaths(File file) throws IOException {
-        // links are resolved before ".." is, as ".." after a link names the parent of its target
+    private static Path location(File file) throws IOException {
         Path path = Util.fileToPath(file).toAbsolutePath();
-        List<String> paths = new ArrayList<>();
-        paths.add(path.normalize().toString().toLowerCase(Locale.ROOT));
-        Path parent = path.getParent();
-        if (parent != null) {
-            paths.add(realPath(parent).resolve(path.getFileName()).normalize().toString().toLowerCase(Locale.ROOT));
+        if (!path.equals(path.normalize())) {
+            throw new IOException(file + " contains . or ..");
         }
-        paths.add(realPath(path).normalize().toString().toLowerCase(Locale.ROOT));
-        return paths;
+        Path parent = path.getParent();
+        return parent == null ? path : realPath(parent).resolve(path.getFileName());
     }
 
     /**
      * The real path of a file, or for a file that does not exist, the real path of its closest existing ancestor
-     * followed by the rest of the path, which has no links as it does not exist.
+     * followed by the rest of the path. A dangling link cannot be resolved.
      */
     private static Path realPath(Path path) throws IOException {
-        if (Files.exists(path)) {
+        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
             return path.toRealPath();
         }
         Path parent = path.getParent();
         return parent == null ? path : realPath(parent).resolve(path.getFileName());
     }
 
-    private static boolean overlap(List<String> paths, List<String> others) {
-        return paths.stream().anyMatch(path -> others.stream().anyMatch(other -> overlap(path, other)));
+    /**
+     * Whether a file, given where it really is, is a symbolic link, a junction or another link.
+     */
+    private static boolean isLink(Path location) throws IOException {
+        return Files.exists(location, LinkOption.NOFOLLOW_LINKS) && !comparable(location.toRealPath()).equals(comparable(location));
+    }
+
+    /**
+     * In lower case, so that paths differing only in case are taken as the same, as they are on some file systems.
+     */
+    private static String comparable(Path path) {
+        return path.toString().toLowerCase(Locale.ROOT);
     }
 
     private static boolean overlap(String path, String other) {
