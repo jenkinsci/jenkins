@@ -492,6 +492,7 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
         JSONObject src = req.getSubmittedForm();
 
         String newName = src.getString("name"), redirect = ".";
+        List<Target> previousTargets;
         // lock the manager so concurrent renames and creations cannot claim the same name or delete each other's files
         synchronized (getParent()) {
             XmlFile oldFile = null;
@@ -509,13 +510,15 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
                 redirect = "../" + Util.rawEncode(newName) + '/';
             }
 
-            List<Target> previousTargets = List.copyOf(loggers);
+            previousTargets = List.copyOf(loggers);
             List<Target> newTargets = req.bindJSONToList(Target.class, src.get("loggers"));
             setLoggers(newTargets);
 
-            save(previousTargets);
+            writeConfig();
             if (oldFile != null) oldFile.delete();
         }
+        // contacts every agent, so must not run while holding the manager lock
+        applyConfig(previousTargets);
         FormApply.success(redirect).generateResponse(req, rsp, null);
     }
 
@@ -541,13 +544,19 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
      */
     @Override
     public synchronized void save() throws IOException {
-        save(null);
+        writeConfig();
+        applyConfig(null);
     }
 
-    private synchronized void save(List<Target> previousTargets) throws IOException {
+    private synchronized void writeConfig() throws IOException {
         if (BulkChange.contains(this))   return;
 
         getConfigFile().write(this);
+    }
+
+    private synchronized void applyConfig(List<Target> previousTargets) {
+        if (BulkChange.contains(this))   return;
+
         loggers.forEach(Target::enable);
         if (previousTargets != null) {
             updateLogLevels(previousTargets);

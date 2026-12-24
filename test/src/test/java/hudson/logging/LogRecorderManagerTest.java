@@ -490,6 +490,30 @@ class LogRecorderManagerTest {
         assertThat(log.getRecorders(), hasSize(1));
     }
 
+    @Issue("JENKINS-22598")
+    @Test
+    void savingLogRecorderDoesNotNotifyUnderManagerLock() throws Exception {
+        LogRecorder recorder = new LogRecorder("Foo");
+        recorder.setLoggers(List.of(new LogRecorder.Target("hudson.model.Run", Level.FINE)));
+        j.jenkins.getLog().getRecorders().add(recorder);
+
+        configureLevel(recorder, Level.INFO);
+
+        assertEquals(Boolean.FALSE, ManagerLockListener.lockHeld);
+    }
+
+    @TestExtension("savingLogRecorderDoesNotNotifyUnderManagerLock")
+    public static class ManagerLockListener extends SaveableListener {
+        private static volatile Boolean lockHeld;
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            if (o instanceof LogRecorder recorder) {
+                lockHeld = Thread.holdsLock(recorder.getParent());
+            }
+        }
+    }
+
     @TestExtension("deletingLogRecorder")
     public static class DeletingLogRecorderListener extends SaveableListener {
         private static boolean recordDeletion;
