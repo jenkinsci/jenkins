@@ -78,6 +78,10 @@
     padding: 0;
   }
 
+  .app-plugin-manager__blocked-action {
+    display: grid;
+  }
+
   .enable-state-info {
     padding: 5px 20px;
     max-width: 70%;

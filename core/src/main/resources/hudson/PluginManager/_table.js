@@ -44,6 +44,31 @@ Behaviour.specify("#filter-box", "_table", 0, function (e) {
   applyFilter();
 });
 
+Behaviour.specify(
+  ".app-plugin-manager__blocked-action",
+  "_table",
+  0,
+  function (element) {
+    const maxNames = 10;
+    const row = document.querySelector(
+      "tr.plugin[data-plugin-id='" + element.dataset.pluginId + "']",
+    );
+    const names = Array.from(row.jenkinsPluginMetadata.dependents || [])
+      .filter((span) => !span.dataset.implied)
+      .map((span) => span.textContent)
+      .sort((a, b) => a.localeCompare(b));
+    if (names.length === 0) {
+      return;
+    }
+
+    const lines = [i18n("required-by")].concat(names.slice(0, maxNames));
+    if (names.length > maxNames) {
+      lines.push("...");
+    }
+    element.setAttribute("tooltip", lines.join("\n"));
+  },
+);
+
 /**
  * Code for handling the enable/disable behavior based on plugin
  * dependencies and dependents.

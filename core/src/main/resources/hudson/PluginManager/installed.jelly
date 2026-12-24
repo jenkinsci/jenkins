@@ -62,6 +62,7 @@ THE SOFTWARE.
                 data-cannot-disable="${%This plugin cannot be disabled}"
                 data-disabled-dependencies="${%It has one or more unsatisfied dependencies}"
                 data-enabled-dependents="${%It has one or more enabled dependents}"
+                data-required-by="${%required-by}"
                 data-detached-disable="${%detached-disable}"
                 data-detached-possible-dependents="${%detached-possible-dependents}" />
 
@@ -203,7 +204,7 @@ THE SOFTWARE.
                               <j:choose>
                                 <j:when test="${impliedDependents.size() lt 15}">
                                   <j:forEach var="dependent" items="${impliedDependents}">
-                                    <span data-plugin-id="${dependent}" />
+                                    <span data-plugin-id="${dependent}" data-implied="true" />
                                   </j:forEach>
                                 </j:when>
                                 <j:otherwise>
@@ -236,12 +237,14 @@ THE SOFTWARE.
                                   <j:choose>
                                     <j:when test="${hasMandatoryDependents}">
                                       <dd:custom>
-                                        <button type="button" class="jenkins-dropdown__item jenkins-!-color-orange" role="menuitem" disabled="true">
-                                          <div class="jenkins-dropdown__item__icon">
-                                            <l:icon src="symbol-downgrade-circle"/>
-                                          </div>
-                                          <span class="jenkins-dropdown__item__label">${downgradeText}</span>
-                                        </button>
+                                        <div class="app-plugin-manager__blocked-action" data-plugin-id="${p.shortName}" data-tooltip-placement="left">
+                                          <button type="button" class="jenkins-dropdown__item jenkins-!-color-orange" role="menuitem" disabled="true">
+                                            <div class="jenkins-dropdown__item__icon">
+                                              <l:icon src="symbol-downgrade-circle"/>
+                                            </div>
+                                            <span class="jenkins-dropdown__item__label">${downgradeText}</span>
+                                          </button>
+                                        </div>
                                       </dd:custom>
                                     </j:when>
                                     <j:otherwise>
@@ -262,12 +265,14 @@ THE SOFTWARE.
                                 <j:choose>
                                   <j:when test="${hasMandatoryDependents}">
                                     <dd:custom>
-                                      <button type="button" class="jenkins-dropdown__item jenkins-!-destructive-color" role="menuitem" disabled="true">
-                                        <div class="jenkins-dropdown__item__icon">
-                                          <l:icon src="symbol-trash"/>
-                                        </div>
-                                        <span class="jenkins-dropdown__item__label">${%Uninstall}</span>
-                                      </button>
+                                      <div class="app-plugin-manager__blocked-action" data-plugin-id="${p.shortName}" data-tooltip-placement="left">
+                                        <button type="button" class="jenkins-dropdown__item jenkins-!-destructive-color" role="menuitem" disabled="true">
+                                          <div class="jenkins-dropdown__item__icon">
+                                            <l:icon src="symbol-trash"/>
+                                          </div>
+                                          <span class="jenkins-dropdown__item__label">${%Uninstall}</span>
+                                        </button>
+                                      </div>
                                     </dd:custom>
                                   </j:when>
                                   <j:otherwise>
