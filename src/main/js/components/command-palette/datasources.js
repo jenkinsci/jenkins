@@ -1,11 +1,22 @@
 import { LinkResult } from "./models";
 import Search from "@/api/search";
 
+function isExternal(url) {
+  return (
+    /^https?:\/\//.test(url ?? "") &&
+    new URL(url).origin !== window.location.origin
+  );
+}
+
 export const JenkinsSearchSource = {
   execute(query, scope) {
     const rootUrl = document.head.dataset.rooturl;
 
     function correctAddress(url) {
+      if (!url || /^https?:\/\//.test(url)) {
+        return url;
+      }
+
       if (url.startsWith("/")) {
         url = url.substring(1);
       }
@@ -29,6 +40,8 @@ export const JenkinsSearchSource = {
             group: e.group,
             searchScope: e.searchScope,
             parent: e.parent,
+            menuItem: e.menuItem ? JSON.parse(e.menuItem) : null,
+            isExternal: isExternal(e.url),
           }),
         );
       });
