@@ -1117,7 +1117,23 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
             throw new IOException("Expecting " + this.getClass() + " but got " + o.getClass() + " instead");
         }
 
-        Items.runWhileUpdatingByXml(() -> onLoad(getParent(), getRootDir().getName()));
+        boolean folder = this instanceof ItemGroup; // whose onLoad may make new objects of its items, as load() does
+        if (folder) {
+            ItemUuids.reloading(this);
+        }
+        try {
+            Items.runWhileUpdatingByXml(() -> onLoad(getParent(), getRootDir().getName()));
+        } catch (IOException | RuntimeException | Error e) {
+            if (folder) {
+                synchronized (this) {
+                    ItemUuids.notReloaded(this);
+                }
+            }
+            throw e;
+        }
+        if (folder) {
+            ItemUuids.reloaded(this); // its items' identities, to the new objects of them
+        }
         Jenkins.get().rebuildDependencyGraphAsync();
 
         // if everything went well, re-serialize from memory to encrypt secrets submitted in plaintext

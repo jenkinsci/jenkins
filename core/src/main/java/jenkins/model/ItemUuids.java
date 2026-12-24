@@ -178,6 +178,13 @@ public final class ItemUuids {
     private static final Set<Item> reloading = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
+     * New objects (made by a move or a folder reload) handed a pinned identity they do not have yet, until
+     * {@link #restore} gives it them: pinning one meanwhile gives it that identity, even if it was loaded with another
+     * (as one older, saved before another was posted to it and not saved). Guarded by {@link #lock}.
+     */
+    private static final Map<AbstractItem, String> handing = new IdentityHashMap<>();
+
+    /**
      * Objects of items no longer loaded here though no other is found where they were: deleted, or moved and made new
      * objects of by their new folder. Guarded by {@link #lock}.
      */
@@ -223,101 +230,110 @@ public final class ItemUuids {
      * @return the pinned identity
      * @throws IllegalArgumentException if this kind of item has no identity, or the item is not the one loaded here
      *     (as an object a running build keeps once its job is loaded again), unless it was pinned with the identity of
-     *     the one loaded here, which is then returned; or if it is not loaded here and its configuration is not saved
-     *     (as one deleted, or not yet added to its folder)
+     *     the one loaded here, which is then returned (once saved with it, if it is not yet); or if it is not loaded
+     *     here and its configuration is not saved (as one deleted, or not yet added to its folder)
      */
     @NonNull
     public static String pin(@NonNull Item item) throws IOException {
         if (item instanceof AbstractItem ai) {
-            synchronized (ai) { // so it is pinned once; before the index lock, as everywhere
-                String was = ai.isItemUuidPinned() ? ai.getConfiguredItemUuid() : null;
-                String id;
-                boolean retry = false;
-                boolean handedOn = false;
-                Item replaced = null;
-                try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
-                    synchronized (lock) {
-                        boolean obsolete = isGone(ai) || orphaned(ai);
-                        Item instead = obsolete ? holderOf(was) : loadedInstead(ai);
-                        if (obsolete || instead != null) { // not saved: it would be saved over the item loaded here, or
-                            // bring back one deleted
-                            if (was != null && instead instanceof AbstractItem live && live != ai && live.isPublishedItemUuidPinned()
-                                    && was.equals(live.getItemUuid())) {
-                                return was; // the same item, as loaded again or moved, saved with it
-                            }
-                            throw new IllegalArgumentException(ai.getFullName() + " is not the item loaded here");
-                        }
-                        String reserved = reservedFor(ai);
-                        if (reserved == null) { // handed on to it (as by a folder reload or a move), not restored yet
-                            reserved = handedOn(ai);
-                            handedOn = reserved != null;
-                        }
-                        // what it replaces has the identity reserved, not one it was loaded with (as when another
-                        // was posted to it, and not saved): that is what it has once the move or reload ends
-                        if (was != null && (reserved == null ? !heldByAnother(was, ai) : was.equals(reserved))) {
-                            index(ai, was, true);
-                            if (!unsaved.remove(ai)) {
-                                return was; // saved with it already
-                            }
-                            if (!startSaving(ai)) {
-                                return was; // saved once moved
-                            }
-                            // given when another item had its last one, and not saved then; no longer noted as unsaved
-                            // while it is saved, so that pinning it again meanwhile (as a SaveableListener may) does not
-                            // save it again
-                            id = was;
-                            retry = true;
-                        } else {
-                            if (handedOn) {
-                                id = reserved;
-                                unsaved.remove(ai); // saved now
-                            } else if (reserved != null) { // what a move puts where this is: its identity, not another the move takes back
-                                id = reserved;
-                                replaced = items.get(reserved).item();
-                                unsaved.remove(replaced); // saved with this now
-                            } else {
-                                id = UUID.randomUUID().toString();
-                            }
-                            ai.setItemUuid(id);
-                            index(ai, id, true);
-                            if (!startSaving(ai)) {
-                                return id; // saved once moved, not where it is moved from
-                            }
-                        }
-                    }
-                }
-                try {
-                    ai.save();
-                } catch (IOException | RuntimeException e) {
-                    doneSaving(ai);
+            AbstractItem live;
+            obsolete: {
+                synchronized (ai) { // so it is pinned once; before the index lock, as everywhere
+                    String was = ai.isItemUuidPinned() ? ai.getConfiguredItemUuid() : null;
+                    String id;
+                    boolean retry = false;
+                    boolean handedOn = false;
+                    Item replaced = null;
                     try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                         synchronized (lock) {
-                            ai.setItemUuid(was); // as it was, and as it is saved
-                            if (retry) {
-                                unsaved.add(ai); // still
+                            boolean obsolete = isGone(ai) || orphaned(ai);
+                            Item instead = obsolete ? holderOf(was) : loadedInstead(ai);
+                            if (obsolete || instead != null) { // not saved: it would be saved over the item loaded here, or
+                                // bring back one deleted
+                                if (was != null && instead instanceof AbstractItem it && it != ai && it.isPublishedItemUuidPinned()
+                                        && was.equals(it.getItemUuid())) {
+                                    if (!unsaved.contains(it)) {
+                                        return was; // the same item, as loaded again or moved, saved with it
+                                    }
+                                    live = it; // not saved with it yet (as when saving it failed): pinned, which saves it
+                                    break obsolete;
+                                }
+                                throw new IllegalArgumentException(ai.getFullName() + " is not the item loaded here");
                             }
-                            unindex(ai);
-                            if (replaced != null) { // still the moving item's
-                                index(replaced, id, true);
-                                unsaved.add(replaced);
+                            String reserved = reservedFor(ai);
+                            if (reserved == null) { // handed on to it (as by a folder reload or a move), not restored yet
+                                reserved = handedOn(ai);
+                                handedOn = reserved != null;
                             }
-                            if (handedOn) { // still handed on to it, to be restored
-                                index(ai, id, true);
-                                unsaved.add(ai);
+                            // what it replaces has the identity reserved, not one it was loaded with (as when another
+                            // was posted to it, and not saved): that is what it has once the move or reload ends
+                            if (was != null && (reserved == null ? !heldByAnother(was, ai) : was.equals(reserved))) {
+                                index(ai, was, true);
+                                if (!unsaved.remove(ai)) {
+                                    return was; // saved with it already
+                                }
+                                if (!startSaving(ai)) {
+                                    return was; // saved once moved
+                                }
+                                // given when another item had its last one, and not saved then; no longer noted as unsaved
+                                // while it is saved, so that pinning it again meanwhile (as a SaveableListener may) does not
+                                // save it again
+                                id = was;
+                                retry = true;
                             } else {
-                                String current = ai.getConfiguredItemUuid();
-                                if (!heldByAnother(current, ai)) {
-                                    index(ai, current, ai.isItemUuidPinned());
+                                if (handedOn) {
+                                    id = reserved;
+                                    unsaved.remove(ai); // saved now
+                                } else if (reserved != null) {
+                                    // what a move puts where this is: its identity, not another the move takes back
+                                    id = reserved;
+                                    replaced = items.get(reserved).item();
+                                    unsaved.remove(replaced); // saved with this now
+                                } else {
+                                    id = UUID.randomUUID().toString();
+                                }
+                                ai.setItemUuid(id);
+                                index(ai, id, true);
+                                if (!startSaving(ai)) {
+                                    return id; // saved once moved, not where it is moved from
                                 }
                             }
                         }
                     }
-                    throw e;
+                    try {
+                        ai.save();
+                    } catch (IOException | RuntimeException e) {
+                        doneSaving(ai);
+                        try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+                            synchronized (lock) {
+                                ai.setItemUuid(was); // as it was, and as it is saved
+                                if (retry) {
+                                    unsaved.add(ai); // still
+                                }
+                                unindex(ai);
+                                if (replaced != null) { // still the moving item's
+                                    index(replaced, id, true);
+                                    unsaved.add(replaced);
+                                }
+                                if (handedOn) { // still handed on to it, to be restored
+                                    index(ai, id, true);
+                                    unsaved.add(ai);
+                                } else {
+                                    String current = ai.getConfiguredItemUuid();
+                                    if (!heldByAnother(current, ai)) {
+                                        index(ai, current, ai.isItemUuidPinned());
+                                    }
+                                }
+                            }
+                        }
+                        throw e;
+                    }
+                    doneSaving(ai);
+                    saved(ai);
+                    return id;
                 }
-                doneSaving(ai);
-                saved(ai);
-                return id;
             }
+            return pin(live); // without the obsolete object's lock, nor the index lock
         }
         String id = item.getItemUuid();
         if (id == null) {
@@ -370,14 +386,28 @@ public final class ItemUuids {
                 found.addAll(all);
                 for (Map.Entry<Item, String> e : before.entrySet()) {
                     Entry entry = entries.get(e.getValue());
-                    if (!found.contains(e.getKey()) && entry != null && entry.item() == e.getKey() && entry.loaded()
-                            && !heldByAnother(e.getValue(), e.getKey())) {
+                    // or being moved, or in a folder loaded again, whose identities are kept meanwhile (see moving, reloading)
+                    if (!found.contains(e.getKey()) && entry != null && entry.item() == e.getKey()
+                            && (entry.loaded() || inTransit(e.getKey())) && !heldByAnother(e.getValue(), e.getKey())) {
                         index(e.getKey(), e.getValue(), entry.pinned());
                     }
                 }
             }
         }
         clashing.forEach(ItemUuids::claim); // with each one's lock: given one of its own, and saved
+    }
+
+    /** Whether an item, or a folder it is in, is being moved or loaded again. Call with {@link #lock} held. */
+    private static boolean inTransit(Item item) {
+        if (movedWith(item) != null) {
+            return true;
+        }
+        for (Object i = item; i instanceof Item it; i = it.getParent()) {
+            if (reloading.contains(it)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void reindex(Item item, boolean pinned, List<Item> clashing) {
@@ -585,6 +615,7 @@ public final class ItemUuids {
             synchronized (to) {
                 boolean restored = false;
                 synchronized (lock) {
+                    handing.remove(to, id);
                     Entry entry = items.get(id);
                     if (entry != null && entry.item() == to && !(to.isItemUuidPinned() && id.equals(to.getConfiguredItemUuid()))) {
                         // not pinned with another meanwhile, nor with this one (and saved)
@@ -612,8 +643,9 @@ public final class ItemUuids {
         if (entry == null || entry.item() != item || !entry.pinned()) {
             return null;
         }
-        // not one loaded with an identity of its own (as read from disk while it is loaded again), which it keeps
-        return item.isItemUuidPinned() ? null : id;
+        // not one loaded with an identity of its own (as read from disk while it is loaded again), which it keeps,
+        // unless the identity handed on replaces that (as an older one a move's new object loads)
+        return !item.isItemUuidPinned() || id.equals(handing.get(item)) ? id : null;
     }
 
     /** Whether an item is in a folder, at any depth: not another item made at a path in it meanwhile. */
@@ -643,11 +675,13 @@ public final class ItemUuids {
         }
         if (entry.pinned() && to instanceof AbstractItem ai && !id.equals(ai.getConfiguredItemUuid())) {
             given.put(ai, id);
+            handing.put(ai, id);
         }
     }
 
     /**
-     * Notes that an item is being loaded again, by {@link AbstractItem#load}; until {@link #reloaded} or
+     * Notes that an item is being loaded again, by {@link AbstractItem#load} (or, for a folder, as its configuration is
+     * updated, by {@link AbstractItem#updateByXml}); until {@link #reloaded} or
      * {@link #notReloaded}, its identity and those of the items in it are kept.
      */
     @Restricted(NoExternalUse.class)
@@ -700,6 +734,7 @@ public final class ItemUuids {
                                 // pinned but not saved (as within a BulkChange abandoned): kept, and saved
                                 index(now, e.getValue(), true);
                                 given.put(ai, e.getValue());
+                                handing.put(ai, e.getValue());
                             }
                         }
                     }
@@ -784,7 +819,10 @@ public final class ItemUuids {
             }
             for (Map.Entry<Item, String> e : indexed.entrySet()) {
                 Entry in = items.get(e.getValue());
-                if (in != null && in.item() == e.getKey() && in.item() != item && in.pinned() && in.fullName().equals(from)
+                // by where it is as it is moved, or where it was indexed, which may be older (as when a listener to its
+                // folder's rename moves it, before it is told of the rename)
+                if (in != null && in.item() == e.getKey() && in.item() != item && in.pinned()
+                        && (in.item().getFullName().equals(from) || in.fullName().equals(from))
                         && (in.item() == it || within(in.item(), it))) {
                     return e.getValue();
                 }

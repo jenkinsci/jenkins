@@ -1861,6 +1861,159 @@ class ItemUuidTest {
         assertSame(late.get(), ItemUuids.get(late.get().getItemUuid()));
     }
 
+    @Test
+    void pinningAnObjectWhoseReplacementFailedToSaveTheIdentitySavesItThere() throws Exception {
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        FreeStyleProject c = g.createProject(FreeStyleProject.class, "c");
+        c.addProperty(new FailsToWrite());
+        String id;
+        try (BulkChange bc = new BulkChange(c)) {
+            id = ItemUuids.pin(c);
+        } // not committed: the new object is loaded without it
+        g.reloadsItems = true;
+        FailsToWrite.writes = 0; // and giving it back is not saved
+        try {
+            g.doReload();
+        } finally {
+            FailsToWrite.writes = -1;
+        }
+        FreeStyleProject now = (FreeStyleProject) g.getItem("c");
+        assertNotSame(c, now);
+        assertEquals(id, now.getItemUuid());
+        assertThat(config(now), not(containsString(id)));
+        assertEquals(id, ItemUuids.pin(c), "pinning the old object");
+        assertThat(config(now), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
+    @Test
+    void anItemImportedAfterAReindexDuringAMoveDoesNotTakeTheMovedItemsIdentity() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        String id = ItemUuids.pin(a);
+        String xml = config(a);
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        AtomicReference<TopLevelItem> imported = new AtomicReference<>();
+        g.beforeAdd = () -> { // out of its old folder, not yet in its new one
+            ItemUuids.reindex();
+            imported.set(r.jenkins.createProjectFromXML("b", new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))));
+            return null;
+        };
+        FreeStyleProject moved = Items.move(a, g);
+        assertNotEquals(id, imported.get().getItemUuid());
+        assertEquals(id, moved.getItemUuid());
+        assertSame(moved, ItemUuids.get(id));
+    }
+
+    @Test
+    void aSaveListenerPinningAMovedItemLoadedWithAnOlderIdentityGetsTheOneHandedOn() throws Exception {
+        MockFolder f = r.createFolder("f");
+        Map<String, String> ids = new HashMap<>();
+        for (String name : List.of("c1", "c2")) {
+            FreeStyleProject c = f.createProject(FreeStyleProject.class, name);
+            String saved = ItemUuids.pin(c);
+            c.addProperty(new FailsToWrite());
+            String posted = UUID.randomUUID().toString();
+            String xml = config(c).replace("<itemUuid>" + saved + "</itemUuid>", "<itemUuid>" + posted + "</itemUuid>");
+            FailsToWrite.writes = 0;
+            try {
+                assertThrows(IOException.class, () -> c.updateByXml(new StreamSource(new StringReader(xml))));
+            } finally {
+                FailsToWrite.writes = -1;
+            }
+            assertEquals(posted, c.getItemUuid()); // not saved: its configuration still has the one it had
+            ids.put(name, posted);
+        }
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        PinsMovedSiblingWhenSaved.pinned.clear();
+        PinsMovedSiblingWhenSaved.folder = "g/f";
+        // its items are new objects, loaded with the identities saved before: handed on the others, then saved one by one
+        MockFolder moved = Items.move(f, g);
+        assertEquals(1, PinsMovedSiblingWhenSaved.pinned.size());
+        Map.Entry<String, String> sibling = PinsMovedSiblingWhenSaved.pinned.entrySet().iterator().next();
+        assertEquals(ids.get(sibling.getKey()), sibling.getValue(), "the identity handed on to it");
+        for (String name : List.of("c1", "c2")) {
+            Item now = moved.getItem(name);
+            assertEquals(ids.get(name), now.getItemUuid());
+            assertSame(now, ItemUuids.get(ids.get(name)));
+            assertThat(config(now), containsString("<itemUuid>" + ids.get(name) + "</itemUuid>"));
+        }
+    }
+
+    /** Pins the other job in a folder as one is saved, once. */
+    @TestExtension("aSaveListenerPinningAMovedItemLoadedWithAnOlderIdentityGetsTheOneHandedOn")
+    public static final class PinsMovedSiblingWhenSaved extends SaveableListener {
+        static volatile String folder;
+        static final Map<String, String> pinned = new ConcurrentHashMap<>();
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            String f = folder;
+            if (o instanceof FreeStyleProject p && f != null && p.getParent() instanceof MockFolder g && g.getFullName().equals(f)) {
+                folder = null;
+                String other = p.getName().equals("c1") ? "c2" : "c1";
+                try {
+                    pinned.put(other, ItemUuids.pin(g.getItem(other)));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+        }
+    }
+
+    @Test
+    void anItemMovedByAListenerToItsFoldersRenameKeepsItsIdentity() throws Exception {
+        HookedFolder f = r.jenkins.createProject(HookedFolder.class, "f");
+        FreeStyleProject c = f.createProject(FreeStyleProject.class, "c");
+        String id = ItemUuids.pin(c);
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        AtomicReference<String> pinned = new AtomicReference<>();
+        g.afterAdd = added -> pinned.set(ItemUuids.pin(added)); // the new object, before the move ends
+        MovesItemWhenFolderRenamed.to = g;
+        f.rename("f2"); // its listeners move f2/c before c is told of the rename
+        FreeStyleProject moved = (FreeStyleProject) g.getItem("c");
+        assertNotNull(moved);
+        assertNotSame(c, moved);
+        assertEquals(id, pinned.get(), "what pinning answered with");
+        assertEquals(id, moved.getItemUuid());
+        assertSame(moved, ItemUuids.get(id));
+    }
+
+    /** Moves job c out of folder f2 once it is renamed so, before c is told. */
+    @TestExtension("anItemMovedByAListenerToItsFoldersRenameKeepsItsIdentity")
+    public static final class MovesItemWhenFolderRenamed extends ItemListener {
+        static volatile HookedFolder to;
+
+        @Override
+        public void onLocationChanged(Item item, String oldFullName, String newFullName) {
+            HookedFolder g = to;
+            if (g != null && item instanceof HookedFolder f && newFullName.equals("f2")) {
+                to = null;
+                try {
+                    Items.move((FreeStyleProject) f.getItem("c"), g);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aFolderUpdatedFromXmlThatLoadsItsItemsAgainKeepsTheirIdentities() throws Exception {
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        FreeStyleProject c = g.createProject(FreeStyleProject.class, "c");
+        String id = ItemUuids.pin(c);
+        g.createProject(FreeStyleProject.class, "d"); // not pinned
+        g.reloadsItems = true;
+        g.updateByXml(new StreamSource(new StringReader(config(g))));
+        FreeStyleProject now = (FreeStyleProject) g.getItem("c");
+        assertNotSame(c, now);
+        assertEquals(id, now.getItemUuid());
+        assertSame(now, ItemUuids.get(id));
+        Item d = g.getItem("d");
+        assertSame(d, ItemUuids.get(d.getItemUuid()));
+    }
+
     /** Runs a hook, then fails, as the job it is in is loaded. */
     public static final class FailsToLoad extends JobProperty<FreeStyleProject> {
         static volatile HookedFolder.Callable hook;
@@ -2074,7 +2227,10 @@ class ItemUuidTest {
                 "anIdentityNotSavedIsKeptWhenAFolderMovedLoadsItAgain", "anItemDeletedBeforeItsDeferredSaveIsNotBroughtBack",
                 "pinningAMovedItemsNewObjectGivesItTheIdentityTheMoveDoes", "aDeferredSaveOfAnObjectLoadedAgainDoesNotOverwriteTheNewOne",
                 "overlappingRenamesOfAFolderSaveWhatWasPinnedDuringThem", "aSaveListenerPinningAnItemWhoseIdentityIsHandedOnGetsThatIdentity",
-                "anItemCreatedWhileItemsAreIndexedAgainIsFound"})
+                "anItemCreatedWhileItemsAreIndexedAgainIsFound", "pinningAnObjectWhoseReplacementFailedToSaveTheIdentitySavesItThere",
+                "anItemImportedAfterAReindexDuringAMoveDoesNotTakeTheMovedItemsIdentity",
+                "aSaveListenerPinningAMovedItemLoadedWithAnOlderIdentityGetsTheOneHandedOn",
+                "anItemMovedByAListenerToItsFoldersRenameKeepsItsIdentity", "aFolderUpdatedFromXmlThatLoadsItsItemsAgainKeepsTheirIdentities"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {
