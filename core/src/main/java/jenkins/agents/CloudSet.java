@@ -165,7 +165,7 @@ public class CloudSet extends AbstractModelObject implements Describable<CloudSe
             return cloud;
         }
         // the pages of actions that plugins add, at URLs relative to this page
-        for (Action action : getAppBarActions()) {
+        for (Action action : getPluginActions()) {
             if (name.equals(action.getUrlName())) {
                 return action;
             }
@@ -181,18 +181,25 @@ public class CloudSet extends AbstractModelObject implements Describable<CloudSe
 
     /**
      * Actions that plugins add to the clouds page with a {@link TransientActionFactory} of {@link CloudSet}, such as a
-     * report on all clouds, shown as buttons in its app bar. An action with a relative URL is served below the clouds
-     * page, unless a cloud has the same name.
+     * report on all clouds. An action with a relative URL is served below the clouds page, unless a cloud has the same
+     * name, even without an icon.
      */
-    @Restricted(NoExternalUse.class)
     @SuppressWarnings({"rawtypes", "unchecked"})
-    public List<Action> getAppBarActions() {
+    private List<Action> getPluginActions() {
         List<Action> actions = new ArrayList<>();
         for (TransientActionFactory<?> taf : TransientActionFactory.factoriesFor(CloudSet.class, Action.class)) {
             actions.addAll(((TransientActionFactory) taf).createFor(this));
         }
+        return actions;
+    }
+
+    /**
+     * The actions that plugins add to the clouds page, shown as buttons in its app bar.
+     */
+    @Restricted(NoExternalUse.class)
+    public List<Action> getAppBarActions() {
         // an action without an icon is hidden, as in the app bar of other pages
-        return actions.stream()
+        return getPluginActions().stream()
                 .filter(Actionable::isAppBarAction)
                 .filter(MenuActions::hasIcon)
                 .sorted(Actionable.APP_BAR_ORDER)

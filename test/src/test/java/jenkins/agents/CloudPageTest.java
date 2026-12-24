@@ -106,6 +106,9 @@ class CloudPageTest {
                     not(hasItem("Hidden")));
             assertThat(summary.getHrefAttribute(), is(j.contextPath + "/manage/cloud/summary"));
             assertThat(summary.click().getWebResponse().getContentAsString(), containsString("summary of all clouds"));
+            // and so does one without an icon
+            assertThat(wc.goTo("manage/cloud/hidden", "text/plain").getWebResponse().getContentAsString(),
+                    is("hidden page"));
             // a cloud is still found by its name
             assertThat(wc.goTo("manage/cloud/a/").getWebResponse().getStatusCode(), is(200));
         }
@@ -139,6 +142,11 @@ class CloudPageTest {
         @Override
         public String getUrlName() {
             return "hidden";
+        }
+
+        public void doIndex(StaplerResponse2 rsp) throws IOException {
+            rsp.setContentType("text/plain");
+            rsp.getWriter().print("hidden page");
         }
     }
 
