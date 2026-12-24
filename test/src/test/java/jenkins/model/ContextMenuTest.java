@@ -27,6 +27,8 @@ package jenkins.model;
 import static jenkins.model.ModelObjectWithContextMenu.ContextMenu;
 import static jenkins.model.ModelObjectWithContextMenu.ContextMenuVisibility;
 import static jenkins.model.ModelObjectWithContextMenu.MenuItem;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -34,6 +36,7 @@ import hudson.model.AbstractProject;
 import hudson.model.Action;
 import hudson.model.FreeStyleProject;
 import hudson.model.TransientProjectActionFactory;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Map;
@@ -74,6 +77,24 @@ class ContextMenuTest {
         menu = j.executeOnServer(doContextMenu);
         parsed = parse(menu);
         assertNull(parsed.get("testing"), parsed.toString());
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28210")
+    @Test
+    void jobContextMenuSkipsNullActions() throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            String menu = wc.goTo(project.getUrl() + "contextMenu", "application/json").getWebResponse().getContentAsString();
+            assertThat(menu, containsString("Plugin icon"));
+        }
+    }
+
+    @TestExtension("jobContextMenuSkipsNullActions")
+    public static class NullActionFactory extends TransientProjectActionFactory {
+        @SuppressWarnings("rawtypes")
+        @Override public Collection<? extends Action> createFor(AbstractProject target) {
+            return Arrays.asList(null, new PluginIconAction());
+        }
     }
 
     @Test
