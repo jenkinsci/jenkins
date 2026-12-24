@@ -99,6 +99,10 @@ function generateDropdowns() {
         let query = "";
         if (element.dataset.jumplistType === "menu") {
           query = "?menu-only=true";
+          // The object's tabs too, for a menu outside its pages, such as a row of a list
+          if (element.dataset.jumplistTabs === "true") {
+            query += "&tabs=true";
+          }
         }
 
         // The page may point the menu elsewhere while it loads, such as the artifacts page opening another folder

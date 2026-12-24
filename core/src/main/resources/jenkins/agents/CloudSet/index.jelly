@@ -86,10 +86,12 @@ THE SOFTWARE.
                        class="jenkins-button jenkins-button--tertiary">
                       <l:icon src="symbol-settings" alt="${%configureName(cloud.displayName)}" />
                     </a>
-                    <!-- the menu leaves out the actions shown as buttons, such as Configure, as on the cloud's page -->
+                    <!-- the menu leaves out the actions shown as buttons, such as Configure, as on the cloud's page,
+                         and has the cloud's tabs -->
                     <button type="button"
                             data-href="${it.getCloudUrl(request2,app,cloud)}"
                             data-jumplist-type="menu"
+                            data-jumplist-tabs="true"
                             class="jenkins-button jenkins-button--tertiary jenkins-jumplist-link">
                       <l:icon src="symbol-menu" />
                     </button>

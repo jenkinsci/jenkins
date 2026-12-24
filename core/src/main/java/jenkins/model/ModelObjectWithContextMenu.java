@@ -370,6 +370,15 @@ public interface ModelObjectWithContextMenu extends ModelObject {
             }
 
             if (self instanceof Cloud cloud && !cloud.hasOwnSidePanel()) {
+                StaplerRequest2 request = Stapler.getCurrentRequest2();
+                if (request != null && Boolean.parseBoolean(request.getParameter("tabs"))) {
+                    // for the menu of the cloud's row on the clouds page, which has no tabs
+                    List<Action> actions = new ArrayList<>(cloud.getCloudTabs().stream()
+                            .filter(tab -> tab.getUrlName() != null)
+                            .toList());
+                    actions.addAll(cloud.getAppBarActions());
+                    return actions;
+                }
                 return cloud.getAppBarActions();
             }
 

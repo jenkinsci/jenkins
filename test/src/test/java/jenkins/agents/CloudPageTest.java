@@ -119,9 +119,15 @@ class CloudPageTest {
             HtmlPage page = wc.goTo("manage/cloud/");
             DomElement menu = page.querySelector(".app-cloud-item__actions .jenkins-jumplist-link");
             assertThat(menu.getAttribute("data-jumplist-type"), is("menu"));
-            String items = wc.goTo("cloud/a/contextMenu?menu-only=true", "application/json")
+            assertThat(menu.getAttribute("data-jumplist-tabs"), is("true"));
+            String items = wc.goTo("cloud/a/contextMenu?menu-only=true&tabs=true", "application/json")
                     .getWebResponse().getContentAsString();
             assertThat(items, containsString("Delete Cloud"));
+            assertThat(items, containsString("\"Report\""));
+            // the cloud's own pages show its tabs as tabs, not in its menus
+            String pageMenu = wc.goTo("cloud/a/contextMenu?menu-only=true", "application/json")
+                    .getWebResponse().getContentAsString();
+            assertThat(pageMenu, not(containsString("\"Report\"")));
         }
     }
 
