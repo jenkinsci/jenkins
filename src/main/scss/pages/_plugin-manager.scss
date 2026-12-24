@@ -29,8 +29,6 @@
   tr.has-dependents input,
   tr.has-disabled-dependency .enable input,
   tr.has-disabled-dependency .enable .jenkins-toggle-switch label,
-  tr.has-dependents button,
-  tr.has-dependents .enable button,
   tr.has-dependents .enable .jenkins-toggle-switch label {
     pointer-events: none;
     opacity: 0.25;
@@ -61,8 +59,26 @@
     display: none;
   }
 
-  .enable-state-info,
-  .uninstall-state-info {
+  th {
+    white-space: nowrap;
+  }
+
+  &.sortable th:not([data-sort-disable], :has(.sortheader))::after {
+    content: "";
+    display: inline-block;
+    width: 24px;
+  }
+
+  tbody > tr > td.details {
+    padding-block: 0.75rem;
+  }
+
+  .app-plugin-manager__overflow {
+    width: var(--control-height);
+    padding: 0;
+  }
+
+  .enable-state-info {
     padding: 5px 20px;
     max-width: 70%;
     border: solid 1px var(--warning-color);
@@ -72,10 +88,6 @@
 
   .enable-state-info {
     float: left;
-  }
-
-  .uninstall-state-info {
-    float: right;
   }
 
   .plugin-dependency-info .title,

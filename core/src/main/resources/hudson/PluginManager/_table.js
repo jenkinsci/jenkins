@@ -257,7 +257,7 @@ Behaviour.specify("#filter-box", "_table", 0, function (e) {
             '</div><div class="subtitle">' +
             i18n("enabled-dependents") +
             ".</div>";
-          infoContainer.appendChild(getDependentsDiv(pluginTR, true));
+          infoContainer.appendChild(getDependentsDiv(pluginTR));
           return true;
         }
       }
@@ -269,55 +269,25 @@ Behaviour.specify("#filter-box", "_table", 0, function (e) {
           '</div><div class="subtitle">' +
           i18n("detached-possible-dependents") +
           "</div>";
-        infoContainer.appendChild(getDependentsDiv(pluginTR, true));
+        infoContainer.appendChild(getDependentsDiv(pluginTR));
         return true;
       }
 
       return false;
     }
 
-    function populateUninstallInfo(pluginTR, infoContainer) {
-      // Remove all existing class info
-      infoContainer.removeAttribute("class");
-      infoContainer.classList.add("uninstall-state-info");
-
-      if (pluginTR.classList.contains("has-dependents")) {
-        infoContainer.innerHTML =
-          '<div class="title">' +
-          i18n("cannot-uninstall") +
-          '</div><div class="subtitle">' +
-          i18n("installed-dependents") +
-          ".</div>";
-        infoContainer.appendChild(getDependentsDiv(pluginTR, false));
-        return true;
-      }
-
-      if (pluginTR.classList.contains("possibly-has-implied-dependents")) {
-        infoContainer.innerHTML =
-          '<div class="title">' +
-          i18n("detached-uninstall") +
-          '</div><div class="subtitle">' +
-          i18n("detached-possible-dependents") +
-          "</div>";
-        infoContainer.appendChild(getDependentsDiv(pluginTR, false));
-        return true;
-      }
-
-      return false;
-    }
-
-    function getDependentsDiv(pluginTR, hideDisabled) {
+    function getDependentsDiv(pluginTR) {
       var pluginMetadata = pluginTR.jenkinsPluginMetadata;
       var dependentsDiv = pluginMetadata.dependentsDiv;
       var dependentSpans = pluginMetadata.dependents;
 
-      // Go through each dependent <span> element. If disabled should be hidden, show the spans where
-      // the dependent is enabled and hide the others. Otherwise show them all.
+      // Go through each dependent <span> element. Show the spans where the dependent is
+      // enabled. Hide the others.
       for (var i = 0; i < dependentSpans.length; i++) {
         var dependentSpan = dependentSpans[i];
         var dependentId = dependentSpan.getAttribute("data-plugin-id");
 
-        if (!hideDisabled || dependentId === "jenkins-core") {
+        if (dependentId === "jenkins-core") {
           dependentSpan.style.display = "inline-block";
         } else {
           var depPluginTR = getPluginTR(dependentId);
@@ -341,7 +311,6 @@ Behaviour.specify("#filter-box", "_table", 0, function (e) {
       var dependenciesDiv = select(".dependency-list", pluginTR);
       var dependentsDiv = select(".dependent-list", pluginTR);
       var enableTD = select("td.enable", pluginTR);
-      var uninstallTD = select("td.uninstall", pluginTR);
 
       pluginTR.jenkinsPluginMetadata = {
         enableInput: enableInput,
@@ -413,23 +382,6 @@ Behaviour.specify("#filter-box", "_table", 0, function (e) {
           removeDependencyInfoRow(pluginTR);
         });
       }
-
-      // Handle mouse in/out of the uninstall cell (right most cell).
-      if (uninstallTD) {
-        uninstallTD.addEventListener("mouseenter", function () {
-          showInfoTimeout = setTimeout(function () {
-            showInfoTimeout = undefined;
-            infoDiv.textContent = "";
-            if (populateUninstallInfo(pluginTR, infoDiv)) {
-              addDependencyInfoRow(pluginTR, infoTR);
-            }
-          }, 1000);
-        });
-        uninstallTD.addEventListener("mouseleave", function () {
-          clearShowInfoTimeout();
-          removeDependencyInfoRow(pluginTR);
-        });
-      }
     }
 
     for (let j = 0; j < pluginTRs.length; j++) {
@@ -459,33 +411,6 @@ window.addEventListener("load", function () {
       compatibleCheckbox.dispatchEvent(ev);
     });
   }
-
-  const uninstallButtons = document.querySelectorAll(
-    "[data-action='uninstall']",
-  );
-  uninstallButtons.forEach((uninstallButton) => {
-    uninstallButton.addEventListener("click", () => {
-      const title = uninstallButton.dataset.message;
-      const href = uninstallButton.dataset.href;
-
-      const options = {
-        message: i18n("uninstall-description"),
-        type: "destructive",
-      };
-
-      dialog.confirm(title, options).then(
-        () => {
-          var form = document.createElement("form");
-          form.setAttribute("method", "POST");
-          form.setAttribute("action", href);
-          crumb.appendToForm(form);
-          document.body.appendChild(form);
-          form.submit();
-        },
-        () => {},
-      );
-    });
-  });
 
   const updateButton = document.querySelector("#button-update");
   if (updateButton) {

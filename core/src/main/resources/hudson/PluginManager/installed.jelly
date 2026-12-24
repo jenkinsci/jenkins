@@ -26,7 +26,7 @@ THE SOFTWARE.
   Installed plugins
 -->
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:s="/lib/form">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:s="/lib/form" xmlns:dd="/lib/layout/dropdowns">
   <l:settings-subpage permission="${app.SYSTEM_READ}" header="${null}" includeSidepanel="true" width="wide">
     <j:set var="readOnlyMode" value="${!app.hasPermission(app.ADMINISTER)}"/>
 
@@ -60,14 +60,10 @@ THE SOFTWARE.
       <template id="i18n"
                 data-cannot-enable="${%This plugin cannot be enabled}"
                 data-cannot-disable="${%This plugin cannot be disabled}"
-                data-cannot-uninstall="${%This plugin cannot be uninstalled}"
                 data-disabled-dependencies="${%It has one or more unsatisfied dependencies}"
                 data-enabled-dependents="${%It has one or more enabled dependents}"
-                data-installed-dependents="${%It has one or more installed dependents}"
                 data-detached-disable="${%detached-disable}"
-                data-detached-uninstall="${%detached-uninstall}"
-                data-detached-possible-dependents="${%detached-possible-dependents}"
-                data-uninstall-description="${%uninstall-description}" />
+                data-detached-possible-dependents="${%detached-possible-dependents}" />
 
       <j:choose>
         <j:when test="${noPlugins}">
@@ -87,9 +83,7 @@ THE SOFTWARE.
                 </th>
               </j:if>
               <th class="jenkins-table__cell--tight">${%Enabled}</th>
-              <l:isAdmin>
-                <th data-sort-disable="true"/>
-              </l:isAdmin>
+              <th data-sort-disable="true"/>
             </tr>
             </thead>
             <tbody>
@@ -136,14 +130,6 @@ THE SOFTWARE.
                         </j:otherwise>
                       </j:choose>
                     </div>
-                    <j:set var="issueTrackerReportUrl" value="${p.getIssueTrackerReportUrl()}"/>
-                    <j:if test="${issueTrackerReportUrl != null}">
-                      <div class="excerpt">
-                        <a href="${issueTrackerReportUrl}" rel="noopener nofollow noreferrer" target="_blank" class="jenkins-label jenkins-label--tertiary">
-                          ${%reportIssue}
-                        </a>
-                      </div>
-                    </j:if>
                     <j:if test="${!p.getActiveWarnings().isEmpty()}">
                       <div class="jenkins-alert jenkins-alert-danger">${%securityWarning}
                         <ul>
@@ -198,35 +184,17 @@ THE SOFTWARE.
                       </span>
                     </div>
                   </td>
-                  <l:isAdmin>
-                    <td class="jenkins-table__cell--tight">
-                      <div class="jenkins-table__cell__button-wrapper">
-                          <j:if test="${p.downgradable}">
-                            <form method="post"
-                                  class="jenkins-buttons-row"
-                                  action="${rootURL}/updateCenter/plugin/${p.shortName}/downgrade">
-                              <button class="jenkins-button jenkins-button--tertiary jenkins-!-color-orange"
-                                      style="padding: 0.5rem"
-                                      tooltip="${%downgradeTo(p.backupVersion)}">
-                                <l:icon src="symbol-downgrade-circle"/>
-                                <span
-                                    style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60px;">
-                                  ${p.backupVersion}
-                                </span>
-                              </button>
-                            </form>
-                          </j:if>
-                      </div>
-                    </td>
-                  </l:isAdmin>
-                  <td class="jenkins-table__cell--tight uninstall ${readOnlyMode and !p.isDeleted() ? 'jenkins-hidden' : ''}">
+                  <td class="jenkins-table__cell--tight">
+                    <j:set var="name" value="${p.updateInfo.displayName ?: p.displayName}"/>
+                    <j:set var="hasMandatoryDependents" value="${p.hasMandatoryDependents()}"/>
+                    <j:set var="issueTrackerReportUrl" value="${p.getIssueTrackerReportUrl()}"/>
                     <div class="jenkins-table__cell__button-wrapper">
                       <j:choose>
                         <j:when test="${p.isDeleted()}">
                           <p>${%Uninstallation pending}</p>
                         </j:when>
                         <j:otherwise>
-                          <j:if test="${p.hasMandatoryDependents() or p.hasImpliedDependents()}">
+                          <j:if test="${hasMandatoryDependents or p.hasImpliedDependents()}">
                             <div class="dependent-list">
                               <j:forEach var="dependent" items="${p.mandatoryDependents}">
                                 <span data-plugin-id="${dependent}" />
@@ -246,16 +214,78 @@ THE SOFTWARE.
                               </j:choose>
                             </div>
                           </j:if>
-                          <l:isAdmin>
-                            <button data-action="uninstall"
-                                    type="button"
-                                    class="jenkins-button jenkins-button--tertiary jenkins-!-destructive-color"
-                                    tooltip="${%Uninstall} ${p.updateInfo.displayName ?: p.displayName}"
-                                    data-href="plugin/${p.shortName}/doUninstall"
-                                    data-message="${%uninstall-title(p.updateInfo.displayName ?: p.displayName)}">
-                              <l:icon src="symbol-close-circle"/>
-                            </button>
-                          </l:isAdmin>
+                          <j:if test="${!readOnlyMode or issueTrackerReportUrl != null}">
+                            <l:overflowButton clazz="jenkins-button--tertiary app-plugin-manager__overflow" tooltip="${%moreActions(name)}">
+                              <j:if test="${issueTrackerReportUrl != null}">
+                                <dd:custom>
+                                  <a href="${issueTrackerReportUrl}" rel="noopener nofollow noreferrer" target="_blank"
+                                     class="jenkins-dropdown__item" role="menuitem">
+                                    <div class="jenkins-dropdown__item__icon">
+                                      <l:icon src="symbol-external"/>
+                                    </div>
+                                    <span class="jenkins-dropdown__item__label">${%reportIssue}</span>
+                                  </a>
+                                </dd:custom>
+                              </j:if>
+                              <l:isAdmin>
+                                <j:if test="${p.downgradable}">
+                                  <j:if test="${issueTrackerReportUrl != null}">
+                                    <dd:separator/>
+                                  </j:if>
+                                  <j:set var="downgradeText" value="${%downgradeTo(p.backupVersion)}"/>
+                                  <j:choose>
+                                    <j:when test="${hasMandatoryDependents}">
+                                      <dd:custom>
+                                        <button type="button" class="jenkins-dropdown__item jenkins-!-color-orange" role="menuitem" disabled="true">
+                                          <div class="jenkins-dropdown__item__icon">
+                                            <l:icon src="symbol-downgrade-circle"/>
+                                          </div>
+                                          <span class="jenkins-dropdown__item__label">${downgradeText}</span>
+                                        </button>
+                                      </dd:custom>
+                                    </j:when>
+                                    <j:otherwise>
+                                      <j:set var="downgradeIcon"><l:icon src="symbol-downgrade-circle"/></j:set>
+                                      <template data-dropdown-type="ITEM"
+                                                data-dropdown-icon="${downgradeIcon}"
+                                                data-dropdown-text="${downgradeText}"
+                                                data-dropdown-clazz="jenkins-!-color-orange"
+                                                data-dropdown-confirmation-title="${%downgrade-title(name, p.backupVersion)}"
+                                                data-dropdown-confirmation-description="${%downgrade-description(p.version)}"
+                                                data-dropdown-confirmation-url="${rootURL}/updateCenter/plugin/${p.shortName}/downgrade"/>
+                                    </j:otherwise>
+                                  </j:choose>
+                                  <dd:separator/>
+                                </j:if>
+                                <j:choose>
+                                  <j:when test="${hasMandatoryDependents}">
+                                    <dd:custom>
+                                      <button type="button" class="jenkins-dropdown__item jenkins-!-destructive-color" role="menuitem" disabled="true">
+                                        <div class="jenkins-dropdown__item__icon">
+                                          <l:icon src="symbol-trash"/>
+                                        </div>
+                                        <span class="jenkins-dropdown__item__label">${%Uninstall}</span>
+                                      </button>
+                                    </dd:custom>
+                                  </j:when>
+                                  <j:otherwise>
+                                    <j:set var="uninstallDescription" value="${%uninstall-description}"/>
+                                    <j:if test="${p.hasImpliedDependents()}">
+                                      <j:set var="uninstallDescription" value="${%detached-uninstall}. ${%detached-possible-dependents} ${%uninstall-description}"/>
+                                    </j:if>
+                                    <j:set var="uninstallIcon"><l:icon src="symbol-trash"/></j:set>
+                                    <template data-dropdown-type="ITEM"
+                                              data-dropdown-icon="${uninstallIcon}"
+                                              data-dropdown-text="${%Uninstall}"
+                                              data-dropdown-semantic="DESTRUCTIVE"
+                                              data-dropdown-confirmation-title="${%uninstall-title(name)}"
+                                              data-dropdown-confirmation-description="${uninstallDescription}"
+                                              data-dropdown-confirmation-url="plugin/${p.shortName}/doUninstall"/>
+                                  </j:otherwise>
+                                </j:choose>
+                              </l:isAdmin>
+                            </l:overflowButton>
+                          </j:if>
                         </j:otherwise>
                       </j:choose>
                     </div>
@@ -283,6 +313,9 @@ THE SOFTWARE.
                       <pre>${p.cause.message}</pre>
                     </div>
                   </td>
+                  <j:if test="${app.updateCenter.healthScoresAvailable}">
+                    <td/>
+                  </j:if>
                   <td class="jenkins-table__cell--tight">
                     <div class="jenkins-table__cell__button-wrapper">
                       <span class="jenkins-toggle-switch">
@@ -291,7 +324,6 @@ THE SOFTWARE.
                       </span>
                     </div>
                   </td>
-                  <td/>
                   <td/>
                 </tr>
               </j:forEach>
