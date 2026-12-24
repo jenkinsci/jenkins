@@ -9,6 +9,7 @@ import static org.hamcrest.Matchers.nullValue;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.model.Action;
+import hudson.model.Descriptor;
 import hudson.model.Label;
 import hudson.model.User;
 import hudson.slaves.AbstractCloudImpl;
@@ -25,6 +26,7 @@ import jenkins.model.Jenkins;
 import jenkins.model.Tab;
 import jenkins.model.TransientActionFactory;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
+import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNode;
 import org.htmlunit.html.HtmlAnchor;
 import org.htmlunit.html.HtmlPage;
@@ -97,6 +99,18 @@ class CloudPageTest {
         }
     }
 
+    @Test
+    void cloudsPageRowMenuHasTheCloudPageMenu() throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            HtmlPage page = wc.goTo("manage/cloud/");
+            DomElement menu = page.querySelector(".app-cloud-item__actions .jenkins-jumplist-link");
+            assertThat(menu.getAttribute("data-jumplist-type"), is("menu"));
+            String items = wc.goTo("cloud/a/contextMenu?menu-only=true", "application/json")
+                    .getWebResponse().getContentAsString();
+            assertThat(items, containsString("Delete Cloud"));
+        }
+    }
+
     public static final class SummaryAction implements Action {
 
         @Override
@@ -143,6 +157,10 @@ class CloudPageTest {
         public boolean canProvision(Label label) {
             return false;
         }
+
+        // The clouds page lists the clouds only when a kind of cloud is installed
+        @TestExtension("cloudsPageRowMenuHasTheCloudPageMenu")
+        public static final class DescriptorImpl extends Descriptor<Cloud> {}
     }
 
     public static final class ReportTab extends Tab {
