@@ -250,4 +250,31 @@ describe("symbol-templates", () => {
     expect(icon.getAttribute("viewBox")).toBe("0 0 24 24");
     expect(icon.getAttribute("tooltip")).toBe("Tip");
   });
+
+  it("retries earlier placeholders when their symbol template arrives in a later batch", async () => {
+    const observer = observeSymbolTemplates(document.body);
+    try {
+      const placeholder = document.createElement("div");
+      placeholder.innerHTML = `<svg data-symbol-template="${TEMPLATE_ID}" aria-hidden="true" id="late-hydrated" class="icon-sm"></svg>`;
+      document.body.appendChild(placeholder);
+      await Promise.resolve();
+
+      const icon = document.getElementById("late-hydrated");
+      expect(icon.getAttribute("data-symbol-template")).toBe(TEMPLATE_ID);
+      expect(icon.children).toHaveLength(0);
+
+      const template = document.createElement("template");
+      template.id = TEMPLATE_ID;
+      template.innerHTML = RAW_SVG;
+      document.body.appendChild(template);
+      await Promise.resolve();
+
+      expect(icon.hasAttribute("data-symbol-template")).toBe(false);
+      expect(icon.getAttribute("class")).toBe("icon-sm");
+      expect(icon.getAttribute("viewBox")).toBe("0 0 512 512");
+      expect(icon.querySelectorAll("path")).toHaveLength(1);
+    } finally {
+      observer?.disconnect();
+    }
+  });
 });
