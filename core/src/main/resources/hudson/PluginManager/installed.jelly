@@ -215,7 +215,7 @@ THE SOFTWARE.
                             </div>
                           </j:if>
                           <j:if test="${!readOnlyMode or issueTrackerReportUrl != null}">
-                            <l:overflowButton clazz="jenkins-button--tertiary app-plugin-manager__overflow" tooltip="${%moreActions(name)}">
+                            <l:overflowButton clazz="jenkins-button--tertiary app-plugin-manager__overflow">
                               <j:if test="${issueTrackerReportUrl != null}">
                                 <dd:custom>
                                   <a href="${issueTrackerReportUrl}" rel="noopener nofollow noreferrer" target="_blank"
