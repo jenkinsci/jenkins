@@ -1,0 +1,180 @@
+<!--
+The MIT License
+
+Copyright (c) 2026, Jenkins project contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+-->
+
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout">
+  <j:set var="header">
+    <l:view>
+      <l:app-bar title="${it.displayName}">
+        <l:search-bar id="queue-search"
+                      placeholder="${%Search}"
+                      hasKeyboardShortcut="false" value="${request2.getParameter('q')}" />
+      </l:app-bar>
+    </l:view>
+  </j:set>
+
+  <l:settings-subpage header="${header}" width="wide">
+    <div id="queue-overview" class="app-queue"
+         data-url="${rootURL}/computer/queue/data"
+         data-root-url="${rootURL}">
+
+      <div class="app-queue__summary">
+        <l:card title="${%In the queue}" expandable="?queue=all#queue-items-section">
+          <span class="app-queue__stat" data-value="queued">–</span>
+        </l:card>
+        <l:card title="${%Stuck}" expandable="?queue=stuck#queue-items-section">
+          <span class="app-queue__stat" data-value="stuck" data-alert="warning">–</span>
+        </l:card>
+        <l:card title="${%Executors busy}" expandable="?agents=busy#queue-agents-section">
+          <span class="app-queue__stat"><span data-value="busy">–</span><span class="app-queue__stat-total"> / <span data-value="executors">–</span></span></span>
+        </l:card>
+        <l:card title="${%Agents}" expandable="?agents=all#queue-agents-section">
+          <span class="app-queue__stat" data-value="total">–</span>
+        </l:card>
+        <l:card title="${%Agents offline}" expandable="?agents=offline#queue-agents-section">
+          <span class="app-queue__stat" data-value="offline" data-alert="error">–</span>
+        </l:card>
+      </div>
+
+      <p class="app-queue__error" id="queue-error" hidden="true">
+        <l:icon src="symbol-warning-outline" />
+        ${%error}
+      </p>
+
+      <section class="jenkins-section app-queue__section" id="queue-labels" data-section="labels" hidden="true">
+        <div class="app-queue__section-header">
+          <h2 class="jenkins-section__title">
+            <button type="button" class="app-queue__collapse" aria-expanded="true" aria-controls="queue-labels-body">
+              ${%Labels without executors}
+              <l:icon src="symbol-chevron-forward" class="app-queue__chevron" />
+            </button>
+          </h2>
+        </div>
+        <div class="app-queue__section-body" id="queue-labels-body">
+          <div class="jenkins-item-list" id="queue-labels-list" />
+        </div>
+      </section>
+
+      <section class="jenkins-section app-queue__section" id="queue-items-section" data-section="queue">
+        <div class="app-queue__section-header">
+          <h2 class="jenkins-section__title">
+            <button type="button" class="app-queue__collapse" aria-expanded="true" aria-controls="queue-items-body">
+              ${%Queue} <span class="app-queue__section-count" data-value="queued" />
+              <l:icon src="symbol-chevron-forward" class="app-queue__chevron" />
+            </button>
+          </h2>
+          <button type="button" class="jenkins-button jenkins-button--tertiary" id="queue-items-more" hidden="true"
+                  data-show-text="${%showAll}" data-hide-text="${%Show fewer}" aria-expanded="false" />
+        </div>
+        <div class="app-queue__section-body" id="queue-items-body">
+        <div class="jenkins-tabs app-queue__filters" data-filters="queue" role="group" aria-label="${%Filter the queue}">
+          <a href="?queue=all" class="jenkins-tabs__tab jenkins-tabs__tab--selected" data-filter="all"><span class="jenkins-tabs__label" data-label="${%All}">${%All}</span></a>
+          <a href="?queue=stuck" class="jenkins-tabs__tab" data-filter="stuck"><span class="jenkins-tabs__label" data-label="${%Stuck}">${%Stuck}</span> <span class="jenkins-badge" data-value="stuck" /></a>
+          <a href="?queue=blocked" class="jenkins-tabs__tab" data-filter="blocked"><span class="jenkins-tabs__label" data-label="${%Blocked}">${%Blocked}</span> <span class="jenkins-badge" data-value="blocked" /></a>
+          <a href="?queue=buildable" class="jenkins-tabs__tab" data-filter="buildable"><span class="jenkins-tabs__label" data-label="${%Waiting for an executor}">${%Waiting for an executor}</span> <span class="jenkins-badge" data-value="buildable" /></a>
+          <a href="?queue=waiting" class="jenkins-tabs__tab" data-filter="waiting"><span class="jenkins-tabs__label" data-label="${%Quiet period}">${%Quiet period}</span> <span class="jenkins-badge" data-value="waiting" /></a>
+        </div>
+        <p class="app-queue__section-note" id="queue-items-truncated" hidden="true" data-text="${%truncated}" />
+        <div class="jenkins-item-list" id="queue-items" hidden="true" />
+        <div id="queue-items-loading"><l:spinner text="${%Loading}" /></div>
+        <l:notice title="${%No builds in the queue}" icon="symbol-hourglass" id="queue-items-empty" clazz="jenkins-!-margin-bottom-0" />
+        <l:notice title="${%No queued builds match}" icon="symbol-hourglass" id="queue-items-nomatch" clazz="jenkins-!-margin-bottom-0" />
+        </div>
+      </section>
+
+      <section class="jenkins-section app-queue__section" id="queue-agents-section" data-section="agents">
+        <div class="app-queue__section-header">
+          <h2 class="jenkins-section__title">
+            <button type="button" class="app-queue__collapse" aria-expanded="true" aria-controls="queue-agents-body">
+              ${%Agents} <span class="app-queue__section-count" data-value="agents" />
+              <l:icon src="symbol-chevron-forward" class="app-queue__chevron" />
+            </button>
+          </h2>
+          <span class="app-queue__section-note" data-value="capacity" data-text="${%capacity}" />
+        </div>
+        <div class="app-queue__section-body" id="queue-agents-body">
+        <div class="jenkins-tabs app-queue__filters" data-filters="agents" role="group" aria-label="${%Filter the agents}">
+          <a href="?agents=all" class="jenkins-tabs__tab jenkins-tabs__tab--selected" data-filter="all"><span class="jenkins-tabs__label" data-label="${%All}">${%All}</span></a>
+          <a href="?agents=busy" class="jenkins-tabs__tab" data-filter="busy"><span class="jenkins-tabs__label" data-label="${%Busy}">${%Busy}</span></a>
+          <a href="?agents=idle" class="jenkins-tabs__tab" data-filter="idle"><span class="jenkins-tabs__label" data-label="${%Idle}">${%Idle}</span></a>
+          <a href="?agents=stuck" class="jenkins-tabs__tab" data-filter="stuck"><span class="jenkins-tabs__label" data-label="${%Likely stuck}">${%Likely stuck}</span></a>
+          <a href="?agents=offline" class="jenkins-tabs__tab" data-filter="offline"><span class="jenkins-tabs__label" data-label="${%Offline}">${%Offline}</span> <span class="jenkins-badge" data-value="offline" /></a>
+        </div>
+        <div class="app-queue__agents" id="queue-agents" />
+        <l:notice title="${%No agents match}" icon="symbol-computer" id="queue-agents-nomatch" clazz="jenkins-!-margin-bottom-0" />
+        <div class="app-queue__more" id="queue-agents-more" hidden="true">
+          <button type="button" class="jenkins-button">${%Show more}</button>
+        </div>
+        </div>
+      </section>
+
+      <!-- Text and symbols for the rows and cards, which are rendered in the browser -->
+      <template id="queue-i18n"
+                data-waiting-for="${%waitingFor}"
+                data-quiet-period="${%quietPeriod}"
+                data-quiet-period-over="${%quietPeriodOver}"
+                data-started="${%started}"
+                data-remaining="${%remaining}"
+                data-overdue="${%overdue}"
+                data-stuck="${%stuckTooltip}"
+                data-likely-stuck="${%Likely stuck}"
+                data-cancel="${%Cancel}"
+                data-cancel-confirm="${%cancelConfirm}"
+                data-stop="${%Stop}"
+                data-stop-confirm="${%stopConfirm}"
+                data-unknown-task="${%Unknown Task}"
+                data-pending="${%Pending}"
+                data-executors="${%executors}"
+                data-no-executors="${%No executors}"
+                data-online="${%Online}"
+                data-state-online="${%Idle}"
+                data-state-offline="${%Offline}"
+                data-state-connecting="${%Connecting}"
+                data-state-suspended="${%Not accepting tasks}"
+                data-label-queued="${%labelQueued}"
+                data-label-executors="${%labelExecutors}"
+                data-label-agents="${%labelAgents}"
+                data-label-no-agents="${%labelNoAgents}"
+                data-label-all-offline="${%labelAllOffline}"
+                data-flyweight="${%Light weight executor}"
+                data-more-running="${%moreRunning}" />
+      <template data-icon="symbol-computer"><l:icon src="symbol-computer" /></template>
+      <template data-icon="symbol-computer-offline"><l:icon src="symbol-computer-offline" /></template>
+      <template data-icon="symbol-computer-disconnected"><l:icon src="symbol-computer-disconnected" /></template>
+      <template data-icon="symbol-computer-not-accepting"><l:icon src="symbol-computer-not-accepting" /></template>
+      <template data-icon="symbol-computer-paused"><l:icon src="symbol-computer-paused" /></template>
+      <j:forEach var="status" items="blue,red,yellow,aborted,nobuilt,disabled">
+        <template data-icon="status-${status}-anime"><l:icon src="symbol-status-${status}-anime" /></template>
+      </j:forEach>
+      <template data-icon="queued"><l:icon src="symbol-status-nobuilt" /></template>
+      <template data-icon="stuck"><l:icon src="symbol-hourglass" /></template>
+      <template data-icon="warning"><l:icon src="symbol-warning-outline" /></template>
+      <template data-icon="chevron"><l:icon src="symbol-chevron-forward" /></template>
+      <template data-icon="close"><l:icon src="symbol-close" /></template>
+      <template data-icon="lock"><l:icon src="symbol-lock-closed" /></template>
+    </div>
+    <link rel="stylesheet" href="${resURL}/jsbundles/pages/queue.css" type="text/css" />
+    <script src="${resURL}/jsbundles/pages/queue.js" type="text/javascript" defer="true" />
+  </l:settings-subpage>
+</j:jelly>

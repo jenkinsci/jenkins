@@ -4213,8 +4213,13 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     public HttpResponse doToggleCollapse() throws ServletException, IOException {
         final StaplerRequest2 request = Stapler.getCurrentRequest2();
         final String paneId = request.getParameter("paneId");
+        // The state the page asks for, if any: setting it rather than toggling keeps pages open in several tabs in step
+        final String collapsed = request.getParameter("collapsed");
 
-        PaneStatusProperties.forCurrentUser().toggleCollapsed(paneId);
+        PaneStatusProperties panes = PaneStatusProperties.forCurrentUser();
+        if (collapsed == null || Boolean.parseBoolean(collapsed) != panes.isCollapsed(paneId)) {
+            panes.toggleCollapsed(paneId);
+        }
 
         return HttpResponses.forwardToPreviousPage();
     }
@@ -4429,7 +4434,11 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     }
 
     public Slave.JnlpJar doJnlpJars(StaplerRequest2 req) {
-        return new Slave.JnlpJar(req.getRestOfPath().substring(1));
+        String path = req.getRestOfPath();
+        if (path.length() <= 1) {
+            throw HttpResponses.notFound();
+        }
+        return new Slave.JnlpJar(path.substring(1));
     }
 
     /**

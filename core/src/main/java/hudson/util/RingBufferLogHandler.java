@@ -26,6 +26,7 @@ package hudson.util;
 
 import java.util.AbstractList;
 import java.util.List;
+import java.util.Objects;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 
@@ -99,6 +100,7 @@ public class RingBufferLogHandler extends Handler {
             public LogRecord get(int index) {
                 // flip the order
                 synchronized (RingBufferLogHandler.this) {
+                    Objects.checkIndex(index, size);
                     return records[(start + (size - (index + 1))) % records.length];
                 }
             }

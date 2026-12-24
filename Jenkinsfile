@@ -125,7 +125,8 @@ axes.values().combinations {
             withChecks(name: 'Tests', includeStage: true) {
               // Stream JUnit Platform results live; passed to the forked test JVMs by Surefire rather than JAVA_TOOL_OPTIONS,
               // which would print to stderr in every JVM launched during the build
-              withOpenTestReporting(healthScaleFactor: 20.0, javaToolOptions: false) {
+              // The JUnit XML reports fill in the results of tests that ran while the agent restarted
+              withOpenTestReporting(healthScaleFactor: 20.0, javaToolOptions: false, testResults: '*/target/surefire-reports/TEST-*.xml') {
                 mavenOptions.add(0, '-Djunit.platform.reporting.open.xml.enabled=true')
                 mavenOptions.add(0, "-Djunit.platform.reporting.open.xml.socket=${env.JUNIT_OTR_SOCKET_PORT}")
                 infra.runMaven(mavenOptions, jdk)
@@ -225,8 +226,11 @@ def athAxes = [
 athAxes.values().combinations {
   def (platform, jdk, browser) = it
   builds["ath-${platform}-jdk${jdk}-${browser}"] = {
+    int attempt = 0
     retry(conditions: [agent(), nonresumable()], count: 2) {
-      node('docker-highmem') {
+      attempt++
+      // Spot agents can be reclaimed at any time, so don't retry on another one
+      node(attempt == 1 ? 'docker-highmem && spot' : 'docker-highmem && nonspot') {
         // Just to be safe
         deleteDir()
         checkout scm
