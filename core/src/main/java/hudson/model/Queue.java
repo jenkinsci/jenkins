@@ -789,7 +789,7 @@ public class Queue extends ResourceController implements Saveable {
     @RequirePOST
     public HttpResponse doCancelItem(@QueryParameter long id) throws IOException, ServletException {
         Item item = getItem(id);
-        if (item != null && !hasReadPermission(item, true)) {
+        if (item instanceof LeftItem || (item != null && !hasReadPermission(item, true))) {
             item = null;
         }
         if (item != null) {
