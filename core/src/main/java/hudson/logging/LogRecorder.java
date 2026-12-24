@@ -430,7 +430,10 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
      * only makes a logger more verbose, so it cannot otherwise apply a change such as {@code FINEST} to {@code INFO}.
      */
     private void updateLogLevels(List<Target> previousTargets) {
-        List<LogRecorder> recorders = getParent().getRecorders();
+        List<LogRecorder> recorders;
+        synchronized (getParent()) {
+            recorders = List.copyOf(getParent().getRecorders());
+        }
         Set<String> changedTargetNames = new LinkedHashSet<>();
         for (Target previousTarget : previousTargets) {
             Target target = getTarget(previousTarget.name, loggers);
@@ -600,7 +603,9 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
         Jenkins.get().checkPermission(Jenkins.ADMINISTER);
 
         getConfigFile().delete();
-        getParent().getRecorders().remove(new LogRecorder(name));
+        synchronized (getParent()) {
+            getParent().getRecorders().remove(new LogRecorder(name));
+        }
         // Disable logging for all our targets,
         // then reenable all other loggers in case any also log the same targets
         loggers.forEach(Target::disable);
