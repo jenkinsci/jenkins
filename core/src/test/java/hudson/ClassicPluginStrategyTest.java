@@ -31,6 +31,7 @@ import static org.hamcrest.Matchers.empty;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -205,6 +206,7 @@ class ClassicPluginStrategyTest {
 
     @Test
     void archivesAreNotExpandedAheadOverAnArchiveNamedFromALinkedDirectoryUpwards(@TempDir File root) throws IOException {
+        assumeFalse(Functions.isWindows(), "Windows resolves \"..\" before links");
         File plugins = Files.createDirectory(root.toPath().resolve("plugins")).toFile();
         File workDir = Files.createDirectory(root.toPath().resolve("work")).toFile();
         File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
