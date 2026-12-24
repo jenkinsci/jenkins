@@ -69,8 +69,9 @@ class CloudPageTest {
             HtmlPage configure = wc.goTo("cloud/a/configure");
             assertThat(configure.querySelector(".app-build-bar h1").getTextContent(), is("a"));
             assertThat(configure.getFormByName("config"), notNullValue());
-            // the cloud's actions, Configure and Delete, are on its other pages
+            // the cloud's actions, Configure and Delete, are on its other pages, but not on its configuration page
             assertThat(page.querySelector(".app-build-bar__controls"), notNullValue());
+            assertThat(configure.querySelector(".app-build-bar__controls"), nullValue());
         }
     }
 
