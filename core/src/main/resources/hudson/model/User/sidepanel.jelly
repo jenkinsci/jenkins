@@ -36,10 +36,15 @@ THE SOFTWARE.
       <l:task contextMenu="false" href="${rootURL}/${it.url}/" icon="symbol-person" title="${%Profile}"/>
       <l:task href="${rootURL}/${it.url}/builds" icon="symbol-build-history" title="${%Builds}"/>
       <t:actions actions="${it.propertyActions}"/>
-      <div class="jenkins-side-nav__heading">${%Configure}</div>
-      <t:actions actions="${it.transientActions}"/>
-      <j:if test="${it.canDelete()}">
-        <l:delete urlPrefix="${rootURL}/${it.url}" title="${%Delete}" message="${%delete.user(it.displayName)}"/>
+      <j:set var="configureLinks">
+        <t:actions actions="${it.transientActions}"/>
+        <j:if test="${it.canDelete()}">
+          <l:delete urlPrefix="${rootURL}/${it.url}" title="${%Delete}" message="${%delete.user(it.displayName)}"/>
+        </j:if>
+      </j:set>
+      <j:if test="${!configureLinks.trim().isEmpty()}">
+        <div class="jenkins-side-nav__heading">${%Configure}</div>
+        <j:out value="${configureLinks}"/>
       </j:if>
     </l:tasks>
   </l:side-panel>
