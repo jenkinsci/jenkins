@@ -40,6 +40,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -200,6 +201,29 @@ class ClassicPluginStrategyTest {
         ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
 
         assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, betaThroughAlias)), containsInAnyOrder(betaThroughAlias));
+    }
+
+    @Test
+    void archivesAreNotExpandedAheadOverAnArchiveNamedFromALinkedDirectoryUpwards(@TempDir File root) throws IOException {
+        File plugins = Files.createDirectory(root.toPath().resolve("plugins")).toFile();
+        File workDir = Files.createDirectory(root.toPath().resolve("work")).toFile();
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        Path insideAlpha = Files.createDirectories(workDir.toPath().resolve("alpha/inside"));
+        Files.createFile(workDir.toPath().resolve("alpha/beta.jpi"));
+        File betaAboveAlias;
+        try {
+            File alias = Files.createSymbolicLink(root.toPath().resolve("alias"), insideAlpha).toFile();
+            betaAboveAlias = new File(alias, "../beta.jpi");
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "needs symbolic links");
+            return;
+        }
+
+        PluginManager pluginManager = mock(PluginManager.class);
+        when(pluginManager.getWorkDir()).thenReturn(workDir);
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(betaAboveAlias, alpha)), containsInAnyOrder(betaAboveAlias));
     }
 
     @Test

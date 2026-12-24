@@ -513,20 +513,21 @@ public class ClassicPluginStrategy implements PluginStrategy {
      * ancestors are links too, and paths differing only in case are taken as the same, as they are on some file systems.
      */
     private static List<String> comparablePaths(File file) throws IOException {
-        Path path = Util.fileToPath(file).toAbsolutePath().normalize();
+        // links are resolved before ".." is, as ".." after a link names the parent of its target
+        Path path = Util.fileToPath(file).toAbsolutePath();
         List<String> paths = new ArrayList<>();
-        paths.add(path.toString().toLowerCase(Locale.ROOT));
+        paths.add(path.normalize().toString().toLowerCase(Locale.ROOT));
         Path parent = path.getParent();
         if (parent != null) {
-            paths.add(realPath(parent).resolve(path.getFileName()).toString().toLowerCase(Locale.ROOT));
+            paths.add(realPath(parent).resolve(path.getFileName()).normalize().toString().toLowerCase(Locale.ROOT));
         }
-        paths.add(realPath(path).toString().toLowerCase(Locale.ROOT));
+        paths.add(realPath(path).normalize().toString().toLowerCase(Locale.ROOT));
         return paths;
     }
 
     /**
      * The real path of a file, or for a file that does not exist, the real path of its closest existing ancestor
-     * followed by the rest of the path.
+     * followed by the rest of the path, which has no links as it does not exist.
      */
     private static Path realPath(Path path) throws IOException {
         if (Files.exists(path)) {
