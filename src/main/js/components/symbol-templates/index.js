@@ -93,11 +93,13 @@ export function hydrateSymbolTemplates(root = document) {
  * removes duplicate copies so deleting an AJAX fragment never drops definitions
  * needed by remaining placeholders.
  * @param {Element} root
+ * @return {Set<string>} template IDs present in root
  */
 function deduplicateTemplates(root) {
   const candidates = root.matches(TEMPLATE_SELECTOR)
     ? [root]
     : Array.from(root.querySelectorAll(TEMPLATE_SELECTOR));
+  const seenIds = new Set();
   for (const tpl of candidates) {
     if (!tpl.id || !tpl.isConnected) {
       continue;
@@ -114,6 +116,26 @@ function deduplicateTemplates(root) {
       if (match !== canonical) {
         match.remove();
       }
+    }
+    if (canonical) {
+      seenIds.add(tpl.id);
+    }
+  }
+  return seenIds;
+}
+
+/**
+ * Retries any placeholders already in the document that match newly added
+ * symbol <template> IDs.
+ * @param {Set<string>} templateIds
+ */
+function retryPendingPlaceholders(templateIds) {
+  for (const id of templateIds) {
+    const pending = document.querySelectorAll(
+      `svg[data-symbol-template="${CSS.escape(id)}"]`,
+    );
+    for (const el of pending) {
+      hydrateSymbol(el, document);
     }
   }
 }
@@ -138,7 +160,8 @@ export function observeSymbolTemplates(target = document.body) {
           hydrateSymbol(node);
         }
         hydrateSymbolTemplates(node);
-        deduplicateTemplates(node);
+        const templateIds = deduplicateTemplates(node);
+        retryPendingPlaceholders(templateIds);
       }
     }
   });
