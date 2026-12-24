@@ -159,9 +159,16 @@ public final class ItemUuids {
 
     /**
      * Items being renamed, by {@link AbstractItem#renameTo}, with the items in them pinned meanwhile, saved once the
-     * rename ends, as until then they would be saved where it is renamed from. Guarded by {@link #lock}.
+     * rename ends, as until then they would be saved where it is renamed from. Renames of one item that overlap (on
+     * other threads, each noted before it takes the item's lock) share the list, saved once the last ends. Guarded by
+     * {@link #lock}.
      */
-    private static final Map<Item, List<AbstractItem>> renaming = new IdentityHashMap<>();
+    private static final Map<Item, Renaming> renaming = new IdentityHashMap<>();
+
+    private static final class Renaming {
+        final List<AbstractItem> pinned = new ArrayList<>();
+        int renames;
+    }
 
     /**
      * Items being loaded again (as a folder reloaded, whose items are new objects), whose identities, and those of the
@@ -216,7 +223,8 @@ public final class ItemUuids {
      * @return the pinned identity
      * @throws IllegalArgumentException if this kind of item has no identity, or the item is not the one loaded here
      *     (as an object a running build keeps once its job is loaded again), unless it was pinned with the identity of
-     *     the one loaded here, which is then returned
+     *     the one loaded here, which is then returned; or if it is not loaded here and its configuration is not saved
+     *     (as one deleted, or not yet added to its folder)
      */
     @NonNull
     public static String pin(@NonNull Item item) throws IOException {
@@ -228,7 +236,7 @@ public final class ItemUuids {
                 Item replaced = null;
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     synchronized (lock) {
-                        boolean obsolete = isGone(ai);
+                        boolean obsolete = isGone(ai) || orphaned(ai);
                         Item instead = obsolete ? holderOf(was) : loadedInstead(ai);
                         if (obsolete || instead != null) { // not saved: it would be saved over the item loaded here, or
                             // bring back one deleted
@@ -434,7 +442,7 @@ public final class ItemUuids {
     public static void renaming(@NonNull AbstractItem item) {
         synchronized (lock) {
             awaitSaves(item);
-            renaming.put(item, new ArrayList<>());
+            renaming.computeIfAbsent(item, k -> new Renaming()).renames++;
         }
     }
 
@@ -443,9 +451,10 @@ public final class ItemUuids {
     public static void renamed(@NonNull AbstractItem item) {
         List<AbstractItem> pinned = new ArrayList<>();
         synchronized (lock) {
-            List<AbstractItem> meanwhile = renaming.remove(item);
-            if (meanwhile != null) {
-                meanwhile.stream().filter(unsaved::contains).forEach(pinned::add);
+            Renaming meanwhile = renaming.get(item);
+            if (meanwhile != null && --meanwhile.renames == 0) { // else saved once the other renames end
+                renaming.remove(item);
+                meanwhile.pinned.stream().filter(unsaved::contains).forEach(pinned::add);
             }
         }
         pinned.forEach(ItemUuids::save);
@@ -808,6 +817,17 @@ public final class ItemUuids {
         }
     }
 
+    /**
+     * Whether nothing is loaded where an item is and its configuration is not on disk (as an object a running build
+     * keeps once its job's directory was removed and the configuration reloaded), rather than it not being found for a
+     * moment (as while it is moved or renamed). Saving it would bring it back. Call with {@link #lock} held, as
+     * {@link ACL#SYSTEM2}.
+     */
+    private static boolean orphaned(AbstractItem item) {
+        return savedLater(item) == null && Jenkins.get().getItemByFullName(item.getFullName()) == null
+                && !Items.getConfigFile(item).exists();
+    }
+
     /** The item indexed under an identity, or null. Call with {@link #lock} held. */
     private static Item holderOf(@CheckForNull String id) {
         Entry entry = id == null ? null : items.get(id);
@@ -842,9 +862,9 @@ public final class ItemUuids {
         }
         if (!renaming.isEmpty()) {
             for (Object i = item; i instanceof Item it; i = it.getParent()) {
-                List<AbstractItem> later = renaming.get(it);
+                Renaming later = renaming.get(it);
                 if (later != null) {
-                    return later;
+                    return later.pinned;
                 }
             }
         }

@@ -1758,6 +1758,41 @@ class ItemUuidTest {
         }
     }
 
+    @Test
+    void overlappingRenamesOfAFolderSaveWhatWasPinnedDuringThem() throws Exception {
+        HookedFolder f = r.jenkins.createProject(HookedFolder.class, "f");
+        FreeStyleProject c = f.createProject(FreeStyleProject.class, "c");
+        AtomicReference<String> pinned = new AtomicReference<>();
+        FutureTask<Void> second = new FutureTask<>(() -> {
+            f.rename("f3");
+            return null;
+        });
+        Thread renamer = new Thread(second, "second renamer");
+        renamer.setDaemon(true);
+        f.whileRenamed = () -> { // in the first rename, with its locks held
+            pinned.set(ItemUuids.pin(c)); // saved once it is renamed
+            renamer.start(); // noted, then waiting for the locks
+            await().until(() -> renamer.getState() == Thread.State.BLOCKED);
+            return null;
+        };
+        f.rename("f2");
+        second.get(30, TimeUnit.SECONDS);
+        assertEquals("f3/c", c.getFullName());
+        assertEquals(pinned.get(), c.getItemUuid());
+        assertThat(config(c), containsString("<itemUuid>" + pinned.get() + "</itemUuid>"));
+    }
+
+    @Test
+    void pinningAnObjectWhoseDirectoryWasRemovedBeforeAReloadDoesNotBringItBack() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p"); // as a running build keeps it
+        File dir = p.getRootDir();
+        FileUtils.deleteDirectory(dir);
+        r.jenkins.reload();
+        assertNull(r.jenkins.getItem("p"));
+        assertThrows(IllegalArgumentException.class, () -> ItemUuids.pin(p));
+        assertFalse(dir.exists());
+    }
+
     /** Runs a hook, then fails, as the job it is in is loaded. */
     public static final class FailsToLoad extends JobProperty<FreeStyleProject> {
         static volatile HookedFolder.Callable hook;
@@ -1954,7 +1989,8 @@ class ItemUuidTest {
                 "aFolderRenamedWhileAnItemInItIsPinnedWaitsForItsSave", "anIdentityNotSavedIsKeptWhenItsFolderLoadsItAgain",
                 "aFolderRenamedWhileASaveListenerPinsItDoesNotDeadlock", "anItemPinnedAsItsFolderLoadsItAgainKeepsItsIdentity",
                 "anIdentityNotSavedIsKeptWhenAFolderMovedLoadsItAgain", "anItemDeletedBeforeItsDeferredSaveIsNotBroughtBack",
-                "pinningAMovedItemsNewObjectGivesItTheIdentityTheMoveDoes", "aDeferredSaveOfAnObjectLoadedAgainDoesNotOverwriteTheNewOne"})
+                "pinningAMovedItemsNewObjectGivesItTheIdentityTheMoveDoes", "aDeferredSaveOfAnObjectLoadedAgainDoesNotOverwriteTheNewOne",
+                "overlappingRenamesOfAFolderSaveWhatWasPinnedDuringThem"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {
