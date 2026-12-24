@@ -31,11 +31,22 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.Util;
+import hudson.init.InitMilestone;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import jenkins.model.Jenkins;
+import jenkins.util.Timer;
+import jenkins.util.io.PathRemover;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.jvnet.hudson.test.junit.jupiter.JenkinsSessionExtension;
@@ -52,7 +63,7 @@ class RunDeleteRestartTest {
         sessions.then(j -> {
             FreeStyleProject p = j.createFreeStyleProject("p");
             FreeStyleBuild b1 = j.buildAndAssertSuccess(p);
-            FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
+            final FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
             final FreeStyleBuild b3 = j.buildAndAssertSuccess(p);
             final FreeStyleBuild b4 = j.buildAndAssertSuccess(p);
             final FreeStyleBuild b5 = j.buildAndAssertSuccess(p);
@@ -153,9 +164,17 @@ class RunDeleteRestartTest {
             Files.writeString(dirMarkerTarget.resolve("notes.txt"), "keep", StandardCharsets.UTF_8);
             Path dirMarker = buildsDir.resolve(".77" + Run.TEMP_DELETE_MARKER_SUFFIX);
             Files.createDirectories(dirMarker);
+
+            // 11. Invalid marker directory must block deletion even when build.xml exists in .N
+            Path invalidMarkerWithBuildXml = buildsDir.resolve(".78");
+            Files.createDirectories(invalidMarkerWithBuildXml);
+            Files.writeString(invalidMarkerWithBuildXml.resolve("build.xml"), "<build/>", StandardCharsets.UTF_8);
+            Path invalidMarkerDir78 = buildsDir.resolve(".78" + Run.TEMP_DELETE_MARKER_SUFFIX);
+            Files.createDirectories(invalidMarkerDir78);
         });
 
         sessions.then(j -> {
+            assertTrue(Job.awaitPendingOrphanedTempCleanup(30, TimeUnit.SECONDS));
             FreeStyleProject p = j.jenkins.getItemByFullName("p", FreeStyleProject.class);
             assertNotNull(p);
             Path buildsDir = p.getBuildDir().toPath();
@@ -186,10 +205,14 @@ class RunDeleteRestartTest {
             assertTrue(Files.isRegularFile(buildsDir.resolve(".6")));
             assertTrue(Files.isDirectory(buildsDir.resolve(".77")));
             assertTrue(Files.isDirectory(buildsDir.resolve(".77" + Run.TEMP_DELETE_MARKER_SUFFIX)));
+            assertTrue(Files.isDirectory(buildsDir.resolve(".78")));
+            assertTrue(Files.isRegularFile(buildsDir.resolve(".78").resolve("build.xml")));
+            assertTrue(Files.isDirectory(buildsDir.resolve(".78" + Run.TEMP_DELETE_MARKER_SUFFIX)));
         });
 
         // Second restart must remain idempotent
         sessions.then(j -> {
+            assertTrue(Job.awaitPendingOrphanedTempCleanup(30, TimeUnit.SECONDS));
             FreeStyleProject p = j.jenkins.getItemByFullName("p", FreeStyleProject.class);
             assertNotNull(p);
             Path buildsDir = p.getBuildDir().toPath();
@@ -216,6 +239,152 @@ class RunDeleteRestartTest {
             assertTrue(Files.isRegularFile(buildsDir.resolve(".6")));
             assertTrue(Files.isDirectory(buildsDir.resolve(".77")));
             assertTrue(Files.isDirectory(buildsDir.resolve(".77" + Run.TEMP_DELETE_MARKER_SUFFIX)));
+            assertTrue(Files.isDirectory(buildsDir.resolve(".78")));
+            assertTrue(Files.isRegularFile(buildsDir.resolve(".78").resolve("build.xml")));
+            assertTrue(Files.isDirectory(buildsDir.resolve(".78" + Run.TEMP_DELETE_MARKER_SUFFIX)));
+        });
+    }
+
+    @Test
+    void startupRecoveryRetainsMarkerOnPartialFailureOfLegacyUnmarkedOrphan() throws Throwable {
+        sessions.then(j -> {
+            FreeStyleProject p = j.createFreeStyleProject("legacy");
+            j.buildAndAssertSuccess(p);
+        });
+
+        // Simulate partial deletion during startup recovery removing build.xml before failing.
+        // Run directly on the test thread so Mockito's thread-local MockedStatic intercepts PathRemover deterministically.
+        PathRemover failingRemover = Mockito.mock(PathRemover.class, invocation -> {
+            if ("forceRemoveRecursive".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length == 1
+                    && invocation.getArgument(0) instanceof Path target
+                    && ".1".equals(target.getFileName().toString())) {
+                Files.deleteIfExists(target.resolve("build.xml"));
+                throw new IOException("Simulated partial startup cleanup failure");
+            }
+            return invocation.callRealMethod();
+        });
+        sessions.then(j -> {
+            assertTrue(Job.awaitPendingOrphanedTempCleanup(30, TimeUnit.SECONDS));
+            FreeStyleProject p = j.jenkins.getItemByFullName("legacy", FreeStyleProject.class);
+            assertNotNull(p);
+            Path buildsDir = p.getBuildDir().toPath();
+            Path tmp = buildsDir.resolve(".1");
+            Files.move(p.getBuildByNumber(1).getRootDir().toPath(), tmp);
+            assertFalse(Files.exists(Run.tempDeleteMarkerFor(tmp)));
+            Files.writeString(tmp.resolve("extra.txt"), "leftover", StandardCharsets.UTF_8);
+
+            try (MockedStatic<PathRemover> remover = Mockito.mockStatic(PathRemover.class, invocation -> {
+                if ("newSimpleRemover".equals(invocation.getMethod().getName())
+                        && invocation.getArguments().length == 0) {
+                    return failingRemover;
+                }
+                return invocation.callRealMethod();
+            })) {
+                Job.cleanupOrphanedTempBuildDirs(buildsDir, Set.of(".1"));
+            }
+
+            assertTrue(Files.isDirectory(tmp));
+            assertFalse(Files.exists(tmp.resolve("build.xml")));
+            assertTrue(Files.isRegularFile(Run.tempDeleteMarkerFor(tmp)));
+        });
+
+        // Next restart recognizes the retained sidecar marker via deferred recovery and finishes cleanup
+        sessions.then(j -> {
+            assertTrue(Job.awaitPendingOrphanedTempCleanup(30, TimeUnit.SECONDS));
+            FreeStyleProject p = j.jenkins.getItemByFullName("legacy", FreeStyleProject.class);
+            assertNotNull(p);
+            Path tmp = p.getBuildDir().toPath().resolve(".1");
+            assertFalse(Files.exists(tmp));
+            assertFalse(Files.exists(Run.tempDeleteMarkerFor(tmp)));
+        });
+    }
+
+    @Test
+    void startupRecoveryScansSymlinkedBuildsDir() throws Throwable {
+        sessions.then(j -> {
+            FreeStyleProject p = j.createFreeStyleProject("sym");
+            FreeStyleBuild b = j.buildAndAssertSuccess(p);
+            Path buildsDir = p.getBuildDir().toPath();
+            Path realBuildsDir = Files.createTempDirectory(j.jenkins.getRootDir().toPath(), "real-builds-");
+            Path tmp = realBuildsDir.resolve("." + b.getNumber());
+            Files.move(b.getRootDir().toPath(), tmp);
+            Files.createFile(Run.tempDeleteMarkerFor(tmp));
+            Util.deleteRecursive(buildsDir.toFile());
+            try {
+                Files.createSymbolicLink(buildsDir, realBuildsDir);
+            } catch (UnsupportedOperationException | IOException e) {
+                Assumptions.assumeTrue(false, "Filesystem does not permit creating symlinks in this environment: " + e.getMessage());
+            }
+            assertTrue(Files.isSymbolicLink(buildsDir));
+        });
+
+        sessions.then(j -> {
+            assertTrue(Job.awaitPendingOrphanedTempCleanup(30, TimeUnit.SECONDS));
+            FreeStyleProject p = j.jenkins.getItemByFullName("sym", FreeStyleProject.class);
+            assertNotNull(p);
+            Path buildsDir = p.getBuildDir().toPath();
+            assertTrue(Files.isSymbolicLink(buildsDir));
+            assertFalse(Files.exists(buildsDir.resolve(".1"), LinkOption.NOFOLLOW_LINKS));
+            assertFalse(Files.exists(buildsDir.resolve(".1" + Run.TEMP_DELETE_MARKER_SUFFIX), LinkOption.NOFOLLOW_LINKS));
+        });
+    }
+
+    @Test
+    void deferredOrphanCleanupRecoversFromSubmitFailureAndCancelledTask() throws Throwable {
+        sessions.then(j -> {
+            FreeStyleProject p = j.createFreeStyleProject("recover");
+            FreeStyleBuild b1 = j.buildAndAssertSuccess(p);
+            final FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
+            Path buildsDir = p.getBuildDir().toPath();
+
+            // 1. Submit failure must not lose pending entries or wedge orphanCleanupScheduled
+            Path tmp1 = buildsDir.resolve("." + b1.getNumber());
+            Files.move(b1.getRootDir().toPath(), tmp1);
+            Files.createFile(Run.tempDeleteMarkerFor(tmp1));
+
+            Jenkins initJenkins = Mockito.mock(Jenkins.class);
+            Mockito.when(initJenkins.getInitLevel()).thenReturn(InitMilestone.JOB_LOADED);
+            ScheduledExecutorService rejectingExec = Mockito.mock(ScheduledExecutorService.class);
+            Mockito.when(rejectingExec.isShutdown()).thenReturn(false);
+            Mockito.when(rejectingExec.submit(Mockito.any(Runnable.class))).thenThrow(new RejectedExecutionException("Simulated rejection"));
+
+            try (MockedStatic<Jenkins> jenkinsMock = Mockito.mockStatic(Jenkins.class);
+                    MockedStatic<Timer> timerMock = Mockito.mockStatic(Timer.class)) {
+                jenkinsMock.when(Jenkins::getInstanceOrNull).thenReturn(initJenkins);
+                timerMock.when(Timer::get).thenReturn(rejectingExec);
+                assertThrows(RejectedExecutionException.class, () -> Job.recordOrphanedTempEntry(buildsDir, ".1"));
+            }
+            assertTrue(Files.isDirectory(tmp1));
+
+            // Subsequent await recovers cleanly on the real Timer executor and drains the pending entry
+            assertTrue(Job.awaitPendingOrphanedTempCleanup(30, TimeUnit.SECONDS));
+            assertFalse(Files.exists(tmp1));
+            assertFalse(Files.exists(Run.tempDeleteMarkerFor(tmp1)));
+
+            // 2. Cancelled queued task (e.g. shutdown dropping a task before execution) must recover cleanly
+            Path tmp2 = buildsDir.resolve("." + b2.getNumber());
+            Files.move(b2.getRootDir().toPath(), tmp2);
+            Files.createFile(Run.tempDeleteMarkerFor(tmp2));
+
+            CompletableFuture<Void> cancelledFuture = new CompletableFuture<>();
+            cancelledFuture.cancel(false);
+            ScheduledExecutorService cancellingExec = Mockito.mock(ScheduledExecutorService.class);
+            Mockito.when(cancellingExec.isShutdown()).thenReturn(false);
+            Mockito.doReturn(cancelledFuture).when(cancellingExec).submit(Mockito.any(Runnable.class));
+
+            try (MockedStatic<Jenkins> jenkinsMock = Mockito.mockStatic(Jenkins.class);
+                    MockedStatic<Timer> timerMock = Mockito.mockStatic(Timer.class)) {
+                jenkinsMock.when(Jenkins::getInstanceOrNull).thenReturn(initJenkins);
+                timerMock.when(Timer::get).thenReturn(cancellingExec);
+                Job.recordOrphanedTempEntry(buildsDir, ".2");
+            }
+            assertTrue(Files.isDirectory(tmp2));
+
+            // Subsequent await detects the cancelled future / replaced executor and drains .2 cleanly
+            assertTrue(Job.awaitPendingOrphanedTempCleanup(30, TimeUnit.SECONDS));
+            assertFalse(Files.exists(tmp2));
+            assertFalse(Files.exists(Run.tempDeleteMarkerFor(tmp2)));
         });
     }
 }

@@ -328,10 +328,30 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
     @XStreamNotDeserializable
     private transient boolean isPendingDelete;
 
+    /**
+     * True once this build's {@code rootDir} has been moved, unlinked, or confirmed absent on disk.
+     * Prevents concurrent or post-delete {@link #save()} calls from recreating {@code build.xml}.
+     */
+    @XStreamNotDeserializable
+    private transient boolean isRootDirRemoved;
+
+    /**
+     * True once {@link RunListener#fireDeleted(Run)} has been invoked for this {@link Run} instance.
+     * Not reset on failure so pre-deletion listeners fire at most once across retries.
+     */
+    @XStreamNotDeserializable
+    private transient boolean runDeleteListenersFired;
+
     private static final ConcurrentHashMap<Path, Integer> ACTIVE_TEMP_DIRS = new ConcurrentHashMap<>();
 
     @Restricted(NoExternalUse.class)
     static final String TEMP_DELETE_MARKER_SUFFIX = ".deleting";
+
+    enum TempDirOwnership {
+        OWNED,
+        UNRECOGNIZED,
+        INVALID_MARKER
+    }
 
     @Restricted(NoExternalUse.class)
     static boolean isTempDeleteInProgress(@NonNull Path path) {
@@ -343,7 +363,26 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         return tmpDir.resolveSibling(tmpDir.getFileName().toString() + TEMP_DELETE_MARKER_SUFFIX);
     }
 
-    private static void ensureDeleteMarker(@NonNull Path marker) throws IOException {
+    static boolean isValidTempDeleteMarker(@NonNull Path marker) {
+        return Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) && !Util.isSymlink(marker);
+    }
+
+    static boolean isValidBuildXml(@NonNull Path tempDir) {
+        if (Util.isSymlink(tempDir)) {
+            return false;
+        }
+        Path buildXml = tempDir.resolve("build.xml");
+        return Files.isRegularFile(buildXml, LinkOption.NOFOLLOW_LINKS) && !Util.isSymlink(buildXml);
+    }
+
+    static @NonNull TempDirOwnership classifyTempDir(@NonNull Path tempDir, @NonNull Path marker) {
+        if (Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) {
+            return isValidTempDeleteMarker(marker) ? TempDirOwnership.OWNED : TempDirOwnership.INVALID_MARKER;
+        }
+        return isValidBuildXml(tempDir) ? TempDirOwnership.OWNED : TempDirOwnership.UNRECOGNIZED;
+    }
+
+    static void ensureDeleteMarker(@NonNull Path marker) throws IOException {
         if (!Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) {
             try {
                 Files.createFile(marker);
@@ -356,7 +395,7 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         }
     }
 
-    private static void deleteDeleteMarker(@NonNull Path marker) {
+    static void deleteDeleteMarker(@NonNull Path marker) {
         if (!Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
@@ -375,9 +414,20 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
             @NonNull File tmp,
             @NonNull Path activeTmpPath,
             @NonNull Path markerPath,
-            boolean deleteOnExitIfRemaining)
+            boolean deleteOnExitIfRemaining,
+            boolean allowMarkedSymlink)
             throws IOException {
-        if (Util.isSymlink(activeTmpPath) || !Files.isDirectory(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
+        if (Util.isSymlink(activeTmpPath)) {
+            if (allowMarkedSymlink && isValidTempDeleteMarker(markerPath)) {
+                Files.deleteIfExists(activeTmpPath);
+                if (!Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
+                    deleteDeleteMarker(markerPath);
+                }
+                return;
+            }
+            throw new IOException("Temporary build directory is not a regular directory: " + tmp);
+        }
+        if (!Files.isDirectory(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Temporary build directory is not a regular directory: " + tmp);
         }
         // Sidecar marker sits outside tmp and is mandatory before recursive deletion begins
@@ -1729,26 +1779,71 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         if (isLogUpdated()) {
             throw new IOException("Unable to delete " + this + " because it is still running");
         }
+        boolean firePreDelete;
         synchronized (this) {
             // Avoid concurrent delete. See https://issues.jenkins.io/browse/JENKINS-61687
             if (isPendingDelete) {
                 return;
             }
-
             isPendingDelete = true;
-            boolean fsDeleted = false;
-            Path activeTmpPath = null;
-            try {
-                File rootDir = getRootDir();
-                File tmp = new File(rootDir.getParentFile(), '.' + rootDir.getName());
-                Path tmpPath = Util.fileToPath(tmp).toAbsolutePath().normalize();
-                Path markerPath = tempDeleteMarkerFor(tmpPath);
-                ACTIVE_TEMP_DIRS.merge(tmpPath, 1, Integer::sum);
-                activeTmpPath = tmpPath;
-                if (!rootDir.isDirectory()) {
+            firePreDelete = !runDeleteListenersFired;
+            if (firePreDelete) {
+                runDeleteListenersFired = true;
+            }
+        }
+
+        boolean fsDeleted = false;
+        boolean pendingReset = false;
+        Path activeTmpPath = null;
+        try {
+            if (firePreDelete) {
+                // Preserve pre-deletion RunListener contract while firing at most once across retries.
+                RunListener.fireDeleted(this);
+            }
+            File rootDir = getRootDir();
+            Path rootDirPath = Util.fileToPath(rootDir);
+            File tmp = new File(rootDir.getParentFile(), '.' + rootDir.getName());
+            Path tmpPath = Util.fileToPath(tmp).toAbsolutePath().normalize();
+            Path markerPath = tempDeleteMarkerFor(tmpPath);
+            ACTIVE_TEMP_DIRS.merge(tmpPath, 1, Integer::sum);
+            activeTmpPath = tmpPath;
+
+            if (Util.isSymlink(rootDirPath)) {
+                // Unlink symlinked build directories directly without moving to .N or following the target.
+                if (artifactManager != null && !(artifactManager instanceof StandardArtifactManager)) {
+                    deleteArtifacts();
+                }
+                synchronized (this) {
+                    try {
+                        Files.deleteIfExists(rootDirPath);
+                        isRootDirRemoved = true;
+                    } catch (IOException | RuntimeException | Error ex) {
+                        isPendingDelete = false;
+                        pendingReset = true;
+                        throw ex;
+                    }
+                }
+                LOGGER.log(FINE, "{0}: {1} successfully deleted", new Object[] {this, rootDir});
+            } else {
+                boolean rootDirMissing;
+                synchronized (this) {
+                    rootDirMissing = !rootDir.isDirectory();
+                    if (rootDirMissing) {
+                        isRootDirRemoved = true;
+                    }
+                }
+                if (rootDirMissing) {
                     if (Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
-                        cleanupTempDir(tmp, activeTmpPath, markerPath, true);
-                        LOGGER.log(FINE, "{0}: {1} successfully deleted", new Object[] {this, rootDir});
+                        TempDirOwnership ownership = classifyTempDir(activeTmpPath, markerPath);
+                        if (ownership == TempDirOwnership.INVALID_MARKER) {
+                            throw new IOException("Temporary build deletion marker is not a regular file: " + markerPath);
+                        }
+                        if (ownership == TempDirOwnership.OWNED) {
+                            cleanupTempDir(tmp, activeTmpPath, markerPath, true, true);
+                            LOGGER.log(FINE, "{0}: {1} successfully deleted", new Object[] {this, rootDir});
+                        } else {
+                            LOGGER.log(WARNING, "{0}: leaving unrecognized temporary build directory {1} intact", new Object[] {this, tmp});
+                        }
                     } else {
                         //No root directory found to delete. Somebody seems to have nuked
                         //it externally. Logging a warning before dropping the build
@@ -1759,61 +1854,70 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                         deleteDeleteMarker(markerPath);
                     }
                 } else {
+                    if (Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
+                        TempDirOwnership ownership = classifyTempDir(activeTmpPath, markerPath);
+                        if (ownership == TempDirOwnership.INVALID_MARKER) {
+                            throw new IOException("Temporary build deletion marker is not a regular file: " + markerPath);
+                        }
+                        if (ownership == TempDirOwnership.UNRECOGNIZED) {
+                            throw new IOException("Refusing to remove unrecognized temporary build directory: " + tmp);
+                        }
+                        cleanupTempDir(tmp, activeTmpPath, markerPath, false, true);
+                    }
+
                     if (artifactManager != null) {
                         deleteArtifacts();
                     } // for StandardArtifactManager, deleting the whole build dir suffices
 
-                    if (Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
-                        cleanupTempDir(tmp, activeTmpPath, markerPath, false);
+                    synchronized (this) {
+                        try {
+                            Files.move(
+                                    rootDirPath,
+                                    Util.fileToPath(tmp),
+                                    StandardCopyOption.ATOMIC_MOVE
+                            );
+                        } catch (UnsupportedOperationException | SecurityException ex) {
+                            isPendingDelete = false;
+                            pendingReset = true;
+                            throw new IOException(rootDir + " is in use", ex);
+                        } catch (IOException | RuntimeException | Error ex) {
+                            isPendingDelete = false;
+                            pendingReset = true;
+                            throw ex;
+                        }
+                        isRootDirRemoved = true;
                     }
-                    try {
-                        Files.move(
-                                Util.fileToPath(rootDir),
-                                Util.fileToPath(tmp),
-                                StandardCopyOption.ATOMIC_MOVE
-                        );
-                    } catch (UnsupportedOperationException | SecurityException ex) {
-                        throw new IOException(rootDir + " is in use", ex);
-                    }
-                    cleanupTempDir(tmp, activeTmpPath, markerPath, true);
+                    // Recursive cleanup runs outside the Run monitor while isPendingDelete & isRootDirRemoved block saves/retries.
+                    cleanupTempDir(tmp, activeTmpPath, markerPath, true, false);
                     LOGGER.log(FINE, "{0}: {1} successfully deleted", new Object[] {this, rootDir});
                 }
-                fsDeleted = true;
-            } finally {
-                if (activeTmpPath != null) {
-                    ACTIVE_TEMP_DIRS.computeIfPresent(activeTmpPath, (k, v) -> v > 1 ? v - 1 : null);
-                }
-                if (!fsDeleted) {
-                    isPendingDelete = false;
-                }
             }
-        }
-
-        // Avoid holding a lock while calling plugin impls of onDeleted.
-        // RunListener must run before removeRunFromParent() so getPreviousBuild() still works.
-        boolean deleted = false;
-        boolean listenerPhase = false;
-        try {
-            RunListener.fireDeleted(this);
-            listenerPhase = true;
-            synchronized (this) {
-                try {
-                    removeRunFromParent();
-                    deleted = true;
-                } finally {
-                    if (!deleted) {
-                        isPendingDelete = false;
-                    }
-                }
-            }
-            SaveableListener.fireOnDeleted(this, getDataFile());
+            fsDeleted = true;
         } finally {
-            if (!deleted && !listenerPhase) {
+            if (activeTmpPath != null) {
+                ACTIVE_TEMP_DIRS.computeIfPresent(activeTmpPath, (k, v) -> v > 1 ? v - 1 : null);
+            }
+            if (!fsDeleted && !pendingReset) {
                 synchronized (this) {
                     isPendingDelete = false;
                 }
             }
         }
+
+        boolean deleted = false;
+        synchronized (this) {
+            try {
+                removeRunFromParent();
+                deleted = true;
+            } finally {
+                if (!deleted) {
+                    isPendingDelete = false;
+                }
+            }
+        }
+        // Post-removal callbacks run without holding the Run monitor.
+        // Core listeners (PeepholePermalink, RecentRuns) hook into SaveableListener.onDeleted.
+        SaveableListener.fireOnDeleted(this, getDataFile());
     }
 
     @SuppressWarnings("unchecked") // seems this is too clever for Java's type system?
@@ -2190,7 +2294,9 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
      */
     @Override
     public synchronized void save() throws IOException {
-        if (BulkChange.contains(this))   return;
+        if (BulkChange.contains(this) || isRootDirRemoved) {
+            return;
+        }
         getDataFile().write(this);
         SaveableListener.fireOnChange(this, getDataFile());
     }

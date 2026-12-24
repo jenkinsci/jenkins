@@ -180,6 +180,10 @@ public abstract class AbstractLazyLoadRunMap<R> extends AbstractMap<Integer, R> 
         TreeMap<Integer, BuildReference<R>> newBuildRefsMap = new TreeMap<>(core.comparator());
         var allower = createLoadAllower();
         for (String s : kids) {
+            if (s.length() > 1 && s.charAt(0) == '.') {
+                Job.recordOrphanedTempEntry(dir.toPath(), s);
+                continue;
+            }
             if (!BUILD_NUMBER.matcher(s).matches()) {
                 // not a build directory
                 continue;

@@ -7,12 +7,17 @@ import hudson.Extension;
 import hudson.ExtensionList;
 import hudson.ExtensionPoint;
 import hudson.Util;
+import hudson.XmlFile;
 import hudson.model.Job;
 import hudson.model.PermalinkProjectAction.Permalink;
 import hudson.model.Result;
 import hudson.model.Run;
+import hudson.model.Saveable;
 import hudson.model.TaskListener;
 import hudson.model.listeners.RunListener;
+import hudson.model.listeners.SaveableListener;
+import hudson.security.ACL;
+import hudson.security.ACLContext;
 import hudson.util.AtomicFileWriter;
 import java.io.File;
 import java.io.IOException;
@@ -322,21 +327,6 @@ public abstract class PeepholePermalink extends Permalink implements Predicate<R
     @Extension
     public static class RunListenerImpl extends RunListener<Run<?, ?>> {
         /**
-         * If any of the peephole permalink points to the build to be deleted, update it to point to the new location.
-         */
-        @Override
-        public void onDeleted(Run run) {
-            Job<?, ?> j = run.getParent();
-            for (PeepholePermalink pp : Util.filter(j.getPermalinks(), PeepholePermalink.class)) {
-                if (pp.resolveNumber(j) == run.number) {
-                    Run<?, ?> r = pp.find(run.getPreviousBuild());
-                    LOGGER.fine(() -> "Updating " + pp.getId() + " permalink from deleted " + run + " to " + (r == null ? -1 : r.getNumber()));
-                    pp.updateCache(j, r);
-                }
-            }
-        }
-
-        /**
          * See if the new build matches any of the peephole permalink.
          */
         @Override
@@ -347,6 +337,31 @@ public abstract class PeepholePermalink extends Permalink implements Predicate<R
                     if (pp.resolveNumber(j) < run.getNumber()) {
                         LOGGER.fine(() -> "Updating " + pp.getId() + " permalink to completed " + run);
                         pp.updateCache(j, run);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Updates peephole permalink caches only after build deletion completes on disk
+     * and the build has been removed from its parent {@link Job}.
+     */
+    @Extension
+    @Restricted(NoExternalUse.class)
+    public static final class SaveableListenerImpl extends SaveableListener {
+        @Override
+        public void onDeleted(Saveable o, XmlFile file) {
+            if (!(o instanceof Run<?, ?> run)) {
+                return;
+            }
+            try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+                Job<?, ?> j = run.getParent();
+                for (PeepholePermalink pp : Util.filter(j.getPermalinks(), PeepholePermalink.class)) {
+                    if (pp.resolveNumber(j) == run.number) {
+                        Run<?, ?> r = pp.find(run.getPreviousBuild());
+                        LOGGER.fine(() -> "Updating " + pp.getId() + " permalink from deleted " + run + " to " + (r == null ? -1 : r.getNumber()));
+                        pp.updateCache(j, r);
                     }
                 }
             }

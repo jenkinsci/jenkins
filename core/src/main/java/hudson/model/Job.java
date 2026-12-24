@@ -78,7 +78,6 @@ import java.awt.Color;
 import java.awt.Paint;
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -92,6 +91,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -119,6 +123,7 @@ import jenkins.security.HexStringConfidentialKey;
 import jenkins.security.XStreamNotDeserializable;
 import jenkins.security.stapler.StaplerNotDispatchable;
 import jenkins.triggers.SCMTriggerItem;
+import jenkins.util.Timer;
 import jenkins.util.io.PathRemover;
 import jenkins.widgets.BuildTimeTrend;
 import jenkins.widgets.HasWidgets;
@@ -297,11 +302,6 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
             LOGGER.info("Deleting legacyIds file in " + buildDirPath + ". See https://issues.jenkins"
                         + ".io/browse/JENKINS-75465 for more information.");
             Files.delete(legacyIds);
-        }
-
-        Jenkins jenkins = Jenkins.getInstanceOrNull();
-        if (jenkins != null && jenkins.getInitLevel() != InitMilestone.COMPLETED) {
-            cleanupOrphanedTempBuildDirs(buildDirPath);
         }
 
         TextFile f = getNextBuildNumberFile();
@@ -2088,59 +2088,175 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
 
     private static final Pattern ORPHANED_TEMP_BUILD_DIR = Pattern.compile("\\.([0-9]+)");
     private static final Pattern ORPHANED_TEMP_DELETE_MARKER = Pattern.compile("\\.([0-9]+)" + Pattern.quote(Run.TEMP_DELETE_MARKER_SUFFIX));
+    private static final Object ORPHAN_CLEANUP_LOCK = new Object();
+    private static final ConcurrentHashMap<Path, Set<String>> PENDING_ORPHAN_TEMP_ENTRIES = new ConcurrentHashMap<>();
+    private static boolean orphanCleanupScheduled;
+    private static ScheduledExecutorService orphanCleanupExecutor;
+    private static Future<?> lastOrphanCleanupFuture;
 
-    private void cleanupOrphanedTempBuildDirs(@NonNull Path buildDirPath) {
-        if (!Files.isDirectory(buildDirPath, LinkOption.NOFOLLOW_LINKS)) {
+    @Restricted(NoExternalUse.class)
+    public static void recordOrphanedTempEntry(@NonNull Path buildDirPath, @NonNull String fileName) {
+        if (fileName.length() < 2 || fileName.charAt(0) != '.') {
             return;
         }
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(buildDirPath)) {
-            for (Path entry : stream) {
-                String fileName = entry.getFileName().toString();
-                Matcher markerMatcher = ORPHANED_TEMP_DELETE_MARKER.matcher(fileName);
-                if (markerMatcher.matches()) {
-                    cleanupOrphanedTempDeleteMarker(buildDirPath, entry, markerMatcher.group(1));
-                    continue;
-                }
-                Matcher dirMatcher = ORPHANED_TEMP_BUILD_DIR.matcher(fileName);
-                if (!dirMatcher.matches()) {
-                    continue;
-                }
-                String buildNumber = dirMatcher.group(1);
-                if (!isPositiveInt(buildNumber)) {
-                    continue;
-                }
-                if (Files.exists(buildDirPath.resolve(buildNumber), LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
-                if (Util.isSymlink(entry) || !Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
-                if (Run.isTempDeleteInProgress(entry)) {
-                    continue;
-                }
-                Path marker = Run.tempDeleteMarkerFor(entry);
-                boolean hasMarker = Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) && !Util.isSymlink(marker);
-                Path buildXml = entry.resolve("build.xml");
-                boolean hasBuildXml = Files.isRegularFile(buildXml, LinkOption.NOFOLLOW_LINKS) && !Util.isSymlink(buildXml);
-                if (!hasMarker && !hasBuildXml) {
-                    continue;
-                }
-                try {
-                    PathRemover.newSimpleRemover().forceRemoveRecursive(entry);
-                    if (hasMarker && !Files.exists(entry, LinkOption.NOFOLLOW_LINKS) && Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) {
-                        if (Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) && !Util.isSymlink(marker)) {
-                            Files.deleteIfExists(marker);
-                        } else {
-                            LOGGER.log(Level.WARNING, "Refusing to remove non-regular temporary build deletion marker {0}", marker);
-                        }
-                    }
-                    LOGGER.log(Level.INFO, "Removed orphaned temporary build directory {0}", entry);
-                } catch (IOException | RuntimeException e) {
-                    LOGGER.log(Level.WARNING, "Failed to remove orphaned temporary build directory " + entry, e);
+        if (!ORPHANED_TEMP_BUILD_DIR.matcher(fileName).matches()
+                && !ORPHANED_TEMP_DELETE_MARKER.matcher(fileName).matches()) {
+            return;
+        }
+        Jenkins jenkins = Jenkins.getInstanceOrNull();
+        if (jenkins == null || jenkins.getInitLevel() == InitMilestone.COMPLETED) {
+            return;
+        }
+        PENDING_ORPHAN_TEMP_ENTRIES.computeIfAbsent(buildDirPath, k -> ConcurrentHashMap.newKeySet()).add(fileName);
+        ensureOrphanCleanupScheduled(Timer.get());
+    }
+
+    private static void ensureOrphanCleanupScheduled(@NonNull ScheduledExecutorService current) {
+        synchronized (ORPHAN_CLEANUP_LOCK) {
+            if (orphanCleanupScheduled
+                    && orphanCleanupExecutor == current
+                    && !current.isShutdown()
+                    && (lastOrphanCleanupFuture == null || !lastOrphanCleanupFuture.isCancelled())) {
+                return;
+            }
+            if (current.isShutdown()) {
+                return;
+            }
+            orphanCleanupScheduled = true;
+            orphanCleanupExecutor = current;
+            boolean submitted = false;
+            try {
+                lastOrphanCleanupFuture = current.submit((Runnable) () -> drainPendingOrphanedTempEntries(current));
+                submitted = true;
+            } finally {
+                if (!submitted) {
+                    orphanCleanupScheduled = false;
+                    orphanCleanupExecutor = null;
+                    lastOrphanCleanupFuture = null;
                 }
             }
-        } catch (IOException | RuntimeException e) {
-            LOGGER.log(Level.WARNING, "Failed to scan build directory for orphaned temporary directories: " + buildDirPath, e);
+        }
+    }
+
+    @Restricted(NoExternalUse.class)
+    static boolean awaitPendingOrphanedTempCleanup(long timeout, @NonNull TimeUnit unit) throws Exception {
+        long deadline = System.nanoTime() + unit.toNanos(timeout);
+        while (true) {
+            ScheduledExecutorService current = Timer.get();
+            Future<?> future;
+            synchronized (ORPHAN_CLEANUP_LOCK) {
+                if (PENDING_ORPHAN_TEMP_ENTRIES.isEmpty() && !orphanCleanupScheduled) {
+                    return true;
+                }
+                if (!orphanCleanupScheduled
+                        || orphanCleanupExecutor != current
+                        || current.isShutdown()
+                        || (lastOrphanCleanupFuture != null && lastOrphanCleanupFuture.isCancelled())) {
+                    ensureOrphanCleanupScheduled(current);
+                }
+                future = lastOrphanCleanupFuture;
+            }
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) {
+                return false;
+            }
+            if (future != null) {
+                try {
+                    future.get(remaining, TimeUnit.NANOSECONDS);
+                } catch (CancellationException ignored) {
+                    // Re-check pending entries and re-schedule if needed.
+                }
+            } else {
+                Thread.onSpinWait();
+            }
+        }
+    }
+
+    private static void drainPendingOrphanedTempEntries(@NonNull ScheduledExecutorService executor) {
+        try {
+            while (!executor.isShutdown() && !PENDING_ORPHAN_TEMP_ENTRIES.isEmpty()) {
+                for (Path buildDirPath : List.copyOf(PENDING_ORPHAN_TEMP_ENTRIES.keySet())) {
+                    if (executor.isShutdown()) {
+                        break;
+                    }
+                    Set<String> candidates = PENDING_ORPHAN_TEMP_ENTRIES.remove(buildDirPath);
+                    if (candidates != null && !candidates.isEmpty()) {
+                        cleanupOrphanedTempBuildDirs(buildDirPath, candidates);
+                    }
+                }
+            }
+        } finally {
+            synchronized (ORPHAN_CLEANUP_LOCK) {
+                if (orphanCleanupExecutor == executor) {
+                    orphanCleanupScheduled = false;
+                    orphanCleanupExecutor = null;
+                    lastOrphanCleanupFuture = null;
+                    if (!executor.isShutdown() && !PENDING_ORPHAN_TEMP_ENTRIES.isEmpty()) {
+                        ensureOrphanCleanupScheduled(executor);
+                    }
+                }
+            }
+        }
+    }
+
+    @Restricted(NoExternalUse.class)
+    static void cleanupOrphanedTempBuildDirs(@NonNull Path buildDirPath, @NonNull Set<String> candidates) {
+        // Follow a symlink on the configured builds directory itself (matching AbstractLazyLoadRunMap),
+        // while keeping no-follow checks on every individual entry below.
+        if (!Files.isDirectory(buildDirPath)) {
+            return;
+        }
+        List<String> staleMarkers = new ArrayList<>();
+        for (String fileName : candidates) {
+            Matcher markerMatcher = ORPHANED_TEMP_DELETE_MARKER.matcher(fileName);
+            if (markerMatcher.matches()) {
+                staleMarkers.add(fileName);
+                continue;
+            }
+            Matcher dirMatcher = ORPHANED_TEMP_BUILD_DIR.matcher(fileName);
+            if (!dirMatcher.matches()) {
+                continue;
+            }
+            String buildNumber = dirMatcher.group(1);
+            if (!isPositiveInt(buildNumber)) {
+                continue;
+            }
+            if (Files.exists(buildDirPath.resolve(buildNumber), LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            Path entry = buildDirPath.resolve(fileName);
+            if (Util.isSymlink(entry) || !Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            if (Run.isTempDeleteInProgress(entry)) {
+                continue;
+            }
+            Path marker = Run.tempDeleteMarkerFor(entry);
+            Run.TempDirOwnership ownership = Run.classifyTempDir(entry, marker);
+            if (ownership == Run.TempDirOwnership.INVALID_MARKER) {
+                LOGGER.log(Level.WARNING, "Refusing to remove orphaned temporary build directory {0} with invalid marker {1}", new Object[] {entry, marker});
+                continue;
+            }
+            if (ownership != Run.TempDirOwnership.OWNED) {
+                continue;
+            }
+            try {
+                // Always establish a valid regular sidecar marker before recursive removal so partial failures remain recoverable.
+                Run.ensureDeleteMarker(marker);
+                PathRemover.newSimpleRemover().forceRemoveRecursive(entry);
+                if (!Files.exists(entry, LinkOption.NOFOLLOW_LINKS)) {
+                    Run.deleteDeleteMarker(marker);
+                }
+                LOGGER.log(Level.INFO, "Removed orphaned temporary build directory {0}", entry);
+            } catch (IOException | RuntimeException e) {
+                LOGGER.log(Level.WARNING, "Failed to remove orphaned temporary build directory " + entry, e);
+            }
+        }
+        for (String fileName : staleMarkers) {
+            Matcher markerMatcher = ORPHANED_TEMP_DELETE_MARKER.matcher(fileName);
+            if (markerMatcher.matches()) {
+                cleanupOrphanedTempDeleteMarker(buildDirPath, buildDirPath.resolve(fileName), markerMatcher.group(1));
+            }
         }
     }
 
@@ -2151,7 +2267,7 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         if (Files.exists(buildDirPath.resolve(buildNumber), LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
-        if (Util.isSymlink(marker) || !Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) {
+        if (!Run.isValidTempDeleteMarker(marker)) {
             return;
         }
         Path tmpDir = buildDirPath.resolve('.' + buildNumber);

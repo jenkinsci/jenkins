@@ -63,6 +63,7 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -96,6 +97,7 @@ import org.htmlunit.ScriptResult;
 import org.htmlunit.WebRequest;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -325,7 +327,8 @@ class RunTest  {
         FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
 
         assertThrows(IOException.class, b2::delete);
-        assertEquals(0, CountingRunListener.calls.get());
+        // Pre-deletion RunListener fires once before deleteArtifacts(); SaveableListener & derived state wait for success
+        assertEquals(1, CountingRunListener.calls.get());
         assertEquals(0, CountingSaveableListener.calls.get());
         assertNotNull(p.getBuildByNumber(b2.getNumber()));
         assertTrue(b2.getRootDir().isDirectory());
@@ -365,12 +368,12 @@ class RunTest  {
             assertThrows(IOException.class, b2::delete);
         }
 
-        // First attempt moved rootDir to tmpDir and created the sidecar marker before failing cleanup
+        // First attempt fired pre-deletion RunListener once, moved rootDir to tmpDir, and created the sidecar marker before failing cleanup
         assertFalse(rootDir.exists());
         assertTrue(tmpDir.isDirectory());
         assertTrue(markerFile.isFile());
         assertNotNull(p.getBuildByNumber(b2.getNumber()));
-        assertEquals(0, CountingRunListener.calls.get());
+        assertEquals(1, CountingRunListener.calls.get());
         assertEquals(0, CountingSaveableListener.calls.get());
         assertEquals(b2.getNumber(), p.getLastSuccessfulBuild().getNumber());
         assertEquals(List.of(b2), RecentRuns.get().getCompleted(10, p.getFullName()));
@@ -406,7 +409,7 @@ class RunTest  {
         assertTrue(new File(tmpDir, "build.xml").isFile());
         assertTrue(markerDir.isDirectory());
         assertNotNull(p.getBuildByNumber(b.getNumber()));
-        assertEquals(0, CountingRunListener.calls.get());
+        assertEquals(1, CountingRunListener.calls.get());
         assertEquals(0, CountingSaveableListener.calls.get());
 
         // Removing the invalid marker allows retry to succeed cleanly
@@ -439,7 +442,7 @@ class RunTest  {
         assertTrue(tmpDir.isDirectory());
         assertTrue(new File(tmpDir, "build.xml").isFile());
         assertNotNull(p.getBuildByNumber(b2.getNumber()));
-        assertEquals(0, CountingRunListener.calls.get());
+        assertEquals(1, CountingRunListener.calls.get());
         assertEquals(0, CountingSaveableListener.calls.get());
 
         // Once the invalid marker is gone, retry creates a valid marker, deletes tmpDir, and removes the marker
@@ -485,7 +488,7 @@ class RunTest  {
         assertFalse(Files.exists(tmpDir.toPath().resolve("build.xml")));
         assertTrue(markerFile.isFile());
         assertNotNull(p.getBuildByNumber(b2.getNumber()));
-        assertEquals(0, CountingRunListener.calls.get());
+        assertEquals(1, CountingRunListener.calls.get());
         assertEquals(0, CountingSaveableListener.calls.get());
 
         // Retry cleans up the partially deleted tmpDir and its sidecar marker
@@ -510,39 +513,51 @@ class RunTest  {
         j.jenkins.getWorkspaceFor(p).child("f").write("", null);
         p.getPublishersList().add(new ArtifactArchiver("f"));
         FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File tmpDir = new File(b.getRootDir().getParentFile(), "." + b.getRootDir().getName());
 
-        // First deletion fails and must release isPendingDelete cleanly
+        // First deletion fails in deleteArtifacts() after firing pre-delete RunListener once and must release isPendingDelete cleanly
         assertThrows(IOException.class, b::delete);
         assertNotNull(p.getBuildByNumber(b.getNumber()));
-        assertEquals(0, BlockingRetryDeleteListener.calls.get());
+        assertEquals(1, BlockingRetryDeleteListener.calls.get());
 
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        Future<Void> retry = null;
+        CountDownLatch cleanupStarted = new CountDownLatch(1);
+        AtomicBoolean cleanupIntercepted = new AtomicBoolean();
+        AtomicBoolean overlappingCompleted = new AtomicBoolean();
+        AtomicReference<Throwable> callbackFailure = new AtomicReference<>();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
         Future<Void> overlapping = null;
         try {
-            retry = executor.submit(() -> {
-                b.delete();
-                return null;
-            });
-            assertTrue(BlockingRetryDeleteListener.started.await(10, TimeUnit.SECONDS));
-
-            // Overlapping delete while retry is in progress must return early without re-firing listeners
             overlapping = executor.submit(() -> {
+                if (!cleanupStarted.await(10, TimeUnit.SECONDS)) {
+                    throw new AssertionError("Timed out waiting for retry cleanup to start");
+                }
+                // Overlapping delete while retry is cleaning up outside synchronized(this) must return early without re-firing listeners
                 b.delete();
                 return null;
             });
-            overlapping.get(5, TimeUnit.SECONDS);
-            assertEquals(1, BlockingRetryDeleteListener.calls.get());
-
-            BlockingRetryDeleteListener.proceed.countDown();
-            retry.get(10, TimeUnit.SECONDS);
+            final Future<Void> overlappingRef = overlapping;
+            // Run b.delete() on the test thread so Mockito's thread-local MockedStatic intercepts deleteRecursive deterministically
+            try (MockedStatic<Util> util = Mockito.mockStatic(Util.class, invocation -> {
+                if ("deleteRecursive".equals(invocation.getMethod().getName())
+                        && invocation.getArguments().length == 1
+                        && tmpDir.equals(invocation.getArgument(0))) {
+                    cleanupIntercepted.set(true);
+                    cleanupStarted.countDown();
+                    try {
+                        overlappingRef.get(5, TimeUnit.SECONDS);
+                        overlappingCompleted.set(true);
+                    } catch (Throwable t) {
+                        callbackFailure.compareAndSet(null, t);
+                    }
+                }
+                return invocation.callRealMethod();
+            })) {
+                b.delete();
+            }
         } finally {
-            BlockingRetryDeleteListener.proceed.countDown();
+            cleanupStarted.countDown();
             if (overlapping != null && !overlapping.isDone()) {
                 overlapping.cancel(true);
-            }
-            if (retry != null && !retry.isDone()) {
-                retry.cancel(true);
             }
             executor.shutdownNow();
             try {
@@ -554,10 +569,12 @@ class RunTest  {
             }
         }
 
-        Throwable callbackFailure = BlockingRetryDeleteListener.failure.get();
-        if (callbackFailure != null) {
-            throw new AssertionError("BlockingRetryDeleteListener.onDeleted failed", callbackFailure);
+        Throwable failure = callbackFailure.get();
+        if (failure != null) {
+            throw new AssertionError("Concurrent overlapping delete failed", failure);
         }
+        assertTrue(cleanupIntercepted.get());
+        assertTrue(overlappingCompleted.get());
         assertEquals(1, BlockingRetryDeleteListener.calls.get());
         assertTrue(FailOnceMgr.deleted.get());
         assertNull(p.getBuildByNumber(b.getNumber()));
@@ -637,19 +654,21 @@ class RunTest  {
             assertThrows(IOException.class, b2::delete);
         }
 
-        // Failed post-move deletion must not notify RunListener or disturb derived state
-        assertEquals(0, IndependentRunListener.calls.get());
+        // Pre-deletion RunListener runs once before disk move while files and parent attachment still exist.
+        // Derived state (permalinks & RecentRuns) must not update until deletion completes.
+        assertEquals(1, IndependentRunListener.calls.get());
+        assertTrue(IndependentRunListener.rootDirExisted.get());
+        assertTrue(IndependentRunListener.buildXmlExisted.get());
+        assertFalse(IndependentRunListener.tmpDirExisted.get());
+        assertTrue(IndependentRunListener.attachedToParent.get());
+        assertEquals(b1.getNumber(), IndependentRunListener.previousBuildNumber.get());
         assertNotNull(p.getBuildByNumber(b2.getNumber()));
         assertEquals(b2.getNumber(), p.getLastSuccessfulBuild().getNumber());
         assertEquals(List.of(b2), RecentRuns.get().getCompleted(10, p.getFullName()));
 
-        // Current ordering: RunListener.onDeleted runs after disk cleanup and before removeRunFromParent()
+        // Retry succeeds without re-firing RunListener.onDeleted, and now updates derived state
         b2.delete();
         assertEquals(1, IndependentRunListener.calls.get());
-        assertFalse(IndependentRunListener.rootDirExisted.get());
-        assertFalse(IndependentRunListener.tmpDirExisted.get());
-        assertTrue(IndependentRunListener.attachedToParent.get());
-        assertEquals(b1.getNumber(), IndependentRunListener.previousBuildNumber.get());
         assertNull(p.getBuildByNumber(b2.getNumber()));
         assertEquals(b1.getNumber(), p.getLastSuccessfulBuild().getNumber());
         assertEquals(List.of(b1), RecentRuns.get().getCompleted(10, p.getFullName()));
@@ -704,6 +723,7 @@ class RunTest  {
         File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
         File markerFile = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX);
         Files.createDirectories(tmpDir.toPath());
+        Files.copy(rootDir.toPath().resolve("build.xml"), tmpDir.toPath().resolve("build.xml"));
         Files.writeString(tmpDir.toPath().resolve("stale.txt"), "keep", StandardCharsets.UTF_8);
 
         try (MockedStatic<Util> util = Mockito.mockStatic(Util.class, invocation -> {
@@ -729,6 +749,288 @@ class RunTest  {
         assertFalse(tmpDir.exists());
         assertFalse(markerFile.exists());
         assertNull(p.getBuildByNumber(b.getNumber()));
+    }
+
+    @Test
+    void deletePreservesUnrecognizedTempDirWhenRootDirMissing() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+        File markerFile = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX);
+        Util.deleteRecursive(rootDir);
+        Files.createDirectories(tmpDir.toPath());
+        Path notes = tmpDir.toPath().resolve("notes.txt");
+        Files.writeString(notes, "keep-user-data", StandardCharsets.UTF_8);
+
+        b.delete();
+        assertNull(p.getBuildByNumber(b.getNumber()));
+        assertTrue(Files.isDirectory(tmpDir.toPath()));
+        assertTrue(Files.isRegularFile(notes));
+        assertFalse(markerFile.exists());
+    }
+
+    @Test
+    void deleteRefusesUnrecognizedStaleTempDirWhenRootDirExists() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+        File markerFile = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX);
+        Files.createDirectories(tmpDir.toPath());
+        Path notes = tmpDir.toPath().resolve("notes.txt");
+        Files.writeString(notes, "keep-user-data", StandardCharsets.UTF_8);
+
+        IOException ex = assertThrows(IOException.class, b::delete);
+        assertThat(ex.getMessage(), containsString("unrecognized"));
+        assertTrue(rootDir.isDirectory());
+        assertTrue(new File(rootDir, "build.xml").isFile());
+        assertTrue(Files.isDirectory(tmpDir.toPath()));
+        assertTrue(Files.isRegularFile(notes));
+        assertFalse(markerFile.exists());
+        assertNotNull(p.getBuildByNumber(b.getNumber()));
+    }
+
+    @Test
+    void concurrentSaveCannotResurrectBuildDuringDeletion() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+
+        CountDownLatch cleanupStarted = new CountDownLatch(1);
+        AtomicBoolean cleanupIntercepted = new AtomicBoolean();
+        AtomicBoolean saveCompleted = new AtomicBoolean();
+        AtomicReference<Throwable> cleanupFailure = new AtomicReference<>();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<Void> saveFuture = null;
+        try {
+            saveFuture = executor.submit(() -> {
+                if (!cleanupStarted.await(10, TimeUnit.SECONDS)) {
+                    throw new AssertionError("Timed out waiting for recursive cleanup to start");
+                }
+                // Save and description update during recursive cleanup must not block or recreate build.xml
+                b.setDescription("resurrected-during-delete");
+                b.save();
+                return null;
+            });
+            final Future<Void> saveFutureRef = saveFuture;
+            // Run b.delete() on the test thread so Mockito's thread-local MockedStatic intercepts deleteRecursive deterministically
+            try (MockedStatic<Util> util = Mockito.mockStatic(Util.class, invocation -> {
+                if ("deleteRecursive".equals(invocation.getMethod().getName())
+                        && invocation.getArguments().length == 1
+                        && tmpDir.equals(invocation.getArgument(0))) {
+                    cleanupIntercepted.set(true);
+                    cleanupStarted.countDown();
+                    try {
+                        saveFutureRef.get(5, TimeUnit.SECONDS);
+                        saveCompleted.set(true);
+                        assertFalse(rootDir.exists());
+                        assertFalse(new File(rootDir, "build.xml").exists());
+                    } catch (Throwable t) {
+                        cleanupFailure.compareAndSet(null, t);
+                    }
+                }
+                return invocation.callRealMethod();
+            })) {
+                b.delete();
+            }
+        } finally {
+            cleanupStarted.countDown();
+            if (saveFuture != null && !saveFuture.isDone()) {
+                saveFuture.cancel(true);
+            }
+            executor.shutdownNow();
+            try {
+                if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    LOGGER.warning("Timed out waiting for concurrent save/delete test executor to terminate");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        Throwable failure = cleanupFailure.get();
+        if (failure != null) {
+            throw new AssertionError("Cleanup phase failed", failure);
+        }
+        assertTrue(cleanupIntercepted.get());
+        assertTrue(saveCompleted.get());
+
+        // Post-delete save via stale reference must also not resurrect build.xml
+        b.save();
+        assertFalse(rootDir.exists());
+        assertFalse(new File(rootDir, "build.xml").exists());
+        assertNull(p.getBuildByNumber(b.getNumber()));
+    }
+
+    @Test
+    void saveStillWorksAfterPreMoveDeleteFailureAndBlockedAfterPostMoveFailure() throws Exception {
+        FailOnceMgr.failNextDelete.set(true);
+        FailOnceMgr.deleted.set(false);
+        ArtifactManagerConfiguration.get().getArtifactManagerFactories().add(new FailOnceMgr.Factory());
+        FreeStyleProject p = j.createFreeStyleProject();
+        j.jenkins.getWorkspaceFor(p).child("f").write("", null);
+        p.getPublishersList().add(new ArtifactArchiver("f"));
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+
+        // Pre-move failure leaves rootDir intact, so subsequent save() must still succeed
+        assertThrows(IOException.class, b::delete);
+        b.setDescription("after-pre-move-failure");
+        assertTrue(new File(rootDir, "build.xml").isFile());
+        assertThat(Files.readString(rootDir.toPath().resolve("build.xml"), StandardCharsets.UTF_8), containsString("after-pre-move-failure"));
+
+        // Post-move failure moves rootDir to tmpDir; subsequent save() must not recreate builds/<N>/build.xml
+        try (MockedStatic<Util> util = Mockito.mockStatic(Util.class, invocation -> {
+            if ("deleteRecursive".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length == 1
+                    && tmpDir.equals(invocation.getArgument(0))) {
+                throw new IOException("Simulated post-move cleanup failure");
+            }
+            return invocation.callRealMethod();
+        })) {
+            assertThrows(IOException.class, b::delete);
+        }
+        assertFalse(rootDir.exists());
+        b.setDescription("must-not-resurrect");
+        assertFalse(rootDir.exists());
+        assertFalse(new File(rootDir, "build.xml").exists());
+
+        // Retry completes cleanup
+        b.delete();
+        assertFalse(rootDir.exists());
+        assertFalse(tmpDir.exists());
+        assertNull(p.getBuildByNumber(b.getNumber()));
+    }
+
+    @Test
+    void deleteSymlinkedBuildDirUnlinksWithoutFollowingTarget() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        Path rootDir = b.getRootDir().toPath();
+        Path externalTarget = Files.createTempDirectory(j.jenkins.getRootDir().toPath(), "external-build-");
+        Path sentinel = externalTarget.resolve("keep.txt");
+        Files.writeString(sentinel, "preserve", StandardCharsets.UTF_8);
+        Util.deleteRecursive(rootDir.toFile());
+        try {
+            Files.createSymbolicLink(rootDir, externalTarget);
+        } catch (UnsupportedOperationException | IOException e) {
+            Assumptions.assumeTrue(false, "Filesystem does not permit creating symlinks in this environment: " + e.getMessage());
+        }
+
+        b.delete();
+        assertFalse(Files.exists(rootDir, java.nio.file.LinkOption.NOFOLLOW_LINKS));
+        assertFalse(Files.exists(rootDir.resolveSibling("." + rootDir.getFileName()), java.nio.file.LinkOption.NOFOLLOW_LINKS));
+        assertNull(p.getBuildByNumber(b.getNumber()));
+        assertTrue(Files.isDirectory(externalTarget));
+        assertTrue(Files.isRegularFile(sentinel));
+    }
+
+    @Test
+    void concurrentSetDescriptionAndKeepLogDuringPreMoveFailureAreNotLost() throws Exception {
+        FailOnceMgr.failNextDelete.set(true);
+        FailOnceMgr.deleted.set(false);
+        PreMoveListenerUpdater.reset();
+        ArtifactManagerConfiguration.get().getArtifactManagerFactories().add(new FailOnceMgr.Factory());
+        FreeStyleProject p = j.createFreeStyleProject();
+        j.jenkins.getWorkspaceFor(p).child("f").write("", null);
+        p.getPublishersList().add(new ArtifactArchiver("f"));
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+
+        CountDownLatch listenerUpdated = new CountDownLatch(1);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<Void> keepLogFuture = null;
+        try {
+            // Concurrent keepLog(true) during pre-move failure must persist once delete() releases the monitor
+            keepLogFuture = executor.submit(() -> {
+                if (!listenerUpdated.await(10, TimeUnit.SECONDS)) {
+                    throw new AssertionError("Timed out waiting for pre-move listener");
+                }
+                b.keepLog(true);
+                return null;
+            });
+            PreMoveListenerUpdater.onUpdated = listenerUpdated;
+            assertThrows(IOException.class, b::delete);
+            keepLogFuture.get(5, TimeUnit.SECONDS);
+        } finally {
+            listenerUpdated.countDown();
+            if (keepLogFuture != null && !keepLogFuture.isDone()) {
+                keepLogFuture.cancel(true);
+            }
+            executor.shutdownNow();
+            try {
+                if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    LOGGER.warning("Timed out waiting for pre-move save test executor to terminate");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        Throwable listenerError = PreMoveListenerUpdater.failure.get();
+        if (listenerError != null) {
+            throw new AssertionError("PreMoveListenerUpdater failed", listenerError);
+        }
+        assertEquals("updated-in-listener", b.getDescription());
+        assertTrue(b.isKeepLog());
+        String xml = Files.readString(rootDir.toPath().resolve("build.xml"), StandardCharsets.UTF_8);
+        assertThat(xml, containsString("updated-in-listener"));
+        assertThat(xml, containsString("<keepLog>true</keepLog>"));
+
+        // Clearing keepLog allows retry to succeed cleanly
+        b.keepLog(false);
+        b.delete();
+        assertNull(p.getBuildByNumber(b.getNumber()));
+        assertFalse(rootDir.exists());
+    }
+
+    @Test
+    void classifyTempDirRejectsNonRegularBuildXmlAndInvalidMarker() throws Exception {
+        Path base = Files.createTempDirectory(j.jenkins.getRootDir().toPath(), "classify-");
+
+        // Regular directory with directory named build.xml -> UNRECOGNIZED
+        Path dirBuildXml = base.resolve(".1");
+        Files.createDirectories(dirBuildXml.resolve("build.xml"));
+        assertFalse(Run.isValidBuildXml(dirBuildXml));
+        assertEquals(Run.TempDirOwnership.UNRECOGNIZED, Run.classifyTempDir(dirBuildXml, Run.tempDeleteMarkerFor(dirBuildXml)));
+
+        // Regular directory with regular build.xml and directory marker -> INVALID_MARKER
+        Path invalidMarkerDir = base.resolve(".2");
+        Files.createDirectories(invalidMarkerDir);
+        Files.writeString(invalidMarkerDir.resolve("build.xml"), "<build/>", StandardCharsets.UTF_8);
+        Files.createDirectories(Run.tempDeleteMarkerFor(invalidMarkerDir));
+        assertEquals(Run.TempDirOwnership.INVALID_MARKER, Run.classifyTempDir(invalidMarkerDir, Run.tempDeleteMarkerFor(invalidMarkerDir)));
+
+        // Regular directory with regular build.xml and no marker -> OWNED
+        Path ownedDir = base.resolve(".3");
+        Files.createDirectories(ownedDir);
+        Files.writeString(ownedDir.resolve("build.xml"), "<build/>", StandardCharsets.UTF_8);
+        assertTrue(Run.isValidBuildXml(ownedDir));
+        assertEquals(Run.TempDirOwnership.OWNED, Run.classifyTempDir(ownedDir, Run.tempDeleteMarkerFor(ownedDir)));
+    }
+
+    @Test
+    void classifyTempDirRejectsSymlinkedTempDirWithoutProbingTarget() throws Exception {
+        Path base = Files.createTempDirectory(j.jenkins.getRootDir().toPath(), "classify-sym-");
+        Path externalTarget = Files.createTempDirectory(base, "target-");
+        Files.writeString(externalTarget.resolve("build.xml"), "<build/>", StandardCharsets.UTF_8);
+
+        Path symlinkTmp = base.resolve(".1");
+        Path brokenSymlinkTmp = base.resolve(".2");
+        try {
+            Files.createSymbolicLink(symlinkTmp, externalTarget);
+            Files.createSymbolicLink(brokenSymlinkTmp, base.resolve("does-not-exist"));
+        } catch (UnsupportedOperationException | IOException e) {
+            Assumptions.assumeTrue(false, "Filesystem does not permit creating symlinks in this environment: " + e.getMessage());
+        }
+
+        assertFalse(Run.isValidBuildXml(symlinkTmp));
+        assertEquals(Run.TempDirOwnership.UNRECOGNIZED, Run.classifyTempDir(symlinkTmp, Run.tempDeleteMarkerFor(symlinkTmp)));
+        assertFalse(Run.isValidBuildXml(brokenSymlinkTmp));
+        assertEquals(Run.TempDirOwnership.UNRECOGNIZED, Run.classifyTempDir(brokenSymlinkTmp, Run.tempDeleteMarkerFor(brokenSymlinkTmp)));
     }
 
     @TestExtension("deleteArtifactsCustom")
@@ -924,7 +1226,9 @@ class RunTest  {
                 "retryDeleteAfterFailure",
                 "retryDeleteAfterFailureDoesNotNotifyListenersPrematurely",
                 "retryDeleteAfterFailureAllowsConcurrentSubsequentDelete",
-                "doDeleteRetryFlowAndPermissions"
+                "doDeleteRetryFlowAndPermissions",
+                "saveStillWorksAfterPreMoveDeleteFailureAndBlockedAfterPostMoveFailure",
+                "concurrentSetDescriptionAndKeepLogDuringPreMoveFailureAreNotLost"
             }) public static final class DescriptorImpl extends ArtifactManagerFactoryDescriptor {}
         }
     }
@@ -979,29 +1283,14 @@ class RunTest  {
     @TestExtension("retryDeleteAfterFailureAllowsConcurrentSubsequentDelete")
     public static final class BlockingRetryDeleteListener extends RunListener<Run<?, ?>> {
         static final AtomicInteger calls = new AtomicInteger();
-        static final AtomicReference<Throwable> failure = new AtomicReference<>();
-        static CountDownLatch started;
-        static CountDownLatch proceed;
 
         static void reset() {
             calls.set(0);
-            failure.set(null);
-            started = new CountDownLatch(1);
-            proceed = new CountDownLatch(1);
         }
 
         @Override
         public void onDeleted(Run<?, ?> r) {
             calls.incrementAndGet();
-            started.countDown();
-            try {
-                if (!proceed.await(10, TimeUnit.SECONDS)) {
-                    failure.compareAndSet(null, new AssertionError("Timed out waiting to proceed from onDeleted"));
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                failure.compareAndSet(null, new AssertionError("Interrupted while waiting to proceed from onDeleted", e));
-            }
         }
     }
 
@@ -1009,6 +1298,7 @@ class RunTest  {
     public static final class IndependentRunListener extends RunListener<Run<?, ?>> {
         static final AtomicInteger calls = new AtomicInteger();
         static final AtomicBoolean rootDirExisted = new AtomicBoolean();
+        static final AtomicBoolean buildXmlExisted = new AtomicBoolean();
         static final AtomicBoolean tmpDirExisted = new AtomicBoolean();
         static final AtomicBoolean attachedToParent = new AtomicBoolean();
         static final AtomicInteger previousBuildNumber = new AtomicInteger(-1);
@@ -1016,6 +1306,7 @@ class RunTest  {
         static void reset() {
             calls.set(0);
             rootDirExisted.set(false);
+            buildXmlExisted.set(false);
             tmpDirExisted.set(false);
             attachedToParent.set(false);
             previousBuildNumber.set(-1);
@@ -1025,6 +1316,7 @@ class RunTest  {
         public void onDeleted(Run<?, ?> r) {
             calls.incrementAndGet();
             rootDirExisted.set(r.getRootDir().exists());
+            buildXmlExisted.set(new File(r.getRootDir(), "build.xml").isFile());
             tmpDirExisted.set(new File(r.getRootDir().getParentFile(), "." + r.getRootDir().getName()).exists());
             attachedToParent.set(r.getParent().getBuildByNumber(r.getNumber()) == r);
             Run<?, ?> prev = r.getPreviousBuild();
@@ -1053,6 +1345,31 @@ class RunTest  {
                 fileExisted.set(file.exists());
                 rootDirExisted.set(r.getRootDir().exists());
                 attachedToParent.set(r.getParent().getBuildByNumber(r.getNumber()) == r);
+            }
+        }
+    }
+
+    @TestExtension("concurrentSetDescriptionAndKeepLogDuringPreMoveFailureAreNotLost")
+    public static final class PreMoveListenerUpdater extends RunListener<Run<?, ?>> {
+        static final AtomicReference<Throwable> failure = new AtomicReference<>();
+        static volatile CountDownLatch onUpdated;
+
+        static void reset() {
+            failure.set(null);
+            onUpdated = null;
+        }
+
+        @Override
+        public void onDeleted(Run<?, ?> r) {
+            try {
+                r.setDescription("updated-in-listener");
+            } catch (Throwable t) {
+                failure.compareAndSet(null, t);
+            } finally {
+                CountDownLatch latch = onUpdated;
+                if (latch != null) {
+                    latch.countDown();
+                }
             }
         }
     }

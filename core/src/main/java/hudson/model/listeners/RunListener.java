@@ -167,9 +167,7 @@ public abstract class RunListener<R extends Run> implements ExtensionPoint {
     }
 
     /**
-     * Called when a build is being deleted, after the build directory has been
-     * removed from disk (if it existed) and before the build is removed from
-     * its parent {@link Job}.
+     * Called right before a build is going to be deleted.
      *
      * @param r The build.
      * @throws RuntimeException

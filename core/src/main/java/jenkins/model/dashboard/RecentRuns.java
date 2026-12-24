@@ -28,14 +28,17 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.ExtensionList;
+import hudson.XmlFile;
 import hudson.init.Terminator;
 import hudson.model.Item;
 import hudson.model.ItemGroup;
 import hudson.model.Job;
 import hudson.model.Run;
+import hudson.model.Saveable;
 import hudson.model.TaskListener;
 import hudson.model.listeners.ItemListener;
 import hudson.model.listeners.RunListener;
+import hudson.model.listeners.SaveableListener;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
 import java.util.ArrayList;
@@ -133,8 +136,7 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
         add(run);
     }
 
-    @Override
-    public void onDeleted(Run<?, ?> run) {
+    private void onRunDeleted(@NonNull Run<?, ?> run) {
         String job = run.getParent().getFullName();
         synchronized (lock) {
             Ref ref = refs.get(job);
@@ -441,6 +443,23 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
         @Override
         public void onDeleted(Item item) {
             get().deleted(item);
+        }
+    }
+
+    /**
+     * Evicts deleted builds only after disk cleanup and parent removal succeed.
+     */
+    @Extension
+    @Restricted(NoExternalUse.class)
+    public static final class SaveableListenerImpl extends SaveableListener {
+        @Override
+        public void onDeleted(Saveable o, XmlFile file) {
+            if (!(o instanceof Run<?, ?> run)) {
+                return;
+            }
+            try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+                get().onRunDeleted(run);
+            }
         }
     }
 }
