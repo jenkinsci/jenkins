@@ -496,14 +496,21 @@ public class ClassicPluginStrategy implements PluginStrategy {
                 Path parent = location.getParent();
                 if (parent != null && Files.isSymbolicLink(location)) {
                     Path target = location.toRealPath();
-                    Path linked = parent.resolve(Files.readSymbolicLink(location));
-                    Path linkedParent = linked.getParent();
-                    // the link must lead straight to the file, and not through another link
-                    if (linkedParent == null || !Files.isRegularFile(target)
-                            || !comparable(linkedParent.toRealPath().resolve(linked.getFileName())).equals(comparable(target))) {
+                    // every link the link passes through is in use, as is the file it ends at,
+                    // which must not be another link
+                    Path linked = Files.readSymbolicLink(location);
+                    Path root = linked.getRoot();
+                    Path entry = root == null ? parent : root;
+                    for (Path name : linked) {
+                        entry = realPath(entry).resolve(name);
+                        if (isLink(entry)) {
+                            listed.add(comparable(entry));
+                        }
+                    }
+                    listed.add(comparable(entry));
+                    if (!Files.isRegularFile(target) || !comparable(entry).equals(comparable(target))) {
                         throw new IOException(archive + " does not link straight to a regular file");
                     }
-                    listed.add(comparable(target));
                 } else if (isLink(location)) {
                     throw new IOException(archive + " is a link");
                 }
@@ -561,7 +568,8 @@ public class ClassicPluginStrategy implements PluginStrategy {
      * Whether a file, given where it really is, is a symbolic link, a junction or another link.
      */
     private static boolean isLink(Path location) throws IOException {
-        return Files.exists(location, LinkOption.NOFOLLOW_LINKS) && !comparable(location.toRealPath()).equals(comparable(location));
+        return Files.isSymbolicLink(location)
+                || Files.exists(location, LinkOption.NOFOLLOW_LINKS) && !location.toRealPath().equals(location);
     }
 
     /**

@@ -256,6 +256,36 @@ class ClassicPluginStrategyTest {
     }
 
     @Test
+    void archivesAreNotExpandedAheadOverADirectoryALinkPassesThrough(@TempDir File root) throws IOException {
+        File plugins = Files.createDirectory(root.toPath().resolve("plugins")).toFile();
+        File workDir = Files.createDirectory(root.toPath().resolve("work")).toFile();
+        Path shared = Files.createDirectory(root.toPath().resolve("shared"));
+        Files.createFile(shared.resolve("alpha.jpi"));
+        link(Files.createDirectory(workDir.toPath().resolve("beta")).resolve("relay"), shared);
+        File alpha = link(plugins.toPath().resolve("alpha.jpi"), workDir.toPath().resolve("beta/relay/alpha.jpi"));
+        File beta = Files.createFile(plugins.toPath().resolve("beta.jpi")).toFile();
+
+        PluginManager pluginManager = mock(PluginManager.class);
+        when(pluginManager.getWorkDir()).thenReturn(workDir);
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, beta)), containsInAnyOrder(alpha));
+    }
+
+    @Test
+    void noArchiveIsExpandedAheadIntoADirectoryLinkedToAnotherCase(@TempDir File plugins) throws IOException {
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File beta = Files.createFile(plugins.toPath().resolve("beta.jpi")).toFile();
+        Path otherCase = Files.createDirectory(plugins.toPath().resolve("ALPHA"));
+        // a file system ignoring case has no room for the link
+        link(plugins.toPath().resolve("alpha"), otherCase.getFileName());
+
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(mock(PluginManager.class));
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, beta)), empty());
+    }
+
+    @Test
     void noArchiveIsExpandedAheadThroughADanglingLink(@TempDir File root) throws IOException {
         File workDir = Files.createDirectory(root.toPath().resolve("work")).toFile();
         File link = link(root.toPath().resolve("link"), workDir.toPath().resolve("beta"));
