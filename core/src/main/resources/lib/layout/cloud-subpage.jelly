@@ -26,9 +26,8 @@ THE SOFTWARE.
 <j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:d="jelly:define" xmlns:st="jelly:stapler">
   <st:documentation>
     A reusable container for the pages of a cloud.
-    Renders the cloud's header, with its tabs and actions, below the Manage Jenkins navigation, and the boxes of
-    the cloud's actions below that navigation. For a cloud with a side panel of its own, renders that side panel
-    instead, so that the links it adds stay reachable.
+    Renders the cloud's header, with its tabs and actions, below the Manage Jenkins navigation. For a cloud with a
+    side panel of its own, renders that side panel instead, so that the links it adds stay reachable.
     <st:attribute name="cloud" use="required" type="hudson.slaves.Cloud">
       The cloud that this page is related to.
     </st:attribute>
@@ -77,10 +76,6 @@ THE SOFTWARE.
               </j:forEach>
             </j:forEach>
           </l:tasks>
-
-          <j:forEach var="action" items="${attrs.cloud.allActions}">
-            <st:include it="${action}" page="box.jelly" optional="true"/>
-          </j:forEach>
         </l:side-panel>
         <l:main-panel>
           <div class="app-build-bar app-agent-bar app-agent-bar--with-side-panel">

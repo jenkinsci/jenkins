@@ -80,7 +80,6 @@ class CloudTest {
         assertThat(page.querySelector(".app-build-bar h1").getTextContent(), is("a")); // index.jelly
         assertThat(out, containsString("Top cloud view.")); // top.jelly
         assertThat(out, containsString("custom cloud main groovy")); // main.jelly
-        assertThat(out, containsString("Sidepanel action box.")); // TaskCloudAction/box.jelly
         assertThat(out, containsString("Report Here")); // ReportingCloudAction/summary.jelly
 
         // TaskCloudAction, in the overflow menu of the app bar

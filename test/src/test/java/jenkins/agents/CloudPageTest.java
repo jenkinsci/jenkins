@@ -62,9 +62,8 @@ class CloudPageTest {
             assertThat(tabs(page), contains("Overview " + j.contextPath + "/cloud/a/",
                     "Report " + j.contextPath + "/cloud/a/report"));
             assertThat(page.querySelector(".jenkins-tabs__tab--selected").getTextContent().trim(), is("Overview"));
-            // the side panel of Manage Jenkins, with the boxes of the cloud's actions
+            // the side panel of Manage Jenkins
             assertThat(page.querySelector("#settings-search-bar"), notNullValue());
-            assertThat(page.querySelector("#side-panel").getTextContent(), containsString("Agents of this cloud"));
 
             HtmlPage configure = wc.goTo("cloud/a/configure");
             assertThat(configure.querySelector(".app-build-bar h1").getTextContent(), is("a"));
@@ -173,24 +172,6 @@ class CloudPageTest {
         }
     }
 
-    public static final class BoxAction implements Action {
-
-        @Override
-        public String getIconFileName() {
-            return null;
-        }
-
-        @Override
-        public String getDisplayName() {
-            return "Box";
-        }
-
-        @Override
-        public String getUrlName() {
-            return null;
-        }
-    }
-
     private static List<String> tabs(HtmlPage page) {
         List<String> tabs = new ArrayList<>();
         for (DomNode tab : page.querySelectorAll(".jenkins-tabs__tab")) {
@@ -270,7 +251,7 @@ class CloudPageTest {
         @NonNull
         @Override
         public Collection<? extends Action> createFor(@NonNull Cloud target) {
-            return Set.of(new ReportTab(target), new BoxAction());
+            return Set.of(new ReportTab(target));
         }
     }
 
