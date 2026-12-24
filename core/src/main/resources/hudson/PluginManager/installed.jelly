@@ -297,6 +297,7 @@ THE SOFTWARE.
               </j:forEach>
             </tbody>
           </table>
+          <l:notice id="plugins-no-results" icon="symbol-search" title="${%No results found}" clazz="jenkins-hidden" />
         </j:otherwise>
       </j:choose>
 

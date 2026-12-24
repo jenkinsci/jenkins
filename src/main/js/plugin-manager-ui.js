@@ -56,6 +56,14 @@ function applyFilter(searchQuery) {
 
       tbody.insertAdjacentHTML("beforeend", rows);
 
+      pluginsTable.classList.toggle(
+        "jenkins-hidden",
+        tbody.querySelector("tr") === null,
+      );
+      document
+        .getElementById("plugins-no-results")
+        .classList.toggle("jenkins-hidden", plugins.length > 0);
+
       updateInstallButtonState();
     },
   );
