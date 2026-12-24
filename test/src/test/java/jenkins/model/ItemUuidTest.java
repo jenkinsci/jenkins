@@ -1310,7 +1310,7 @@ class ItemUuidTest {
         }
 
         @TestExtension({"aFolderMovedWhileAnItemInItIsPinnedWaitsForItsSave", "aFolderRenamedWhileAnItemInItIsPinnedWaitsForItsSave",
-                "aFolderRenamedWhileASaveListenerPinsItDoesNotDeadlock"})
+                "aFolderRenamedWhileASaveListenerPinsItDoesNotDeadlock", "anItemPinnedWhileTheConfigurationIsReloadedKeepsItsIdentity"})
         public static final class DescriptorImpl extends JobPropertyDescriptor {}
     }
 
@@ -2149,6 +2149,70 @@ class ItemUuidTest {
         }
     }
 
+    @Test
+    void overlappingReloadsOfAFolderKeepTheIdentitiesOfItsItemsUntilTheLastEnds() throws Exception {
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        FreeStyleProject c = g.createProject(FreeStyleProject.class, "c");
+        String id = ItemUuids.pin(c);
+        String xml = config(c);
+        g.reloadsItems = true;
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        AtomicReference<TopLevelItem> imported = new AtomicReference<>();
+        FutureTask<Void> second = new FutureTask<>(() -> {
+            g.doReload();
+            return null;
+        });
+        g.afterLoad = () -> { // the first reload, its items new objects: a second starts, and waits before it makes others
+            g.beforeLoad = () -> {
+                started.countDown();
+                if (!go.await(30, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("not let go");
+                }
+                return null;
+            };
+            g.afterLoad = () -> { // the second, once the first ended: another item imported with the identity
+                imported.set(r.jenkins.createProjectFromXML("b", new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))));
+                return null;
+            };
+            new Thread(second, "second reload").start();
+            if (!started.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("not started");
+            }
+            return null;
+        };
+        g.doReload();
+        go.countDown();
+        second.get(30, TimeUnit.SECONDS);
+        assertNotNull(imported.get());
+        assertNotEquals(id, imported.get().getItemUuid());
+        Item now = g.getItem("c");
+        assertNotSame(c, now);
+        assertEquals(id, now.getItemUuid());
+        assertSame(now, ItemUuids.get(id));
+    }
+
+    @Test
+    void anItemPinnedWhileTheConfigurationIsReloadedKeepsItsIdentity() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject("p");
+        p.addProperty(new HeldUpWriting());
+        FutureTask<String> pin = new FutureTask<>(() -> ItemUuids.pin(p));
+        Thread pinner = new Thread(pin, "pinner");
+        HeldUpWriting.writing = new CountDownLatch(1);
+        HeldUpWriting.written = new CountDownLatch(1);
+        HeldUpWriting.writer = pinner;
+        pinner.start();
+        assertTrue(HeldUpWriting.writing.await(30, TimeUnit.SECONDS), "its new identity is being written");
+        r.jenkins.reload(); // a new object, loaded from the configuration written before
+        HeldUpWriting.written.countDown();
+        String id = pin.get(30, TimeUnit.SECONDS);
+        Item now = r.jenkins.getItem("p");
+        assertNotSame(p, now);
+        assertEquals(id, now.getItemUuid());
+        assertSame(now, ItemUuids.get(id));
+        assertThat(config(now), containsString("<itemUuid>" + id + "</itemUuid>"));
+    }
+
     /** Runs a hook, then fails, as the job it is in is loaded. */
     public static final class FailsToLoad extends JobProperty<FreeStyleProject> {
         static volatile HookedFolder.Callable hook;
@@ -2250,6 +2314,7 @@ class ItemUuidTest {
         transient boolean reloadsItems;
         transient Callable whileRenamed;
         transient Callable whileListed;
+        transient Callable beforeLoad;
 
         HookedFolder(ItemGroup<?> parent, String name) {
             super(parent, name);
@@ -2289,6 +2354,15 @@ class ItemUuidTest {
 
         @Override
         public void onLoad(ItemGroup<? extends Item> parent, String name) throws IOException {
+            Callable before = beforeLoad;
+            beforeLoad = null;
+            if (before != null) {
+                try {
+                    before.call();
+                } catch (Exception e) {
+                    throw new IOException(e);
+                }
+            }
             super.onLoad(parent, name);
             if (reloadsItems) { // new objects of its items, as a folder may make (core's keeps them)
                 for (TopLevelItem item : new ArrayList<>(getItems())) {
@@ -2368,7 +2442,8 @@ class ItemUuidTest {
                 "anItemMovedByAListenerToItsFoldersRenameKeepsItsIdentity", "aFolderUpdatedFromXmlThatLoadsItsItemsAgainKeepsTheirIdentities",
                 "anItemDeletedAndImportedAgainWhileItemsAreIndexedAgainKeepsItsIdentity",
                 "aFolderMovedByAListenerToItsRenameKeepsTheIdentitiesOfItsItems", "theItemsOfAFolderThatFailsToReloadKeepTheirIdentities",
-                "anIdentityNotSavedIsKeptWhenItemsAreIndexedAgainAsItsFolderLoadsIt"})
+                "anIdentityNotSavedIsKeptWhenItemsAreIndexedAgainAsItsFolderLoadsIt",
+                "overlappingReloadsOfAFolderKeepTheIdentitiesOfItsItemsUntilTheLastEnds"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

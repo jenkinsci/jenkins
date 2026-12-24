@@ -105,7 +105,7 @@ public final class ItemUuids {
          */
         boolean replaced() {
             for (Object i = item; i instanceof Item it; i = it.getParent()) {
-                if (moving.containsKey(it) || reloading.contains(it)) {
+                if (moving.containsKey(it) || reloading.containsKey(it)) {
                     return false; // whatever is found where it was, or its folder was, until its new object is indexed
                 }
             }
@@ -175,7 +175,7 @@ public final class ItemUuids {
      * items in them, are kept meanwhile rather than taken by another while the new objects are not indexed yet.
      * Guarded by {@link #lock}.
      */
-    private static final Set<Item> reloading = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Map<Item, Integer> reloading = new IdentityHashMap<>();
 
     /**
      * New objects (made by a move or a folder reload) handed a pinned identity they do not have yet, until
@@ -358,6 +358,7 @@ public final class ItemUuids {
     @Restricted(NoExternalUse.class)
     public static void reindex() {
         List<Item> clashing = new ArrayList<>();
+        Map<AbstractItem, String> given = new IdentityHashMap<>();
         try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
             List<Item> all = new ArrayList<>();
             Jenkins.get().allItems().forEach(all::add);
@@ -386,14 +387,35 @@ public final class ItemUuids {
                 found.addAll(all);
                 for (Map.Entry<Item, String> e : before.entrySet()) {
                     Entry entry = entries.get(e.getValue());
+                    if (entry == null || entry.item() != e.getKey()) {
+                        continue;
+                    }
                     // or being moved, or in a folder loaded again, whose identities are kept meanwhile (see moving, reloading)
-                    if (!found.contains(e.getKey()) && entry != null && entry.item() == e.getKey()
-                            && (entry.loaded() || inTransit(e.getKey())) && !heldByAnother(e.getValue(), e.getKey())) {
+                    if (!found.contains(e.getKey()) && (entry.loaded() || inTransit(e.getKey()))
+                            && !heldByAnother(e.getValue(), e.getKey())) {
                         index(e.getKey(), e.getValue(), entry.pinned());
+                    }
+                }
+                // and pinned identities of objects a new one replaces, loaded without them (as one pinned while the
+                // configuration is loaded again, and written after): handed on to it, as a folder reload does
+                for (Map.Entry<Item, String> e : before.entrySet()) {
+                    Item old = e.getKey();
+                    String id = e.getValue();
+                    Entry entry = entries.get(id);
+                    if (found.contains(old) || entry == null || entry.item() != old || !entry.pinned() || items.containsKey(id)
+                            || isGone(old)) {
+                        continue;
+                    }
+                    Item now = Jenkins.get().getItemByFullName(old.getFullName());
+                    if (now != old && now instanceof AbstractItem ai && !ai.isItemUuidPinned() && !pinnedHere(now)) {
+                        index(now, id, true);
+                        given.put(ai, id);
+                        handing.put(ai, id);
                     }
                 }
             }
         }
+        restore(given); // with each one's lock, and saved
         clashing.forEach(ItemUuids::claim); // with each one's lock: given one of its own, and saved
     }
 
@@ -403,7 +425,7 @@ public final class ItemUuids {
             return true;
         }
         for (Object i = item; i instanceof Item it; i = it.getParent()) {
-            if (reloading.contains(it)) {
+            if (reloading.containsKey(it)) {
                 return true;
             }
         }
@@ -699,13 +721,13 @@ public final class ItemUuids {
     @Restricted(NoExternalUse.class)
     public static void reloading(@NonNull Item item) {
         synchronized (lock) {
-            reloading.add(item);
+            reloading.merge(item, 1, Integer::sum); // by how many loads, which may overlap: kept until the last ends
         }
     }
 
     /** Call with {@link #lock} held. */
     private static void doneReloading(Item item) {
-        reloading.remove(item);
+        reloading.computeIfPresent(item, (k, loads) -> loads == 1 ? null : loads - 1);
     }
 
     /** Indexes an item reloaded from disk, whose identity may have changed there. */
@@ -891,7 +913,7 @@ public final class ItemUuids {
             return null;
         }
         for (ItemGroup<?> g = item.getParent(); g instanceof Item folder; g = folder.getParent()) {
-            if (reloading.contains(folder)) {
+            if (reloading.containsKey(folder)) {
                 String name = item.getFullName();
                 for (Map.Entry<Item, String> e : indexed.entrySet()) {
                     Entry in = items.get(e.getValue());
@@ -1030,13 +1052,15 @@ public final class ItemUuids {
     /**
      * Indexes an item that failed to be reloaded under the identity it had, without giving it another or saving it,
      * as it may be only partly loaded. Call with the item's lock held; for a folder, then {@link #itemsNotReloaded}
-     * without it.
+     * without it, until which the identities of the items in it are kept.
      */
     @Restricted(NoExternalUse.class)
     public static void notReloaded(@NonNull AbstractItem item) {
         try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
             synchronized (lock) {
-                doneReloading(item);
+                if (!(item instanceof ItemGroup<?>)) { // else once its items are indexed, by itemsNotReloaded
+                    doneReloading(item);
+                }
                 String id = item.getConfiguredItemUuid();
                 if (!heldByAnother(id, item)) {
                     index(item, id, item.isItemUuidPinned());
