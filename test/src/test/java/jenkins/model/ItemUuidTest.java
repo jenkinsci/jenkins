@@ -1674,9 +1674,10 @@ class ItemUuidTest {
     }
 
     @Test
-    void aPinnedCopyThatFailsToBeSavedIsSavedWhenPinned() throws Exception {
+    void aPinnedCopyThatFailsToBeSavedIsUndone() throws Exception {
         FreeStyleProject p = r.createFreeStyleProject("p");
         p.addProperty(new FailsToWrite());
+        String id = ItemUuids.pin(p);
         ItemUuids.PIN_NEW_ITEMS = true;
         FailsToWrite.writes = 0; // the copy's, as it is given its own identity
         try {
@@ -1684,12 +1685,28 @@ class ItemUuidTest {
         } finally {
             FailsToWrite.writes = -1;
         }
-        FreeStyleProject c = r.jenkins.getItemByFullName("c", FreeStyleProject.class);
-        assertNotNull(c);
-        String id = c.getItemUuid();
-        assertThat(config(c), not(containsString("<itemUuid>" + id + "</itemUuid>")));
-        assertEquals(id, ItemUuids.pin(c));
-        assertThat(config(c), containsString("<itemUuid>" + id + "</itemUuid>"));
+        assertNull(r.jenkins.getItem("c"));
+        assertFalse(new File(r.jenkins.getRootDir(), "jobs/c").exists());
+        assertSame(p, ItemUuids.get(id));
+    }
+
+    @Test
+    void aCopyOfAPinnedItemThatFailsToBeSavedDoesNotTakeItsIdentityOnAReload() throws Exception {
+        FreeStyleProject src = r.createFreeStyleProject("src");
+        src.addProperty(new FailsToWrite());
+        String id = ItemUuids.pin(src);
+        FailsToWrite.writes = 0; // the copy's, as its source's identity is taken from it
+        try {
+            assertThrows(Exception.class, () -> r.jenkins.copy((TopLevelItem) src, "copy")); // indexed before src
+        } finally {
+            FailsToWrite.writes = -1;
+        }
+        assertNull(r.jenkins.getItem("copy"));
+        r.jenkins.reload();
+        assertNull(r.jenkins.getItem("copy"));
+        Item now = r.jenkins.getItem("src");
+        assertEquals(id, now.getItemUuid());
+        assertSame(now, ItemUuids.get(id));
     }
 
     @Test
@@ -2014,6 +2031,49 @@ class ItemUuidTest {
         assertSame(now, ItemUuids.get(id));
         Item d = g.getItem("d");
         assertSame(d, ItemUuids.get(d.getItemUuid()));
+    }
+
+    @Test
+    void aSiblingUpdatedBeforeTheIdentityHandedOnToItIsRestoredKeepsIt() throws Exception {
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        FreeStyleProject c1 = g.createProject(FreeStyleProject.class, "c1");
+        FreeStyleProject c2 = g.createProject(FreeStyleProject.class, "c2");
+        Map<String, String> ids = new HashMap<>();
+        for (FreeStyleProject c : List.of(c1, c2)) {
+            try (BulkChange bc = new BulkChange(c)) {
+                ids.put(c.getName(), ItemUuids.pin(c));
+            } // not committed: the new objects are loaded without them, and restored
+        }
+        g.reloadsItems = true;
+        UpdatesSiblingWhenSaved.folder = "g"; // as the first is restored, the other is updated before it is
+        g.updateByXml(new StreamSource(new StringReader(config(g))));
+        assertNull(UpdatesSiblingWhenSaved.folder, "a sibling updated");
+        for (Map.Entry<String, String> e : ids.entrySet()) {
+            FreeStyleProject now = (FreeStyleProject) g.getItem(e.getKey());
+            assertEquals(e.getValue(), now.getItemUuid(), e.getKey());
+            assertSame(now, ItemUuids.get(e.getValue()));
+            assertThat(config(now), containsString("<itemUuid>" + e.getValue() + "</itemUuid>"));
+        }
+    }
+
+    /** Updates the other job in a folder as one is saved, once. */
+    @TestExtension("aSiblingUpdatedBeforeTheIdentityHandedOnToItIsRestoredKeepsIt")
+    public static final class UpdatesSiblingWhenSaved extends SaveableListener {
+        static volatile String folder;
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            String f = folder;
+            if (o instanceof FreeStyleProject p && f != null && p.getParent() instanceof MockFolder g && g.getFullName().equals(f)) {
+                folder = null;
+                String other = p.getName().equals("c1") ? "c2" : "c1";
+                try {
+                    ((FreeStyleProject) g.getItem(other)).setDescription("updated");
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+        }
     }
 
     @Test
@@ -2443,7 +2503,8 @@ class ItemUuidTest {
                 "anItemDeletedAndImportedAgainWhileItemsAreIndexedAgainKeepsItsIdentity",
                 "aFolderMovedByAListenerToItsRenameKeepsTheIdentitiesOfItsItems", "theItemsOfAFolderThatFailsToReloadKeepTheirIdentities",
                 "anIdentityNotSavedIsKeptWhenItemsAreIndexedAgainAsItsFolderLoadsIt",
-                "overlappingReloadsOfAFolderKeepTheIdentitiesOfItsItemsUntilTheLastEnds"})
+                "overlappingReloadsOfAFolderKeepTheIdentitiesOfItsItemsUntilTheLastEnds",
+                "aSiblingUpdatedBeforeTheIdentityHandedOnToItIsRestoredKeepsIt"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

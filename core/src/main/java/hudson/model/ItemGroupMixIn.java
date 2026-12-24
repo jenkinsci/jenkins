@@ -278,8 +278,16 @@ public abstract class ItemGroupMixIn {
             try {
                 copy.save();
             } catch (IOException | RuntimeException e) {
-                if (copy.isItemUuidPinned()) {
-                    ItemUuids.notSaved(copy); // its configuration has the source's: pinning it saves its own
+                // its configuration on disk still has the source's identity, which it would take on a reload if it
+                // were indexed first: the copy is undone, as one whose configuration could not be written
+                try {
+                    synchronized (copy) {
+                        ItemUuids.deleted(copy);
+                        Util.deleteRecursive(rootDir);
+                    }
+                    parent.onDeleted(result);
+                } catch (IOException | RuntimeException x) {
+                    e.addSuppressed(x);
                 }
                 throw e;
             }

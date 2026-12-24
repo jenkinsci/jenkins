@@ -845,6 +845,11 @@ public final class ItemUuids {
             // rename after that
             return false;
         }
+        if (item instanceof AbstractItem ai && handing.containsKey(ai) && handedOn(ai) != null) {
+            // a pinned identity handed on to it, not yet set (as when a listener to a sibling's restore updates it
+            // first): kept for restore, not replaced by the one its configuration has
+            return false;
+        }
         if (!heldByAnother(id, item)) {
             index(item, id, isPinned(item));
             return false;
