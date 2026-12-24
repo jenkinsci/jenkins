@@ -8,13 +8,12 @@ import java.util.Collection;
 import java.util.Set;
 import jenkins.model.Jenkins;
 import jenkins.model.TransientActionFactory;
-import jenkins.model.experimentalflags.NewAgentPageUserExperimentalFlag;
 import jenkins.model.menu.Group;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.Beta;
 
 /**
- * The button in the app bar of a cloud's page, on the experimental agent page, that configures the cloud.
+ * The button in the app bar of a cloud's page that configures the cloud.
  */
 @Restricted(Beta.class)
 public class ConfigureCloudAction implements Action {
@@ -54,8 +53,7 @@ public class ConfigureCloudAction implements Action {
         @NonNull
         @Override
         public Collection<? extends Action> createFor(@NonNull Cloud cloud) {
-            // This condition can be removed when the flag has been removed
-            if (!new NewAgentPageUserExperimentalFlag().getFlagValue()) {
+            if (cloud.hasOwnSidePanel()) {
                 return Set.of();
             }
             if (!Jenkins.get().hasPermission(Jenkins.SYSTEM_READ)) {

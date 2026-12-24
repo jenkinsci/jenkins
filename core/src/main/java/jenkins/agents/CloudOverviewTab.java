@@ -8,12 +8,11 @@ import java.util.Set;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
 import jenkins.model.TransientActionFactory;
-import jenkins.model.experimentalflags.NewAgentPageUserExperimentalFlag;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.Beta;
 
 /**
- * The tab of a cloud's own page, the first of its tabs on the experimental agent page.
+ * The tab of a cloud's own page, the first of its tabs.
  */
 @Restricted(Beta.class)
 public class CloudOverviewTab extends Tab {
@@ -49,8 +48,7 @@ public class CloudOverviewTab extends Tab {
         @NonNull
         @Override
         public Collection<? extends Tab> createFor(@NonNull Cloud cloud) {
-            // This condition can be removed when the flag has been removed
-            if (!new NewAgentPageUserExperimentalFlag().getFlagValue()) {
+            if (cloud.hasOwnSidePanel()) {
                 return Set.of();
             }
             if (!Jenkins.get().hasPermission(Jenkins.SYSTEM_READ)) {

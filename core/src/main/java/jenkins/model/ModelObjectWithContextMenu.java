@@ -369,7 +369,7 @@ public interface ModelObjectWithContextMenu extends ModelObject {
                 return computer.getAppBarActions();
             }
 
-            if (self instanceof Cloud cloud && new NewAgentPageUserExperimentalFlag().getFlagValue()) {
+            if (self instanceof Cloud cloud && !cloud.hasOwnSidePanel()) {
                 return cloud.getAppBarActions();
             }
 

@@ -37,7 +37,6 @@ import java.util.List;
 import java.util.Set;
 import jenkins.model.Jenkins;
 import jenkins.model.TransientActionFactory;
-import jenkins.model.experimentalflags.NewAgentPageUserExperimentalFlag;
 import jenkins.model.experimentalflags.NewBuildPageUserExperimentalFlag;
 import jenkins.model.experimentalflags.NewDashboardPageUserExperimentalFlag;
 import jenkins.model.experimentalflags.NewJobPageUserExperimentalFlag;
@@ -221,12 +220,7 @@ public final class DeleteAction implements Action {
 
         @Override
         public Collection<? extends Action> createFor(Cloud target) {
-            // This condition can be removed when the flag has been removed
-            if (!new NewAgentPageUserExperimentalFlag().getFlagValue()) {
-                return Set.of();
-            }
-
-            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+            if (target.hasOwnSidePanel() || !Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
                 return Set.of();
             }
 

@@ -24,9 +24,8 @@ THE SOFTWARE.
 
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:f="/lib/form">
-  <l:userExperimentalFlag var="newAgentPage" flagClassName="jenkins.model.experimentalflags.NewAgentPageUserExperimentalFlag" />
   <j:choose>
-    <j:when test="${newAgentPage}">
+    <j:when test="${!it.hasOwnSidePanel()}">
       <l:cloud-subpage cloud="${it}" title="${%Configure}" hideActions="true">
         <j:set var="readOnlyMode" value="${!app.hasPermission(app.ADMINISTER)}"/>
         <l:app-bar title="${%Configure}"/>

@@ -13,7 +13,6 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.model.Action;
 import hudson.model.Descriptor;
 import hudson.model.Label;
-import hudson.model.User;
 import hudson.slaves.AbstractCloudImpl;
 import hudson.slaves.Cloud;
 import hudson.slaves.NodeProvisioner;
@@ -22,12 +21,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
 import jenkins.model.TransientActionFactory;
-import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNode;
 import org.htmlunit.html.HtmlAnchor;
@@ -41,7 +38,7 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.kohsuke.stapler.StaplerResponse2;
 
 /**
- * A cloud's page on the experimental agent page, and the clouds page.
+ * A cloud's page, and the clouds page.
  */
 @WithJenkins
 class CloudPageTest {
@@ -53,8 +50,7 @@ class CloudPageTest {
         j = rule;
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
         j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
-                .grant(Jenkins.ADMINISTER).everywhere().to("admin", "old"));
-        User.getById("admin", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-agent-page.flag", "true")));
+                .grant(Jenkins.ADMINISTER).everywhere().to("admin"));
         j.jenkins.clouds.add(new ACloud("a"));
     }
 
@@ -66,8 +62,9 @@ class CloudPageTest {
             assertThat(tabs(page), contains("Overview " + j.contextPath + "/cloud/a/",
                     "Report " + j.contextPath + "/cloud/a/report"));
             assertThat(page.querySelector(".jenkins-tabs__tab--selected").getTextContent().trim(), is("Overview"));
-            // the side panel of Manage Jenkins
+            // the side panel of Manage Jenkins, with the boxes of the cloud's actions
             assertThat(page.querySelector("#settings-search-bar"), notNullValue());
+            assertThat(page.querySelector("#side-panel").getTextContent(), containsString("Agents of this cloud"));
 
             HtmlPage configure = wc.goTo("cloud/a/configure");
             assertThat(configure.querySelector(".app-build-bar h1").getTextContent(), is("a"));
@@ -78,11 +75,20 @@ class CloudPageTest {
     }
 
     @Test
-    void cloudPageWithoutTheFlag() throws Exception {
-        try (JenkinsRule.WebClient wc = j.createWebClient().login("old")) {
-            HtmlPage page = wc.goTo("cloud/a/");
-            assertThat(page.querySelector("h1").getTextContent().trim(), is("Cloud a"));
+    void cloudWithItsOwnSidePanelKeepsIt() throws Exception {
+        j.jenkins.clouds.add(new SidePanelCloud("b"));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            HtmlPage page = wc.goTo("cloud/b/");
+            assertThat(page.querySelector("h1").getTextContent().trim(), is("Cloud b"));
             assertThat(page.querySelector(".jenkins-tabs"), nullValue());
+            assertThat(page.getAnchorByText("Templates").getHrefAttribute(), is("templates"));
+
+            HtmlPage configure = wc.goTo("cloud/b/configure");
+            assertThat(configure.querySelector(".app-build-bar"), nullValue());
+            assertThat(configure.getAnchorByText("Templates"), notNullValue());
+
+            String items = wc.goTo("cloud/b/contextMenu", "application/json").getWebResponse().getContentAsString();
+            assertThat(items, containsString("Templates"));
         }
     }
 
@@ -158,6 +164,24 @@ class CloudPageTest {
         }
     }
 
+    public static final class BoxAction implements Action {
+
+        @Override
+        public String getIconFileName() {
+            return null;
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Box";
+        }
+
+        @Override
+        public String getUrlName() {
+            return null;
+        }
+    }
+
     private static List<String> tabs(HtmlPage page) {
         List<String> tabs = new ArrayList<>();
         for (DomNode tab : page.querySelectorAll(".jenkins-tabs__tab")) {
@@ -185,6 +209,23 @@ class CloudPageTest {
         // The clouds page lists the clouds only when a kind of cloud is installed
         @TestExtension("cloudsPageRowMenuHasTheCloudPageMenu")
         public static final class DescriptorImpl extends Descriptor<Cloud> {}
+    }
+
+    public static final class SidePanelCloud extends AbstractCloudImpl {
+
+        SidePanelCloud(String name) {
+            super(name, "0");
+        }
+
+        @Override
+        public Collection<NodeProvisioner.PlannedNode> provision(Label label, int excessWorkload) {
+            return Collections.emptyList();
+        }
+
+        @Override
+        public boolean canProvision(Label label) {
+            return false;
+        }
     }
 
     public static final class ReportTab extends Tab {
@@ -220,7 +261,7 @@ class CloudPageTest {
         @NonNull
         @Override
         public Collection<? extends Action> createFor(@NonNull Cloud target) {
-            return Set.of(new ReportTab(target));
+            return Set.of(new ReportTab(target), new BoxAction());
         }
     }
 

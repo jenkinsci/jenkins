@@ -301,12 +301,35 @@ public abstract class Cloud extends Actionable implements ExtensionPoint, Descri
     }
 
     /**
-     * The tabs of the cloud's page, on the experimental agent page.
+     * The tabs of the cloud's page.
      */
     @Restricted(NoExternalUse.class)
     public List<Tab> getCloudTabs() {
         return getActions(Tab.class).stream().filter(e -> e.getIconFileName() != null).toList();
     }
+
+    /**
+     * Whether the cloud has a side panel of its own, from its class or a superclass other than {@link Cloud}.
+     * Its pages then keep the side panel, with the links it adds, instead of having tabs and an app bar.
+     */
+    @Restricted(NoExternalUse.class)
+    public boolean hasOwnSidePanel() {
+        return HAS_OWN_SIDE_PANEL.get(getClass());
+    }
+
+    private static final ClassValue<Boolean> HAS_OWN_SIDE_PANEL = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            for (Class<?> c = type; c != null && c != Cloud.class; c = c.getSuperclass()) {
+                String view = c.getName().replace('.', '/').replace('$', '/') + "/sidepanel.";
+                ClassLoader loader = c.getClassLoader();
+                if (loader != null && (loader.getResource(view + "jelly") != null || loader.getResource(view + "groovy") != null)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    };
 
     public String getIconClassName() {
         return "symbol-cloud";

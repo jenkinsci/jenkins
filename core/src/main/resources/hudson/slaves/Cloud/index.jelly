@@ -25,9 +25,8 @@ THE SOFTWARE.
 <!-- This page have not existed historically so plugins might well not provide any views. -->
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
-  <l:userExperimentalFlag var="newAgentPage" flagClassName="jenkins.model.experimentalflags.NewAgentPageUserExperimentalFlag" />
   <j:choose>
-    <j:when test="${newAgentPage}">
+    <j:when test="${!it.hasOwnSidePanel()}">
       <j:new className="jenkins.agents.CloudOverviewTab" var="overviewTab">
         <j:arg value="${it}"/>
       </j:new>
