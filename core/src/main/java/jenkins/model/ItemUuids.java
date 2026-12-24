@@ -260,6 +260,12 @@ public final class ItemUuids {
                                 }
                                 throw new IllegalArgumentException(ai.getFullName() + " is not the item loaded here");
                             }
+                            if (was == null) {
+                                String there = pinnedWhereMoved(ai);
+                                if (there != null) {
+                                    return there; // what it is moved to: the identity it has once the move ends
+                                }
+                            }
                             String reserved = reservedFor(ai);
                             if (reserved == null) { // handed on to it (as by a folder reload or a move), not restored yet
                                 reserved = handedOn(ai);
@@ -302,7 +308,7 @@ public final class ItemUuids {
                     }
                     try {
                         ai.save();
-                    } catch (IOException | RuntimeException e) {
+                    } catch (IOException | RuntimeException | Error e) { // as a plugin's LinkageError: no longer saving
                         doneSaving(ai);
                         try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                             synchronized (lock) {
@@ -806,6 +812,19 @@ public final class ItemUuids {
         all.stream().filter(i -> !isPinned(i)).forEach(i -> claim(i, save));
     }
 
+    /**
+     * Whether an item's configuration has the pinned identity of another item loaded here (as configuration posted to
+     * make it, copied from that item), which it is not given.
+     */
+    @Restricted(NoExternalUse.class)
+    public static boolean isTaken(@NonNull AbstractItem item) {
+        try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+            synchronized (lock) {
+                return item.isItemUuidPinned() && heldByAnother(item.getConfiguredItemUuid(), item);
+            }
+        }
+    }
+
     /** Whether an item is indexed under a pinned identity. Call with {@link #lock} held. */
     private static boolean pinnedHere(Item item) {
         String id = indexed.get(item);
@@ -947,6 +966,30 @@ public final class ItemUuids {
             Move move = moving.get(it);
             if (move != null) {
                 return move;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The pinned identity of the new object a move made of an item (or of a folder it is in) where the move puts it,
+     * pinned before the move ends, which the move then keeps. Call with {@link #lock} held, as {@link ACL#SYSTEM2}.
+     *
+     * @return the identity, or null if it is not being moved or the new object is not pinned
+     */
+    private static String pinnedWhereMoved(AbstractItem item) {
+        if (moving.isEmpty()) {
+            return null;
+        }
+        for (Object i = item; i instanceof Item it; i = it.getParent()) {
+            Move move = moving.get(it);
+            if (move != null) {
+                String name = item.getFullName();
+                if (!name.equals(move.fullName()) && !name.startsWith(move.fullName() + '/')) {
+                    return null;
+                }
+                Item there = Jenkins.get().getItemByFullName(move.to(it, name));
+                return there != null && there != item && pinnedHere(there) ? indexed.get(there) : null;
             }
         }
         return null;
@@ -1146,10 +1189,13 @@ public final class ItemUuids {
                 item.save();
                 doneSaving(item);
                 saved(item);
-            } catch (IOException | RuntimeException e) {
-                doneSaving(item);
+            } catch (IOException | RuntimeException | Error e) {
+                doneSaving(item); // so that renames and moves do not wait for it
                 synchronized (lock) {
                     unsaved.add(item); // pinning it saves it
+                }
+                if (e instanceof Error error) {
+                    throw error;
                 }
                 LOGGER.log(Level.WARNING, "Could not save the new identity of " + item.getFullName(), e);
             }

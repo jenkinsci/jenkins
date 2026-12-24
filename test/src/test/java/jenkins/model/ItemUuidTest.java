@@ -81,6 +81,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -1710,6 +1711,67 @@ class ItemUuidTest {
     }
 
     @Test
+    void anImportWithAnotherItemsIdentityThatCannotBeGivenItsOwnIsNotMade() throws Exception {
+        FreeStyleProject src = r.createFreeStyleProject("src");
+        src.addProperty(new FailsToWrite());
+        String id = ItemUuids.pin(src);
+        byte[] xml = config(src).getBytes(StandardCharsets.UTF_8);
+        FailsToWrite.writes = 0; // the import's, as it is given its own identity
+        try {
+            assertThrows(Exception.class, () -> r.jenkins.createProjectFromXML("a-import", new ByteArrayInputStream(xml))); // indexed before src
+        } finally {
+            FailsToWrite.writes = -1;
+        }
+        assertNull(r.jenkins.getItem("a-import"));
+        r.jenkins.reload();
+        assertNull(r.jenkins.getItem("a-import"));
+        Item now = r.jenkins.getItem("src");
+        assertEquals(id, now.getItemUuid());
+        assertSame(now, ItemUuids.get(id));
+    }
+
+    @Test
+    void anItemWhosePinThrowsAnErrorCanStillBeMoved() throws Exception {
+        HookedFolder p = r.jenkins.createProject(HookedFolder.class, "p");
+        MockFolder g = r.createFolder("g");
+        ExecutorService pinning = Executors.newSingleThreadExecutor();
+        ExecutorService moving = Executors.newSingleThreadExecutor();
+        try {
+            p.saveFails = new LinkageError("cannot be saved"); // as a plugin's may, not wrapped as serialization is
+            ExecutionException x = assertThrows(ExecutionException.class, () -> pinning.submit(() -> ItemUuids.pin(p)).get());
+            assertSame(LinkageError.class, x.getCause().getClass());
+            Future<HookedFolder> move = moving.submit(() -> Items.move(p, g)); // not waiting for the pin's save
+            try {
+                assertEquals("g/p", move.get(30, TimeUnit.SECONDS).getFullName());
+            } finally {
+                move.cancel(true);
+            }
+        } finally {
+            pinning.shutdownNow();
+            moving.shutdownNow();
+        }
+    }
+
+    @Test
+    void pinningAMovedItemAfterItsNewObjectGivesTheNewObjectsIdentity() throws Exception {
+        FreeStyleProject a = r.createFreeStyleProject("a");
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        g.reloads = true;
+        List<String> pinned = new ArrayList<>();
+        g.afterAdd = added -> { // the new object, then the one moved, before the move ends
+            pinned.add(ItemUuids.pin(added));
+            pinned.add(ItemUuids.pin(a));
+        };
+        FreeStyleProject moved = Items.move(a, g);
+        assertNotSame(a, moved);
+        assertEquals(2, pinned.size());
+        assertEquals(pinned.get(0), pinned.get(1));
+        assertEquals(pinned.get(0), moved.getItemUuid());
+        assertSame(moved, ItemUuids.get(pinned.get(0)));
+        assertThat(config(moved), containsString("<itemUuid>" + pinned.get(0) + "</itemUuid>"));
+    }
+
+    @Test
     void pinningAMovedItemsNewObjectGivesItTheIdentityTheMoveDoes() throws Exception {
         FreeStyleProject p = r.createFreeStyleProject("p");
         String saved = ItemUuids.pin(p);
@@ -2375,6 +2437,7 @@ class ItemUuidTest {
         transient Callable whileRenamed;
         transient Callable whileListed;
         transient Callable beforeLoad;
+        transient volatile Error saveFails;
 
         HookedFolder(ItemGroup<?> parent, String name) {
             super(parent, name);
@@ -2382,6 +2445,16 @@ class ItemUuidTest {
 
         void rename(String newName) throws IOException {
             renameTo(newName);
+        }
+
+        @Override
+        public synchronized void save() throws IOException {
+            Error fails = saveFails;
+            if (fails != null) {
+                saveFails = null;
+                throw fails;
+            }
+            super.save();
         }
 
         @Override
@@ -2504,7 +2577,8 @@ class ItemUuidTest {
                 "aFolderMovedByAListenerToItsRenameKeepsTheIdentitiesOfItsItems", "theItemsOfAFolderThatFailsToReloadKeepTheirIdentities",
                 "anIdentityNotSavedIsKeptWhenItemsAreIndexedAgainAsItsFolderLoadsIt",
                 "overlappingReloadsOfAFolderKeepTheIdentitiesOfItsItemsUntilTheLastEnds",
-                "aSiblingUpdatedBeforeTheIdentityHandedOnToItIsRestoredKeepsIt"})
+                "aSiblingUpdatedBeforeTheIdentityHandedOnToItIsRestoredKeepsIt",
+                "pinningAMovedItemAfterItsNewObjectGivesTheNewObjectsIdentity", "anItemWhosePinThrowsAnErrorCanStillBeMoved"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

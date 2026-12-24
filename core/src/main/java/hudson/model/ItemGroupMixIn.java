@@ -329,8 +329,10 @@ public abstract class ItemGroupMixIn {
             if (!applicableIn) {
                 throw new AccessDeniedException(result.getDescriptor().clazz.getName() + " is not applicable in " + parent.getFullName());
             }
-            if (ItemUuids.pinsNewItems() && result instanceof AbstractItem created) {
-                // a new item, with an identity of its own whatever the posted configuration had, as for a copy
+            if (result instanceof AbstractItem created && (ItemUuids.pinsNewItems() || ItemUuids.isTaken(created))) {
+                // a new item, with an identity of its own whatever the posted configuration had, as for a copy; saved
+                // here, so that if that fails it is not made (with another item's identity on disk, which it could take
+                // on a reload)
                 created.newItemUuid();
                 created.save();
             }
