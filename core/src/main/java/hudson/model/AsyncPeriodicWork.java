@@ -128,10 +128,17 @@ public abstract class AsyncPeriodicWork extends PeriodicWork {
         }
     }
 
+    /**
+     * Creates the worker thread for a scheduled execution.
+     */
+    Thread createWorkerThread(Runnable target) {
+        return new Thread(target, name + " thread");
+    }
+
     @SuppressWarnings("deprecation") // in this case we really want to use PeriodicWork.logger since it reports the impl class
     private void startWorker() {
         try {
-            Thread worker = new Thread(() -> {
+            Thread worker = createWorkerThread(() -> {
                 try {
                     logger.log(Level.FINE, "Started {0}", name);
                     long startTime = System.currentTimeMillis();
@@ -164,13 +171,12 @@ public abstract class AsyncPeriodicWork extends PeriodicWork {
                     }
                     if (runAgain) {
                         try {
-                            logger.log(this.getSlowLoggingLevel(), "An execution of {0} was requested while it was running, scheduling another run now", name);
-                            startWorker();
-                        } catch (Throwable t) {
-                            synchronized (lock) {
-                                running = false;
-                                pending = false;
+                            try {
+                                logger.log(this.getSlowLoggingLevel(), "An execution of {0} was requested while it was running, scheduling another run now", name);
+                            } finally {
+                                startWorker();
                             }
+                        } catch (Throwable t) {
                             LogRecord lr = new LogRecord(this.getErrorLoggingLevel(), "{0} thread failed with error");
                             lr.setThrown(t);
                             lr.setParameters(new Object[]{name});
@@ -178,7 +184,7 @@ public abstract class AsyncPeriodicWork extends PeriodicWork {
                         }
                     }
                 }
-            }, name + " thread");
+            });
             worker.start();
         } catch (Throwable t) {
             synchronized (lock) {

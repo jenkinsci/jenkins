@@ -272,25 +272,20 @@ class AsyncPeriodicWorkConcurrencyTest {
     void pendingHandoffLoggingFailureResetsRunningState() throws Exception {
         CountDownLatch firstEntered = new CountDownLatch(1);
         CountDownLatch releaseFirst = new CountDownLatch(1);
-        CountDownLatch handoffEntered = new CountDownLatch(1);
-        CountDownLatch allowHandoffThrow = new CountDownLatch(1);
-        CountDownLatch recoveredCompleted = new CountDownLatch(1);
-        AtomicBoolean failNextSlowLog = new AtomicBoolean();
+        CountDownLatch secondCompleted = new CountDownLatch(1);
+        CountDownLatch thirdCompleted = new CountDownLatch(1);
+        AtomicBoolean failSlowLog = new AtomicBoolean();
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maxActive = new AtomicInteger();
         AtomicInteger executions = new AtomicInteger();
         AtomicReference<Thread> firstWorker = new AtomicReference<>();
-        AtomicReference<Thread> recoveredWorker = new AtomicReference<>();
+        AtomicReference<Thread> secondWorker = new AtomicReference<>();
+        AtomicReference<Thread> thirdWorker = new AtomicReference<>();
 
         TestAsyncPeriodicWork work = new TestAsyncPeriodicWork(true) {
             @Override
             protected Level getSlowLoggingLevel() {
-                if (failNextSlowLog.compareAndSet(true, false)) {
-                    handoffEntered.countDown();
-                    try {
-                        assertTrue(allowHandoffThrow.await(5, TimeUnit.SECONDS));
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        throw new AssertionError(e);
-                    }
+                if (failSlowLog.compareAndSet(true, false)) {
                     throw new IllegalStateException("simulated logging failure");
                 }
                 return super.getSlowLoggingLevel();
@@ -298,13 +293,23 @@ class AsyncPeriodicWorkConcurrencyTest {
 
             @Override
             protected void execute(TaskListener listener) throws InterruptedException {
-                if (executions.incrementAndGet() == 1) {
-                    firstWorker.set(Thread.currentThread());
-                    firstEntered.countDown();
-                    assertTrue(releaseFirst.await(5, TimeUnit.SECONDS));
-                } else {
-                    recoveredWorker.set(Thread.currentThread());
-                    recoveredCompleted.countDown();
+                int current = active.incrementAndGet();
+                maxActive.accumulateAndGet(current, Math::max);
+                try {
+                    int runNumber = executions.incrementAndGet();
+                    if (runNumber == 1) {
+                        firstWorker.set(Thread.currentThread());
+                        firstEntered.countDown();
+                        assertTrue(releaseFirst.await(5, TimeUnit.SECONDS));
+                    } else if (runNumber == 2) {
+                        secondWorker.set(Thread.currentThread());
+                        secondCompleted.countDown();
+                    } else {
+                        thirdWorker.set(Thread.currentThread());
+                        thirdCompleted.countDown();
+                    }
+                } finally {
+                    active.decrementAndGet();
                 }
             }
         };
@@ -316,34 +321,145 @@ class AsyncPeriodicWorkConcurrencyTest {
             // Queue a pending run while getSlowLoggingLevel() still succeeds
             work.doRun();
 
-            // Force the pending handoff log call to pause and then throw before startWorker()
-            failNextSlowLog.set(true);
+            // Force the pending handoff log call to throw; startWorker() must still run in finally
+            failSlowLog.set(true);
             releaseFirst.countDown();
-            assertTrue(handoffEntered.await(5, TimeUnit.SECONDS));
-
-            // Concurrent doRun() during the handoff window sets pending = true while running == true
-            work.doRun();
-
-            allowHandoffThrow.countDown();
             firstWorker.get().join(5000);
             assertFalse(firstWorker.get().isAlive());
 
-            // Subsequent independent invocation must execute once, with no stale pending follow-up
+            // The queued invocation must actually execute despite the diagnostic logging failure
+            assertTrue(secondCompleted.await(5, TimeUnit.SECONDS));
+            secondWorker.get().join(5000);
+            assertFalse(secondWorker.get().isAlive());
+
+            // Subsequent independent invocation also executes cleanly
             work.doRun();
-            assertTrue(recoveredCompleted.await(5, TimeUnit.SECONDS));
-            recoveredWorker.get().join(5000);
-            assertFalse(recoveredWorker.get().isAlive());
-            assertEquals(2, executions.get());
+            assertTrue(thirdCompleted.await(5, TimeUnit.SECONDS));
+            thirdWorker.get().join(5000);
+            assertFalse(thirdWorker.get().isAlive());
+
+            assertEquals(3, executions.get());
+            assertEquals(1, maxActive.get());
         } finally {
             releaseFirst.countDown();
-            allowHandoffThrow.countDown();
-            Thread w1 = firstWorker.get();
-            if (w1 != null) {
-                w1.join(5000);
+            for (AtomicReference<Thread> ref : new AtomicReference[]{firstWorker, secondWorker, thirdWorker}) {
+                Thread w = ref.get();
+                if (w != null) {
+                    w.join(5000);
+                }
             }
-            Thread w2 = recoveredWorker.get();
-            if (w2 != null) {
-                w2.join(5000);
+        }
+    }
+
+    @Test
+    void failedPendingHandoffDoesNotClearReplacementWorkerState() throws Exception {
+        CountDownLatch firstEntered = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        CountDownLatch replacementEntered = new CountDownLatch(1);
+        CountDownLatch releaseReplacement = new CountDownLatch(1);
+        CountDownLatch replacementFinished = new CountDownLatch(1);
+        CountDownLatch thirdCompleted = new CountDownLatch(1);
+        AtomicInteger workerCreations = new AtomicInteger();
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maxActive = new AtomicInteger();
+        AtomicInteger executions = new AtomicInteger();
+        AtomicBoolean triggerReplacementInErrorLog = new AtomicBoolean();
+        AtomicReference<Thread> firstWorker = new AtomicReference<>();
+        AtomicReference<Thread> replacementWorker = new AtomicReference<>();
+        AtomicReference<Thread> thirdWorker = new AtomicReference<>();
+
+        TestAsyncPeriodicWork work = new TestAsyncPeriodicWork(true) {
+            @Override
+            Thread createWorkerThread(Runnable target) {
+                if (workerCreations.incrementAndGet() == 2) {
+                    // Fail startup of the pending handoff worker
+                    return new Thread(target, "failing-worker") {
+                        @Override
+                        public synchronized void start() {
+                            throw new IllegalStateException("simulated worker startup failure");
+                        }
+                    };
+                }
+                return super.createWorkerThread(target);
+            }
+
+            @Override
+            protected Level getErrorLoggingLevel() {
+                if (triggerReplacementInErrorLog.compareAndSet(true, false)) {
+                    // Start replacement Worker C after startWorker() released the reservation
+                    doRun();
+                    try {
+                        assertTrue(replacementEntered.await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
+                }
+                return super.getErrorLoggingLevel();
+            }
+
+            @Override
+            protected void execute(TaskListener listener) throws InterruptedException {
+                int current = active.incrementAndGet();
+                maxActive.accumulateAndGet(current, Math::max);
+                try {
+                    int runNumber = executions.incrementAndGet();
+                    if (runNumber == 1) {
+                        firstWorker.set(Thread.currentThread());
+                        firstEntered.countDown();
+                        assertTrue(releaseFirst.await(5, TimeUnit.SECONDS));
+                    } else if (runNumber == 2) {
+                        replacementWorker.set(Thread.currentThread());
+                        replacementEntered.countDown();
+                        assertTrue(releaseReplacement.await(5, TimeUnit.SECONDS));
+                        replacementFinished.countDown();
+                    } else {
+                        thirdWorker.set(Thread.currentThread());
+                        thirdCompleted.countDown();
+                    }
+                } finally {
+                    active.decrementAndGet();
+                }
+            }
+        };
+
+        try {
+            work.doRun();
+            assertTrue(firstEntered.await(5, TimeUnit.SECONDS));
+
+            // Queue pending Run 2
+            work.doRun();
+
+            // Release Worker 1: handoff fails in startWorker(), then getErrorLoggingLevel() starts Worker C
+            triggerReplacementInErrorLog.set(true);
+            releaseFirst.countDown();
+            firstWorker.get().join(5000);
+            assertFalse(firstWorker.get().isAlive());
+
+            // Worker C is still running; an overlapping doRun() must queue rather than start Worker D
+            work.doRun();
+            assertEquals(2, executions.get());
+            assertEquals(1, maxActive.get());
+
+            // Release Worker C; the newly queued run executes after Worker C finishes
+            releaseReplacement.countDown();
+            assertTrue(replacementFinished.await(5, TimeUnit.SECONDS));
+            replacementWorker.get().join(5000);
+            assertFalse(replacementWorker.get().isAlive());
+
+            assertTrue(thirdCompleted.await(5, TimeUnit.SECONDS));
+            thirdWorker.get().join(5000);
+            assertFalse(thirdWorker.get().isAlive());
+            assertEquals(3, executions.get());
+            assertEquals(1, maxActive.get());
+        } finally {
+            releaseFirst.countDown();
+            releaseReplacement.countDown();
+            for (AtomicReference<Thread> ref : new AtomicReference[]{firstWorker, replacementWorker, thirdWorker}) {
+                Thread w = ref.get();
+                if (w != null) {
+                    w.join(5000);
+                }
             }
         }
     }
