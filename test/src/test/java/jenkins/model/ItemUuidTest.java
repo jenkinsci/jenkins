@@ -70,10 +70,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -85,6 +89,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import jenkins.util.xml.XMLUtils;
@@ -1775,7 +1780,9 @@ class ItemUuidTest {
             await().until(() -> renamer.getState() == Thread.State.BLOCKED);
             return null;
         };
-        f.rename("f2");
+        synchronized (r.jenkins) { // so the second, noted meanwhile, renames it once the first has ended (and been announced)
+            f.rename("f2");
+        }
         second.get(30, TimeUnit.SECONDS);
         assertEquals("f3/c", c.getFullName());
         assertEquals(pinned.get(), c.getItemUuid());
@@ -1791,6 +1798,67 @@ class ItemUuidTest {
         assertNull(r.jenkins.getItem("p"));
         assertThrows(IllegalArgumentException.class, () -> ItemUuids.pin(p));
         assertFalse(dir.exists());
+    }
+
+    @Test
+    void aSaveListenerPinningAnItemWhoseIdentityIsHandedOnGetsThatIdentity() throws Exception {
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        FreeStyleProject c1 = g.createProject(FreeStyleProject.class, "c1");
+        FreeStyleProject c2 = g.createProject(FreeStyleProject.class, "c2");
+        Map<String, String> ids = new HashMap<>();
+        try (BulkChange bc = new BulkChange(c1)) {
+            ids.put("c1", ItemUuids.pin(c1));
+        } // not committed: the new objects are loaded without them
+        try (BulkChange bc = new BulkChange(c2)) {
+            ids.put("c2", ItemUuids.pin(c2));
+        }
+        PinsSiblingWhenSaved.pinned.clear();
+        PinsSiblingWhenSaved.folder = g;
+        g.reloadsItems = true;
+        g.doReload(); // hands each its identity, then saves them, one by one
+        assertEquals(1, PinsSiblingWhenSaved.pinned.size());
+        Map.Entry<String, String> sibling = PinsSiblingWhenSaved.pinned.entrySet().iterator().next();
+        assertEquals(ids.get(sibling.getKey()), sibling.getValue(), "the identity handed on to it");
+        for (String name : List.of("c1", "c2")) {
+            FreeStyleProject now = (FreeStyleProject) g.getItem(name);
+            assertEquals(ids.get(name), now.getItemUuid());
+            assertSame(now, ItemUuids.get(ids.get(name)));
+            assertThat(config(now), containsString("<itemUuid>" + ids.get(name) + "</itemUuid>"));
+        }
+    }
+
+    /** Pins the other job in the folder as one is saved, once. */
+    @TestExtension("aSaveListenerPinningAnItemWhoseIdentityIsHandedOnGetsThatIdentity")
+    public static final class PinsSiblingWhenSaved extends SaveableListener {
+        static volatile HookedFolder folder;
+        static final Map<String, String> pinned = new ConcurrentHashMap<>();
+
+        @Override
+        public void onChange(Saveable o, XmlFile file) {
+            HookedFolder f = folder;
+            if (o instanceof FreeStyleProject p && f != null && p.getParent() == f) {
+                folder = null;
+                String other = p.getName().equals("c1") ? "c2" : "c1";
+                try {
+                    pinned.put(other, ItemUuids.pin(f.getItem(other)));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+        }
+    }
+
+    @Test
+    void anItemCreatedWhileItemsAreIndexedAgainIsFound() throws Exception {
+        HookedFolder g = r.jenkins.createProject(HookedFolder.class, "g");
+        AtomicReference<FreeStyleProject> late = new AtomicReference<>();
+        g.whileListed = () -> { // once the items at the top are listed
+            late.set(r.createFreeStyleProject("late"));
+            return null;
+        };
+        ItemUuids.reindex();
+        assertNotNull(late.get());
+        assertSame(late.get(), ItemUuids.get(late.get().getItemUuid()));
     }
 
     /** Runs a hook, then fails, as the job it is in is loaded. */
@@ -1893,6 +1961,7 @@ class ItemUuidTest {
         transient Callable afterLoad;
         transient boolean reloadsItems;
         transient Callable whileRenamed;
+        transient Callable whileListed;
 
         HookedFolder(ItemGroup<?> parent, String name) {
             super(parent, name);
@@ -1900,6 +1969,20 @@ class ItemUuidTest {
 
         void rename(String newName) throws IOException {
             renameTo(newName);
+        }
+
+        @Override
+        public Collection<TopLevelItem> getItems(Predicate<TopLevelItem> pred) {
+            Callable hook = whileListed;
+            whileListed = null;
+            if (hook != null) {
+                try {
+                    hook.call();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            return super.getItems(pred);
         }
 
         @Override
@@ -1990,7 +2073,8 @@ class ItemUuidTest {
                 "aFolderRenamedWhileASaveListenerPinsItDoesNotDeadlock", "anItemPinnedAsItsFolderLoadsItAgainKeepsItsIdentity",
                 "anIdentityNotSavedIsKeptWhenAFolderMovedLoadsItAgain", "anItemDeletedBeforeItsDeferredSaveIsNotBroughtBack",
                 "pinningAMovedItemsNewObjectGivesItTheIdentityTheMoveDoes", "aDeferredSaveOfAnObjectLoadedAgainDoesNotOverwriteTheNewOne",
-                "overlappingRenamesOfAFolderSaveWhatWasPinnedDuringThem"})
+                "overlappingRenamesOfAFolderSaveWhatWasPinnedDuringThem", "aSaveListenerPinningAnItemWhoseIdentityIsHandedOnGetsThatIdentity",
+                "anItemCreatedWhileItemsAreIndexedAgainIsFound"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

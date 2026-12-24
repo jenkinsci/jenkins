@@ -233,6 +233,7 @@ public final class ItemUuids {
                 String was = ai.isItemUuidPinned() ? ai.getConfiguredItemUuid() : null;
                 String id;
                 boolean retry = false;
+                boolean handedOn = false;
                 Item replaced = null;
                 try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
                     synchronized (lock) {
@@ -247,6 +248,10 @@ public final class ItemUuids {
                             throw new IllegalArgumentException(ai.getFullName() + " is not the item loaded here");
                         }
                         String reserved = reservedFor(ai);
+                        if (reserved == null) { // handed on to it (as by a folder reload or a move), not restored yet
+                            reserved = handedOn(ai);
+                            handedOn = reserved != null;
+                        }
                         // what it replaces has the identity reserved, not one it was loaded with (as when another
                         // was posted to it, and not saved): that is what it has once the move or reload ends
                         if (was != null && (reserved == null ? !heldByAnother(was, ai) : was.equals(reserved))) {
@@ -263,7 +268,10 @@ public final class ItemUuids {
                             id = was;
                             retry = true;
                         } else {
-                            if (reserved != null) { // what a move puts where this is: its identity, not another the move takes back
+                            if (handedOn) {
+                                id = reserved;
+                                unsaved.remove(ai); // saved now
+                            } else if (reserved != null) { // what a move puts where this is: its identity, not another the move takes back
                                 id = reserved;
                                 replaced = items.get(reserved).item();
                                 unsaved.remove(replaced); // saved with this now
@@ -293,9 +301,14 @@ public final class ItemUuids {
                                 index(replaced, id, true);
                                 unsaved.add(replaced);
                             }
-                            String current = ai.getConfiguredItemUuid();
-                            if (!heldByAnother(current, ai)) {
-                                index(ai, current, ai.isItemUuidPinned());
+                            if (handedOn) { // still handed on to it, to be restored
+                                index(ai, id, true);
+                                unsaved.add(ai);
+                            } else {
+                                String current = ai.getConfiguredItemUuid();
+                                if (!heldByAnother(current, ai)) {
+                                    index(ai, current, ai.isItemUuidPinned());
+                                }
                             }
                         }
                     }
@@ -333,6 +346,8 @@ public final class ItemUuids {
             List<Item> all = new ArrayList<>();
             Jenkins.get().allItems().forEach(all::add);
             synchronized (lock) {
+                Map<Item, String> before = new IdentityHashMap<>(indexed);
+                Map<String, Entry> entries = Map.copyOf(items);
                 items.clear();
                 indexed.clear();
                 // by the identity each answers with, checked (as loaded), not what configuration being read into it may
@@ -348,6 +363,16 @@ public final class ItemUuids {
                 for (Item item : all) {
                     if (!isPublishedPinned(item)) {
                         reindex(item, false, clashing);
+                    }
+                }
+                // and those indexed since they were found (as one created meanwhile), if still loaded and theirs
+                Set<Item> found = Collections.newSetFromMap(new IdentityHashMap<>());
+                found.addAll(all);
+                for (Map.Entry<Item, String> e : before.entrySet()) {
+                    Entry entry = entries.get(e.getValue());
+                    if (!found.contains(e.getKey()) && entry != null && entry.item() == e.getKey() && entry.loaded()
+                            && !heldByAnother(e.getValue(), e.getKey())) {
+                        index(e.getKey(), e.getValue(), entry.pinned());
                     }
                 }
             }
@@ -561,7 +586,8 @@ public final class ItemUuids {
                 boolean restored = false;
                 synchronized (lock) {
                     Entry entry = items.get(id);
-                    if (entry != null && entry.item() == to) { // not pinned with another meanwhile
+                    if (entry != null && entry.item() == to && !(to.isItemUuidPinned() && id.equals(to.getConfiguredItemUuid()))) {
+                        // not pinned with another meanwhile, nor with this one (and saved)
                         to.setItemUuid(id);
                         unsaved.add(to);
                         restored = true;
@@ -572,6 +598,22 @@ public final class ItemUuids {
                 }
             }
         }
+    }
+
+    /**
+     * The pinned identity an unpinned item is indexed under: handed on to it (see {@link #pass} and {@link #reloaded}),
+     * to be set by {@link #restore}. Call with {@link #lock} held.
+     *
+     * @return the identity, or null if there is none
+     */
+    private static String handedOn(AbstractItem item) {
+        String id = indexed.get(item);
+        Entry entry = id == null ? null : items.get(id);
+        if (entry == null || entry.item() != item || !entry.pinned()) {
+            return null;
+        }
+        // not one loaded with an identity of its own (as read from disk while it is loaded again), which it keeps
+        return item.isItemUuidPinned() ? null : id;
     }
 
     /** Whether an item is in a folder, at any depth: not another item made at a path in it meanwhile. */
