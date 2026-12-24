@@ -139,6 +139,7 @@ public class PersistedList<T> extends AbstractList<T> {
 
     /**
      * A convenience method to replace a single item.
+     * Like the other methods that change the list, it saves the owner.
      *
      * This method shouldn't be used when you are replacing a lot of stuff
      * as copy-on-write semantics make this rather slow.
