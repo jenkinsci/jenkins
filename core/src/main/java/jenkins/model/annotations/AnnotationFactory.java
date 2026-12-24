@@ -37,7 +37,7 @@ import java.util.List;
  * and return an empty list when there is nothing to show.
  *
  * @param <T> the type of object the factory creates annotations for
- * @since TODO
+ * @since 2.596
  */
 public abstract class AnnotationFactory<T extends Actionable> implements ExtensionPoint {
 
