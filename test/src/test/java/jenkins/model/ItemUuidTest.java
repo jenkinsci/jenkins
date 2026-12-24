@@ -1731,6 +1731,37 @@ class ItemUuidTest {
     }
 
     @Test
+    void anImportWhoseSaveThrowsAnErrorIsNotMade() throws Exception {
+        HookedFolder src = r.jenkins.createProject(HookedFolder.class, "src");
+        String id = ItemUuids.pin(src);
+        byte[] xml = config(src).getBytes(StandardCharsets.UTF_8);
+        HookedFolder.savesBeforeError = 0; // the import's, as it is given its own identity
+        try {
+            assertThrows(LinkageError.class, () -> r.jenkins.createProjectFromXML("a-import", new ByteArrayInputStream(xml)));
+        } finally {
+            HookedFolder.savesBeforeError = -1;
+        }
+        assertNull(r.jenkins.getItem("a-import"));
+        assertFalse(new File(r.jenkins.getRootDir(), "jobs/a-import").exists());
+        assertSame(src, ItemUuids.get(id));
+    }
+
+    @Test
+    void aCopyWhoseSaveThrowsAnErrorIsUndone() throws Exception {
+        HookedFolder src = r.jenkins.createProject(HookedFolder.class, "src");
+        String id = ItemUuids.pin(src);
+        HookedFolder.savesBeforeError = 1; // the object first made, then the copy's, as its source's identity is taken from it
+        try {
+            assertThrows(LinkageError.class, () -> r.jenkins.copy((TopLevelItem) src, "copy"));
+        } finally {
+            HookedFolder.savesBeforeError = -1;
+        }
+        assertNull(r.jenkins.getItem("copy"));
+        assertFalse(new File(r.jenkins.getRootDir(), "jobs/copy").exists());
+        assertSame(src, ItemUuids.get(id));
+    }
+
+    @Test
     void anItemWhosePinThrowsAnErrorCanStillBeMoved() throws Exception {
         HookedFolder p = r.jenkins.createProject(HookedFolder.class, "p");
         MockFolder g = r.createFolder("g");
@@ -2438,6 +2469,8 @@ class ItemUuidTest {
         transient Callable whileListed;
         transient Callable beforeLoad;
         transient volatile Error saveFails;
+        /** How many more saves of any of these may be made before one throws a {@link LinkageError}; any if negative. */
+        static volatile int savesBeforeError = -1;
 
         HookedFolder(ItemGroup<?> parent, String name) {
             super(parent, name);
@@ -2453,6 +2486,14 @@ class ItemUuidTest {
             if (fails != null) {
                 saveFails = null;
                 throw fails;
+            }
+            int left = savesBeforeError;
+            if (left == 0) {
+                savesBeforeError = -1;
+                throw new LinkageError("cannot be saved");
+            }
+            if (left > 0) {
+                savesBeforeError = left - 1;
             }
             super.save();
         }
@@ -2578,7 +2619,8 @@ class ItemUuidTest {
                 "anIdentityNotSavedIsKeptWhenItemsAreIndexedAgainAsItsFolderLoadsIt",
                 "overlappingReloadsOfAFolderKeepTheIdentitiesOfItsItemsUntilTheLastEnds",
                 "aSiblingUpdatedBeforeTheIdentityHandedOnToItIsRestoredKeepsIt",
-                "pinningAMovedItemAfterItsNewObjectGivesTheNewObjectsIdentity", "anItemWhosePinThrowsAnErrorCanStillBeMoved"})
+                "pinningAMovedItemAfterItsNewObjectGivesTheNewObjectsIdentity", "anItemWhosePinThrowsAnErrorCanStillBeMoved",
+                "anImportWhoseSaveThrowsAnErrorIsNotMade", "aCopyWhoseSaveThrowsAnErrorIsUndone"})
         public static final class DescriptorImpl extends TopLevelItemDescriptor {
             @Override
             public TopLevelItem newInstance(ItemGroup parent, String name) {

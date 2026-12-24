@@ -277,7 +277,7 @@ public abstract class ItemGroupMixIn {
             add(result); // found where it is (not the object createProject made) by what saving it tells
             try {
                 copy.save();
-            } catch (IOException | RuntimeException e) {
+            } catch (IOException | RuntimeException | Error e) {
                 // its configuration on disk still has the source's identity, which it would take on a reload if it
                 // were indexed first: the copy is undone, as one whose configuration could not be written
                 try {
@@ -347,7 +347,7 @@ public abstract class ItemGroupMixIn {
         } catch (TransformerException | SAXException e) {
             success = false;
             throw new IOException("Failed to persist config.xml", e);
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | Error e) {
             success = false;
             throw e;
         } finally {
