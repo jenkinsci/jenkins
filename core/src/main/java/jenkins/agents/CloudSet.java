@@ -55,6 +55,7 @@ import jenkins.model.Jenkins;
 import jenkins.model.ModelObjectWithChildren;
 import jenkins.model.ModelObjectWithContextMenu;
 import jenkins.model.TransientActionFactory;
+import jenkins.model.menu.MenuActions;
 import net.sf.json.JSONObject;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.Beta;
@@ -190,7 +191,12 @@ public class CloudSet extends AbstractModelObject implements Describable<CloudSe
         for (TransientActionFactory<?> taf : TransientActionFactory.factoriesFor(CloudSet.class, Action.class)) {
             actions.addAll(((TransientActionFactory) taf).createFor(this));
         }
-        return actions.stream().filter(Actionable::isAppBarAction).sorted(Actionable.APP_BAR_ORDER).toList();
+        // an action without an icon is hidden, as in the app bar of other pages
+        return actions.stream()
+                .filter(Actionable::isAppBarAction)
+                .filter(MenuActions::hasIcon)
+                .sorted(Actionable.APP_BAR_ORDER)
+                .toList();
     }
 
     @SuppressWarnings("unused") // stapler

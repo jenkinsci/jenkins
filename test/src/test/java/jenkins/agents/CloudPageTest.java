@@ -3,7 +3,9 @@ package jenkins.agents;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 
@@ -92,6 +94,9 @@ class CloudPageTest {
                     is(j.contextPath + "/manage/cloud-report/"));
             // an action with a relative URL has its page below the clouds page
             HtmlAnchor summary = page.getAnchorByText("Summary");
+            // an action without an icon is hidden
+            assertThat(page.getAnchors().stream().map(HtmlAnchor::getTextContent).map(String::trim).toList(),
+                    not(hasItem("Hidden")));
             assertThat(summary.getHrefAttribute(), is(j.contextPath + "/manage/cloud/summary"));
             assertThat(summary.click().getWebResponse().getContentAsString(), containsString("summary of all clouds"));
             // a cloud is still found by its name
@@ -108,6 +113,25 @@ class CloudPageTest {
             String items = wc.goTo("cloud/a/contextMenu?menu-only=true", "application/json")
                     .getWebResponse().getContentAsString();
             assertThat(items, containsString("Delete Cloud"));
+        }
+    }
+
+    // without an icon, as an action is when the user may not use it
+    public static final class HiddenAction implements Action {
+
+        @Override
+        public String getIconFileName() {
+            return null;
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Hidden";
+        }
+
+        @Override
+        public String getUrlName() {
+            return "hidden";
         }
     }
 
@@ -211,7 +235,7 @@ class CloudPageTest {
         @NonNull
         @Override
         public Collection<? extends Action> createFor(@NonNull CloudSet target) {
-            return Set.of(new SummaryAction(), new Action() {
+            return Set.of(new SummaryAction(), new HiddenAction(), new Action() {
                 @Override
                 public String getIconFileName() {
                     return "symbol-analytics";
