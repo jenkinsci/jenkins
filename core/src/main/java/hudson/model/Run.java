@@ -371,6 +371,29 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         }
     }
 
+    private static void cleanupTempDir(
+            @NonNull File tmp,
+            @NonNull Path activeTmpPath,
+            @NonNull Path markerPath,
+            boolean deleteOnExitIfRemaining)
+            throws IOException {
+        if (Util.isSymlink(activeTmpPath) || !Files.isDirectory(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Temporary build directory is not a regular directory: " + tmp);
+        }
+        // Sidecar marker sits outside tmp and is mandatory before recursive deletion begins
+        ensureDeleteMarker(markerPath);
+        Util.deleteRecursive(tmp);
+        if (Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
+            if (deleteOnExitIfRemaining) {
+                // some user reported that they see some left-over .xyz files in the workspace,
+                // so just to make sure we've really deleted it, schedule the deletion on VM exit, too.
+                tmp.deleteOnExit();
+            }
+        } else {
+            deleteDeleteMarker(markerPath);
+        }
+    }
+
     /**
      * Creates a new {@link Run}.
      * @param job Owner job
@@ -1724,12 +1747,8 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                 activeTmpPath = tmpPath;
                 if (!rootDir.isDirectory()) {
                     if (Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
-                        if (Util.isSymlink(activeTmpPath) || !Files.isDirectory(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
-                            throw new IOException("Temporary build directory is not a regular directory: " + tmp);
-                        }
-                        // Sidecar marker must exist before recursive cleanup so partial deletion remains recoverable
-                        ensureDeleteMarker(markerPath);
-                        Util.deleteRecursive(tmp);
+                        cleanupTempDir(tmp, activeTmpPath, markerPath, true);
+                        LOGGER.log(FINE, "{0}: {1} successfully deleted", new Object[] {this, rootDir});
                     } else {
                         //No root directory found to delete. Somebody seems to have nuked
                         //it externally. Logging a warning before dropping the build
@@ -1737,8 +1756,6 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                                 "%s: %s looks to have already been deleted, assuming build dir was already cleaned up",
                                 this, rootDir
                         ));
-                    }
-                    if (!Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
                         deleteDeleteMarker(markerPath);
                     }
                 } else {
@@ -1747,14 +1764,7 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                     } // for StandardArtifactManager, deleting the whole build dir suffices
 
                     if (Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
-                        if (Util.isSymlink(activeTmpPath) || !Files.isDirectory(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
-                            throw new IOException("Temporary build directory is not a regular directory: " + tmp);
-                        }
-                        ensureDeleteMarker(markerPath);
-                        Util.deleteRecursive(tmp);
-                        if (!Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
-                            deleteDeleteMarker(markerPath);
-                        }
+                        cleanupTempDir(tmp, activeTmpPath, markerPath, false);
                     }
                     try {
                         Files.move(
@@ -1765,17 +1775,7 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                     } catch (UnsupportedOperationException | SecurityException ex) {
                         throw new IOException(rootDir + " is in use", ex);
                     }
-                    // Sidecar marker sits outside tmp and is mandatory before recursive deletion begins
-                    ensureDeleteMarker(markerPath);
-
-                    Util.deleteRecursive(tmp);
-                    // some user reported that they see some left-over .xyz files in the workspace,
-                    // so just to make sure we've really deleted it, schedule the deletion on VM exit, too.
-                    if (Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
-                        tmp.deleteOnExit();
-                    } else {
-                        deleteDeleteMarker(markerPath);
-                    }
+                    cleanupTempDir(tmp, activeTmpPath, markerPath, true);
                     LOGGER.log(FINE, "{0}: {1} successfully deleted", new Object[] {this, rootDir});
                 }
                 fsDeleted = true;
