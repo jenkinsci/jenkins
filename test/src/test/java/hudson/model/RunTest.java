@@ -45,6 +45,7 @@ import hudson.ExtensionList;
 import hudson.FilePath;
 import hudson.Functions;
 import hudson.Launcher;
+import hudson.Util;
 import hudson.XmlFile;
 import hudson.model.listeners.RunListener;
 import hudson.model.listeners.SaveableListener;
@@ -65,6 +66,7 @@ import java.nio.file.Files;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
@@ -82,21 +84,29 @@ import jenkins.model.ArtifactManagerFactory;
 import jenkins.model.ArtifactManagerFactoryDescriptor;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
+import jenkins.model.dashboard.RecentRuns;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import jenkins.util.VirtualFile;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
+import org.htmlunit.FailingHttpStatusCodeException;
+import org.htmlunit.HttpMethod;
 import org.htmlunit.ScriptResult;
+import org.htmlunit.WebRequest;
+import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.SleepBuilder;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.kohsuke.stapler.DataBoundConstructor;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 @Tag("SmokeTest")
 @WithJenkins
@@ -274,6 +284,450 @@ class RunTest  {
             throw new AssertionError("BlockingDeleteListener.onDeleted failed", callbackFailure);
         }
         assertEquals(1, BlockingDeleteListener.calls.get());
+        assertNull(p.getBuildByNumber(b.getNumber()));
+    }
+
+    @Test
+    void deleteNotifiesListenersOnceAndUpdatesDerivedState() throws Exception {
+        CountingRunListener.reset();
+        CountingSaveableListener.reset();
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b1 = j.buildAndAssertSuccess(p);
+        FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
+        assertEquals(b2.getNumber(), p.getLastSuccessfulBuild().getNumber());
+        assertEquals(List.of(b2), RecentRuns.get().getCompleted(10, p.getFullName()));
+
+        b2.delete();
+        assertEquals(1, CountingRunListener.calls.get());
+        assertEquals(1, CountingSaveableListener.calls.get());
+        assertFalse(CountingSaveableListener.fileExisted.get());
+        assertNull(p.getBuildByNumber(b2.getNumber()));
+        assertEquals(b1.getNumber(), p.getLastSuccessfulBuild().getNumber());
+        assertEquals(List.of(b1), RecentRuns.get().getCompleted(10, p.getFullName()));
+
+        // Calling delete again after success must not re-fire listeners
+        b2.delete();
+        assertEquals(1, CountingRunListener.calls.get());
+        assertEquals(1, CountingSaveableListener.calls.get());
+    }
+
+    @Test
+    void retryDeleteAfterFailureDoesNotNotifyListenersPrematurely() throws Exception {
+        CountingRunListener.reset();
+        CountingSaveableListener.reset();
+        FailOnceMgr.failNextDelete.set(true);
+        FailOnceMgr.deleted.set(false);
+        ArtifactManagerConfiguration.get().getArtifactManagerFactories().add(new FailOnceMgr.Factory());
+        FreeStyleProject p = j.createFreeStyleProject();
+        j.jenkins.getWorkspaceFor(p).child("f").write("", null);
+        p.getPublishersList().add(new ArtifactArchiver("f"));
+        final FreeStyleBuild b1 = j.buildAndAssertSuccess(p);
+        FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
+
+        assertThrows(IOException.class, b2::delete);
+        assertEquals(0, CountingRunListener.calls.get());
+        assertEquals(0, CountingSaveableListener.calls.get());
+        assertNotNull(p.getBuildByNumber(b2.getNumber()));
+        assertTrue(b2.getRootDir().isDirectory());
+        assertEquals(b2.getNumber(), p.getLastSuccessfulBuild().getNumber());
+        assertEquals(List.of(b2), RecentRuns.get().getCompleted(10, p.getFullName()));
+
+        b2.delete();
+        assertTrue(FailOnceMgr.deleted.get());
+        assertEquals(1, CountingRunListener.calls.get());
+        assertEquals(1, CountingSaveableListener.calls.get());
+        assertFalse(CountingSaveableListener.fileExisted.get());
+        assertNull(p.getBuildByNumber(b2.getNumber()));
+        assertFalse(b2.getRootDir().exists());
+        assertEquals(b1.getNumber(), p.getLastSuccessfulBuild().getNumber());
+        assertEquals(List.of(b1), RecentRuns.get().getCompleted(10, p.getFullName()));
+    }
+
+    @Test
+    void retryDeleteAfterPostMoveCleanupFailureCrossPlatform() throws Exception {
+        CountingRunListener.reset();
+        CountingSaveableListener.reset();
+        FreeStyleProject p = j.createFreeStyleProject();
+        final FreeStyleBuild b1 = j.buildAndAssertSuccess(p);
+        FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
+        File rootDir = b2.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+        File markerFile = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX);
+
+        try (MockedStatic<Util> util = Mockito.mockStatic(Util.class, invocation -> {
+            if ("deleteRecursive".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length == 1
+                    && tmpDir.equals(invocation.getArgument(0))) {
+                throw new IOException("Simulated cleanup failure");
+            }
+            return invocation.callRealMethod();
+        })) {
+            assertThrows(IOException.class, b2::delete);
+        }
+
+        // First attempt moved rootDir to tmpDir and created the sidecar marker before failing cleanup
+        assertFalse(rootDir.exists());
+        assertTrue(tmpDir.isDirectory());
+        assertTrue(markerFile.isFile());
+        assertNotNull(p.getBuildByNumber(b2.getNumber()));
+        assertEquals(0, CountingRunListener.calls.get());
+        assertEquals(0, CountingSaveableListener.calls.get());
+        assertEquals(b2.getNumber(), p.getLastSuccessfulBuild().getNumber());
+        assertEquals(List.of(b2), RecentRuns.get().getCompleted(10, p.getFullName()));
+
+        // Retry cleans up tmpDir and its marker and finishes deleting the build
+        b2.delete();
+        assertFalse(rootDir.exists());
+        assertFalse(tmpDir.exists());
+        assertFalse(markerFile.exists());
+        assertNull(p.getBuildByNumber(b2.getNumber()));
+        assertEquals(1, CountingRunListener.calls.get());
+        assertEquals(1, CountingSaveableListener.calls.get());
+        assertFalse(CountingSaveableListener.fileExisted.get());
+        assertEquals(b1.getNumber(), p.getLastSuccessfulBuild().getNumber());
+        assertEquals(List.of(b1), RecentRuns.get().getCompleted(10, p.getFullName()));
+    }
+
+    @Test
+    void deleteAbortsWhenMarkerIsNotRegularFile() throws Exception {
+        CountingRunListener.reset();
+        CountingSaveableListener.reset();
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+        File markerDir = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX);
+        Files.createDirectory(markerDir.toPath());
+
+        IOException ex = assertThrows(IOException.class, b::delete);
+        assertThat(ex.getMessage(), containsString("not a regular file"));
+        assertFalse(rootDir.exists());
+        assertTrue(tmpDir.isDirectory());
+        assertTrue(new File(tmpDir, "build.xml").isFile());
+        assertTrue(markerDir.isDirectory());
+        assertNotNull(p.getBuildByNumber(b.getNumber()));
+        assertEquals(0, CountingRunListener.calls.get());
+        assertEquals(0, CountingSaveableListener.calls.get());
+
+        // Removing the invalid marker allows retry to succeed cleanly
+        Util.deleteRecursive(markerDir);
+        b.delete();
+        assertFalse(tmpDir.exists());
+        assertFalse(markerDir.exists());
+        assertNull(p.getBuildByNumber(b.getNumber()));
+        assertEquals(1, CountingRunListener.calls.get());
+        assertEquals(1, CountingSaveableListener.calls.get());
+        assertFalse(CountingSaveableListener.fileExisted.get());
+    }
+
+    @Test
+    void retryDeleteWhenRootDirMissingAndTempDirPresent() throws Exception {
+        CountingRunListener.reset();
+        CountingSaveableListener.reset();
+        FreeStyleProject p = j.createFreeStyleProject();
+        final FreeStyleBuild b1 = j.buildAndAssertSuccess(p);
+        FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
+        File rootDir = b2.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+        File markerFile = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX);
+        Files.move(rootDir.toPath(), tmpDir.toPath());
+
+        // Invalid marker must abort cleanup and preserve tmpDir intact
+        Files.createDirectory(markerFile.toPath());
+        IOException ex = assertThrows(IOException.class, b2::delete);
+        assertThat(ex.getMessage(), containsString("not a regular file"));
+        assertTrue(tmpDir.isDirectory());
+        assertTrue(new File(tmpDir, "build.xml").isFile());
+        assertNotNull(p.getBuildByNumber(b2.getNumber()));
+        assertEquals(0, CountingRunListener.calls.get());
+        assertEquals(0, CountingSaveableListener.calls.get());
+
+        // Once the invalid marker is gone, retry creates a valid marker, deletes tmpDir, and removes the marker
+        Util.deleteRecursive(markerFile);
+        b2.delete();
+        assertFalse(tmpDir.exists());
+        assertFalse(markerFile.exists());
+        assertNull(p.getBuildByNumber(b2.getNumber()));
+        assertEquals(1, CountingRunListener.calls.get());
+        assertEquals(1, CountingSaveableListener.calls.get());
+        assertFalse(CountingSaveableListener.fileExisted.get());
+        assertEquals(b1.getNumber(), p.getLastSuccessfulBuild().getNumber());
+        assertEquals(List.of(b1), RecentRuns.get().getCompleted(10, p.getFullName()));
+    }
+
+    @Test
+    void retryDeleteWhenRootDirMissingAndTempDirPresentPartialFailure() throws Exception {
+        CountingRunListener.reset();
+        CountingSaveableListener.reset();
+        FreeStyleProject p = j.createFreeStyleProject();
+        final FreeStyleBuild b1 = j.buildAndAssertSuccess(p);
+        FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
+        File rootDir = b2.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+        File markerFile = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX);
+        Files.move(rootDir.toPath(), tmpDir.toPath());
+        assertFalse(markerFile.exists());
+
+        try (MockedStatic<Util> util = Mockito.mockStatic(Util.class, invocation -> {
+            if ("deleteRecursive".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length == 1
+                    && tmpDir.equals(invocation.getArgument(0))) {
+                Files.deleteIfExists(tmpDir.toPath().resolve("build.xml"));
+                throw new IOException("Simulated partial cleanup failure");
+            }
+            return invocation.callRealMethod();
+        })) {
+            assertThrows(IOException.class, b2::delete);
+        }
+
+        // Marker must have been created before recursive cleanup removed build.xml
+        assertTrue(tmpDir.isDirectory());
+        assertFalse(Files.exists(tmpDir.toPath().resolve("build.xml")));
+        assertTrue(markerFile.isFile());
+        assertNotNull(p.getBuildByNumber(b2.getNumber()));
+        assertEquals(0, CountingRunListener.calls.get());
+        assertEquals(0, CountingSaveableListener.calls.get());
+
+        // Retry cleans up the partially deleted tmpDir and its sidecar marker
+        b2.delete();
+        assertFalse(tmpDir.exists());
+        assertFalse(markerFile.exists());
+        assertNull(p.getBuildByNumber(b2.getNumber()));
+        assertEquals(1, CountingRunListener.calls.get());
+        assertEquals(1, CountingSaveableListener.calls.get());
+        assertFalse(CountingSaveableListener.fileExisted.get());
+        assertEquals(b1.getNumber(), p.getLastSuccessfulBuild().getNumber());
+        assertEquals(List.of(b1), RecentRuns.get().getCompleted(10, p.getFullName()));
+    }
+
+    @Test
+    void retryDeleteAfterFailureAllowsConcurrentSubsequentDelete() throws Exception {
+        BlockingRetryDeleteListener.reset();
+        FailOnceMgr.failNextDelete.set(true);
+        FailOnceMgr.deleted.set(false);
+        ArtifactManagerConfiguration.get().getArtifactManagerFactories().add(new FailOnceMgr.Factory());
+        FreeStyleProject p = j.createFreeStyleProject();
+        j.jenkins.getWorkspaceFor(p).child("f").write("", null);
+        p.getPublishersList().add(new ArtifactArchiver("f"));
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+
+        // First deletion fails and must release isPendingDelete cleanly
+        assertThrows(IOException.class, b::delete);
+        assertNotNull(p.getBuildByNumber(b.getNumber()));
+        assertEquals(0, BlockingRetryDeleteListener.calls.get());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Future<Void> retry = null;
+        Future<Void> overlapping = null;
+        try {
+            retry = executor.submit(() -> {
+                b.delete();
+                return null;
+            });
+            assertTrue(BlockingRetryDeleteListener.started.await(10, TimeUnit.SECONDS));
+
+            // Overlapping delete while retry is in progress must return early without re-firing listeners
+            overlapping = executor.submit(() -> {
+                b.delete();
+                return null;
+            });
+            overlapping.get(5, TimeUnit.SECONDS);
+            assertEquals(1, BlockingRetryDeleteListener.calls.get());
+
+            BlockingRetryDeleteListener.proceed.countDown();
+            retry.get(10, TimeUnit.SECONDS);
+        } finally {
+            BlockingRetryDeleteListener.proceed.countDown();
+            if (overlapping != null && !overlapping.isDone()) {
+                overlapping.cancel(true);
+            }
+            if (retry != null && !retry.isDone()) {
+                retry.cancel(true);
+            }
+            executor.shutdownNow();
+            try {
+                if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    LOGGER.warning("Timed out waiting for concurrent retry delete test executor to terminate");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        Throwable callbackFailure = BlockingRetryDeleteListener.failure.get();
+        if (callbackFailure != null) {
+            throw new AssertionError("BlockingRetryDeleteListener.onDeleted failed", callbackFailure);
+        }
+        assertEquals(1, BlockingRetryDeleteListener.calls.get());
+        assertTrue(FailOnceMgr.deleted.get());
+        assertNull(p.getBuildByNumber(b.getNumber()));
+    }
+
+    @Test
+    void doDeleteRetryFlowAndPermissions() throws Exception {
+        FailOnceMgr.failNextDelete.set(true);
+        FailOnceMgr.deleted.set(false);
+        ArtifactManagerConfiguration.get().getArtifactManagerFactories().add(new FailOnceMgr.Factory());
+        FreeStyleProject p = j.createFreeStyleProject("retry-job");
+        j.jenkins.getWorkspaceFor(p).child("f").write("", null);
+        p.getPublishersList().add(new ArtifactArchiver("f"));
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        MockAuthorizationStrategy auth = new MockAuthorizationStrategy();
+        auth.grant(Jenkins.READ, Item.READ).everywhere().to("bob");
+        auth.grant(Jenkins.READ, Item.READ, Run.DELETE).everywhere().to("alice");
+        j.jenkins.setAuthorizationStrategy(auth);
+
+        JenkinsRule.WebClient bob = j.createWebClient();
+        bob.getOptions().setJavaScriptEnabled(false);
+        bob.withBasicCredentials("bob");
+        WebRequest bobReq = new WebRequest(URI.create(j.getURL() + b.getUrl() + "doDelete").toURL(), HttpMethod.POST);
+        bob.addCrumb(bobReq);
+        FailingHttpStatusCodeException forbidden = assertThrows(FailingHttpStatusCodeException.class, () -> bob.getPage(bobReq));
+        assertEquals(HttpURLConnection.HTTP_FORBIDDEN, forbidden.getStatusCode());
+        assertNotNull(p.getBuildByNumber(b.getNumber()));
+        assertFalse(FailOnceMgr.deleted.get());
+
+        JenkinsRule.WebClient alice = j.createWebClient();
+        alice.getOptions().setJavaScriptEnabled(false);
+        alice.withBasicCredentials("alice");
+        WebRequest aliceReq = new WebRequest(URI.create(j.getURL() + b.getUrl() + "doDelete").toURL(), HttpMethod.POST);
+        alice.addCrumb(aliceReq);
+        HtmlPage retryPage = alice.getPage(aliceReq);
+        assertEquals(HttpURLConnection.HTTP_OK, retryPage.getWebResponse().getStatusCode());
+        assertThat(retryPage.getWebResponse().getContentAsString(), containsString("Simulated deletion failure"));
+        assertNotNull(p.getBuildByNumber(b.getNumber()));
+        assertFalse(FailOnceMgr.deleted.get());
+
+        HtmlForm retryForm = retryPage.getForms().stream()
+                .filter(f -> "doDelete".equals(f.getActionAttribute()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Expected Retry delete form posting to doDelete"));
+        assertEquals("post", retryForm.getMethodAttribute().toLowerCase(Locale.ROOT));
+        assertEquals("Retry delete", retryForm.getButtonByName("now").getTextContent().trim());
+        WebRequest retryReq = new WebRequest(
+                retryPage.getFullyQualifiedUrl(retryForm.getActionAttribute()),
+                HttpMethod.valueOf(retryForm.getMethodAttribute().toUpperCase(Locale.ROOT)));
+        alice.addCrumb(retryReq);
+        HtmlPage afterRetry = alice.getPage(retryReq);
+        assertEquals(URI.create(j.getURL() + p.getUrl()).toString(), afterRetry.getUrl().toString());
+        assertTrue(FailOnceMgr.deleted.get());
+        assertNull(p.getBuildByNumber(b.getNumber()));
+        assertFalse(b.getRootDir().exists());
+    }
+
+    @Test
+    void runListenerOnDeletedContractAndRetry() throws Exception {
+        IndependentRunListener.reset();
+        FreeStyleProject p = j.createFreeStyleProject();
+        final FreeStyleBuild b1 = j.buildAndAssertSuccess(p);
+        FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
+        final File rootDir = b2.getRootDir();
+        final File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+
+        try (MockedStatic<Util> util = Mockito.mockStatic(Util.class, invocation -> {
+            if ("deleteRecursive".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length == 1
+                    && tmpDir.equals(invocation.getArgument(0))) {
+                throw new IOException("Simulated cleanup failure");
+            }
+            return invocation.callRealMethod();
+        })) {
+            assertThrows(IOException.class, b2::delete);
+        }
+
+        // Failed post-move deletion must not notify RunListener or disturb derived state
+        assertEquals(0, IndependentRunListener.calls.get());
+        assertNotNull(p.getBuildByNumber(b2.getNumber()));
+        assertEquals(b2.getNumber(), p.getLastSuccessfulBuild().getNumber());
+        assertEquals(List.of(b2), RecentRuns.get().getCompleted(10, p.getFullName()));
+
+        // Current ordering: RunListener.onDeleted runs after disk cleanup and before removeRunFromParent()
+        b2.delete();
+        assertEquals(1, IndependentRunListener.calls.get());
+        assertFalse(IndependentRunListener.rootDirExisted.get());
+        assertFalse(IndependentRunListener.tmpDirExisted.get());
+        assertTrue(IndependentRunListener.attachedToParent.get());
+        assertEquals(b1.getNumber(), IndependentRunListener.previousBuildNumber.get());
+        assertNull(p.getBuildByNumber(b2.getNumber()));
+        assertEquals(b1.getNumber(), p.getLastSuccessfulBuild().getNumber());
+        assertEquals(List.of(b1), RecentRuns.get().getCompleted(10, p.getFullName()));
+
+        // Subsequent delete call after completion must not re-fire RunListener
+        b2.delete();
+        assertEquals(1, IndependentRunListener.calls.get());
+    }
+
+    @Test
+    void saveableListenerOnDeletedContractAndRetry() throws Exception {
+        IndependentSaveableListener.reset();
+        FreeStyleProject p = j.createFreeStyleProject();
+        j.buildAndAssertSuccess(p);
+        FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
+        final File rootDir = b2.getRootDir();
+        final File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+
+        try (MockedStatic<Util> util = Mockito.mockStatic(Util.class, invocation -> {
+            if ("deleteRecursive".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length == 1
+                    && tmpDir.equals(invocation.getArgument(0))) {
+                throw new IOException("Simulated cleanup failure");
+            }
+            return invocation.callRealMethod();
+        })) {
+            assertThrows(IOException.class, b2::delete);
+        }
+
+        // Failed post-move deletion must not notify SaveableListener
+        assertEquals(0, IndependentSaveableListener.calls.get());
+        assertNotNull(p.getBuildByNumber(b2.getNumber()));
+
+        // Current ordering: SaveableListener.onDeleted runs after disk cleanup and after removeRunFromParent()
+        b2.delete();
+        assertEquals(1, IndependentSaveableListener.calls.get());
+        assertFalse(IndependentSaveableListener.fileExisted.get());
+        assertFalse(IndependentSaveableListener.rootDirExisted.get());
+        assertFalse(IndependentSaveableListener.attachedToParent.get());
+        assertNull(p.getBuildByNumber(b2.getNumber()));
+
+        // Subsequent delete call after completion must not re-fire SaveableListener
+        b2.delete();
+        assertEquals(1, IndependentSaveableListener.calls.get());
+    }
+
+    @Test
+    void staleTempMarkerRetainedIfCleanupLeavesTempDir() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+        File markerFile = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX);
+        Files.createDirectories(tmpDir.toPath());
+        Files.writeString(tmpDir.toPath().resolve("stale.txt"), "keep", StandardCharsets.UTF_8);
+
+        try (MockedStatic<Util> util = Mockito.mockStatic(Util.class, invocation -> {
+            if ("deleteRecursive".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length == 1
+                    && tmpDir.equals(invocation.getArgument(0))) {
+                // Simulate cleanup returning without removing tmpDir
+                return null;
+            }
+            return invocation.callRealMethod();
+        })) {
+            assertThrows(IOException.class, b::delete);
+        }
+
+        assertTrue(rootDir.isDirectory());
+        assertTrue(tmpDir.isDirectory());
+        assertTrue(markerFile.isFile());
+        assertNotNull(p.getBuildByNumber(b.getNumber()));
+
+        // Retry with real cleanup removes both stale tmpDir, marker, and build
+        b.delete();
+        assertFalse(rootDir.exists());
+        assertFalse(tmpDir.exists());
+        assertFalse(markerFile.exists());
         assertNull(p.getBuildByNumber(b.getNumber()));
     }
 
@@ -462,7 +916,140 @@ class RunTest  {
                 return new FailOnceMgr();
             }
 
-            @TestExtension("retryDeleteAfterFailure") public static final class DescriptorImpl extends ArtifactManagerFactoryDescriptor {}
+            @TestExtension({
+                "retryDeleteAfterFailure",
+                "retryDeleteAfterFailureDoesNotNotifyListenersPrematurely",
+                "retryDeleteAfterFailureAllowsConcurrentSubsequentDelete",
+                "doDeleteRetryFlowAndPermissions"
+            }) public static final class DescriptorImpl extends ArtifactManagerFactoryDescriptor {}
+        }
+    }
+
+    @TestExtension({
+        "deleteNotifiesListenersOnceAndUpdatesDerivedState",
+        "retryDeleteAfterFailureDoesNotNotifyListenersPrematurely",
+        "retryDeleteAfterPostMoveCleanupFailureCrossPlatform",
+        "deleteAbortsWhenMarkerIsNotRegularFile",
+        "retryDeleteWhenRootDirMissingAndTempDirPresent",
+        "retryDeleteWhenRootDirMissingAndTempDirPresentPartialFailure"
+    })
+    public static final class CountingRunListener extends RunListener<Run<?, ?>> {
+        static final AtomicInteger calls = new AtomicInteger();
+
+        static void reset() {
+            calls.set(0);
+        }
+
+        @Override
+        public void onDeleted(Run<?, ?> r) {
+            calls.incrementAndGet();
+        }
+    }
+
+    @TestExtension({
+        "deleteNotifiesListenersOnceAndUpdatesDerivedState",
+        "retryDeleteAfterFailureDoesNotNotifyListenersPrematurely",
+        "retryDeleteAfterPostMoveCleanupFailureCrossPlatform",
+        "deleteAbortsWhenMarkerIsNotRegularFile",
+        "retryDeleteWhenRootDirMissingAndTempDirPresent",
+        "retryDeleteWhenRootDirMissingAndTempDirPresentPartialFailure"
+    })
+    public static final class CountingSaveableListener extends SaveableListener {
+        static final AtomicInteger calls = new AtomicInteger();
+        static final AtomicBoolean fileExisted = new AtomicBoolean();
+
+        static void reset() {
+            calls.set(0);
+            fileExisted.set(false);
+        }
+
+        @Override
+        public void onDeleted(Saveable o, XmlFile file) {
+            if (o instanceof Run<?, ?>) {
+                calls.incrementAndGet();
+                fileExisted.set(file.exists());
+            }
+        }
+    }
+
+    @TestExtension("retryDeleteAfterFailureAllowsConcurrentSubsequentDelete")
+    public static final class BlockingRetryDeleteListener extends RunListener<Run<?, ?>> {
+        static final AtomicInteger calls = new AtomicInteger();
+        static final AtomicReference<Throwable> failure = new AtomicReference<>();
+        static CountDownLatch started;
+        static CountDownLatch proceed;
+
+        static void reset() {
+            calls.set(0);
+            failure.set(null);
+            started = new CountDownLatch(1);
+            proceed = new CountDownLatch(1);
+        }
+
+        @Override
+        public void onDeleted(Run<?, ?> r) {
+            calls.incrementAndGet();
+            started.countDown();
+            try {
+                if (!proceed.await(10, TimeUnit.SECONDS)) {
+                    failure.compareAndSet(null, new AssertionError("Timed out waiting to proceed from onDeleted"));
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                failure.compareAndSet(null, new AssertionError("Interrupted while waiting to proceed from onDeleted", e));
+            }
+        }
+    }
+
+    @TestExtension("runListenerOnDeletedContractAndRetry")
+    public static final class IndependentRunListener extends RunListener<Run<?, ?>> {
+        static final AtomicInteger calls = new AtomicInteger();
+        static final AtomicBoolean rootDirExisted = new AtomicBoolean();
+        static final AtomicBoolean tmpDirExisted = new AtomicBoolean();
+        static final AtomicBoolean attachedToParent = new AtomicBoolean();
+        static final AtomicInteger previousBuildNumber = new AtomicInteger(-1);
+
+        static void reset() {
+            calls.set(0);
+            rootDirExisted.set(false);
+            tmpDirExisted.set(false);
+            attachedToParent.set(false);
+            previousBuildNumber.set(-1);
+        }
+
+        @Override
+        public void onDeleted(Run<?, ?> r) {
+            calls.incrementAndGet();
+            rootDirExisted.set(r.getRootDir().exists());
+            tmpDirExisted.set(new File(r.getRootDir().getParentFile(), "." + r.getRootDir().getName()).exists());
+            attachedToParent.set(r.getParent().getBuildByNumber(r.getNumber()) == r);
+            Run<?, ?> prev = r.getPreviousBuild();
+            previousBuildNumber.set(prev != null ? prev.getNumber() : -1);
+        }
+    }
+
+    @TestExtension("saveableListenerOnDeletedContractAndRetry")
+    public static final class IndependentSaveableListener extends SaveableListener {
+        static final AtomicInteger calls = new AtomicInteger();
+        static final AtomicBoolean fileExisted = new AtomicBoolean();
+        static final AtomicBoolean rootDirExisted = new AtomicBoolean();
+        static final AtomicBoolean attachedToParent = new AtomicBoolean();
+
+        static void reset() {
+            calls.set(0);
+            fileExisted.set(false);
+            rootDirExisted.set(false);
+            attachedToParent.set(false);
+        }
+
+        @Override
+        public void onDeleted(Saveable o, XmlFile file) {
+            if (o instanceof Run<?, ?> r) {
+                calls.incrementAndGet();
+                fileExisted.set(file.exists());
+                rootDirExisted.set(r.getRootDir().exists());
+                attachedToParent.set(r.getParent().getBuildByNumber(r.getNumber()) == r);
+            }
         }
     }
 

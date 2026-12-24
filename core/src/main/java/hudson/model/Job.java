@@ -40,6 +40,7 @@ import hudson.FeedAdapter;
 import hudson.PermalinkList;
 import hudson.Util;
 import hudson.cli.declarative.CLIResolver;
+import hudson.init.InitMilestone;
 import hudson.model.Descriptor.FormException;
 import hudson.model.Fingerprint.Range;
 import hudson.model.Fingerprint.RangeSet;
@@ -77,7 +78,9 @@ import java.awt.Color;
 import java.awt.Paint;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -91,6 +94,8 @@ import java.util.Set;
 import java.util.SortedMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import jenkins.model.BuildDiscarder;
 import jenkins.model.BuildDiscarderProperty;
@@ -114,6 +119,7 @@ import jenkins.security.HexStringConfidentialKey;
 import jenkins.security.XStreamNotDeserializable;
 import jenkins.security.stapler.StaplerNotDispatchable;
 import jenkins.triggers.SCMTriggerItem;
+import jenkins.util.io.PathRemover;
 import jenkins.widgets.BuildTimeTrend;
 import jenkins.widgets.HasWidgets;
 import net.sf.json.JSONException;
@@ -291,6 +297,11 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
             LOGGER.info("Deleting legacyIds file in " + buildDirPath + ". See https://issues.jenkins"
                         + ".io/browse/JENKINS-75465 for more information.");
             Files.delete(legacyIds);
+        }
+
+        Jenkins jenkins = Jenkins.getInstanceOrNull();
+        if (jenkins != null && jenkins.getInitLevel() != InitMilestone.COMPLETED) {
+            cleanupOrphanedTempBuildDirs(buildDirPath);
         }
 
         TextFile f = getNextBuildNumberFile();
@@ -2073,6 +2084,96 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
     @Restricted(DoNotUse.class)
     public BuildTimelineWidget getTimeline() {
         return new BuildTimelineWidget(getBuilds());
+    }
+
+    private static final Pattern ORPHANED_TEMP_BUILD_DIR = Pattern.compile("\\.([0-9]+)");
+    private static final Pattern ORPHANED_TEMP_DELETE_MARKER = Pattern.compile("\\.([0-9]+)" + Pattern.quote(Run.TEMP_DELETE_MARKER_SUFFIX));
+
+    private void cleanupOrphanedTempBuildDirs(@NonNull Path buildDirPath) {
+        if (!Files.isDirectory(buildDirPath, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(buildDirPath)) {
+            for (Path entry : stream) {
+                String fileName = entry.getFileName().toString();
+                Matcher markerMatcher = ORPHANED_TEMP_DELETE_MARKER.matcher(fileName);
+                if (markerMatcher.matches()) {
+                    cleanupOrphanedTempDeleteMarker(buildDirPath, entry, markerMatcher.group(1));
+                    continue;
+                }
+                Matcher dirMatcher = ORPHANED_TEMP_BUILD_DIR.matcher(fileName);
+                if (!dirMatcher.matches()) {
+                    continue;
+                }
+                String buildNumber = dirMatcher.group(1);
+                if (!isPositiveInt(buildNumber)) {
+                    continue;
+                }
+                if (Files.exists(buildDirPath.resolve(buildNumber), LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                if (Util.isSymlink(entry) || !Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                if (Run.isTempDeleteInProgress(entry)) {
+                    continue;
+                }
+                Path marker = Run.tempDeleteMarkerFor(entry);
+                boolean hasMarker = Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) && !Util.isSymlink(marker);
+                Path buildXml = entry.resolve("build.xml");
+                boolean hasBuildXml = Files.isRegularFile(buildXml, LinkOption.NOFOLLOW_LINKS) && !Util.isSymlink(buildXml);
+                if (!hasMarker && !hasBuildXml) {
+                    continue;
+                }
+                try {
+                    PathRemover.newSimpleRemover().forceRemoveRecursive(entry);
+                    if (hasMarker && !Files.exists(entry, LinkOption.NOFOLLOW_LINKS) && Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) {
+                        if (Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) && !Util.isSymlink(marker)) {
+                            Files.deleteIfExists(marker);
+                        } else {
+                            LOGGER.log(Level.WARNING, "Refusing to remove non-regular temporary build deletion marker {0}", marker);
+                        }
+                    }
+                    LOGGER.log(Level.INFO, "Removed orphaned temporary build directory {0}", entry);
+                } catch (IOException | RuntimeException e) {
+                    LOGGER.log(Level.WARNING, "Failed to remove orphaned temporary build directory " + entry, e);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Failed to scan build directory for orphaned temporary directories: " + buildDirPath, e);
+        }
+    }
+
+    private static void cleanupOrphanedTempDeleteMarker(@NonNull Path buildDirPath, @NonNull Path marker, @NonNull String buildNumber) {
+        if (!isPositiveInt(buildNumber)) {
+            return;
+        }
+        if (Files.exists(buildDirPath.resolve(buildNumber), LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        if (Util.isSymlink(marker) || !Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        Path tmpDir = buildDirPath.resolve('.' + buildNumber);
+        if (Run.isTempDeleteInProgress(tmpDir)) {
+            return;
+        }
+        if (!Files.exists(tmpDir, LinkOption.NOFOLLOW_LINKS)) {
+            try {
+                Files.deleteIfExists(marker);
+                LOGGER.log(Level.INFO, "Removed stale temporary build deletion marker {0}", marker);
+            } catch (IOException | RuntimeException e) {
+                LOGGER.log(Level.WARNING, "Failed to remove stale temporary build deletion marker " + marker, e);
+            }
+        }
+    }
+
+    private static boolean isPositiveInt(@NonNull String value) {
+        try {
+            return Integer.parseInt(value) > 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     private static final HexStringConfidentialKey SERVER_COOKIE = new HexStringConfidentialKey(Job.class, "serverCookie", 16);
