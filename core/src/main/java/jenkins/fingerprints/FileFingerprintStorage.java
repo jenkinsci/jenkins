@@ -39,6 +39,7 @@ import hudson.util.AtomicFileWriter;
 import java.io.BufferedWriter;
 import java.io.EOFException;
 import java.io.File;
+import java.io.FileFilter;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.DirectoryStream;
@@ -257,9 +258,9 @@ public class FileFingerprintStorage extends FingerprintStorage {
         File[] files1 = root.listFiles(f -> f.isDirectory() && f.getName().length() == 2);
         if (files1 != null) {
             for (File file1 : files1) {
-                File[] files2 = file1.listFiles(f -> f.isDirectory() && f.getName().length() == 2);
+                File[] files2 = listFiles(file1, f -> f.isDirectory() && f.getName().length() == 2, taskListener);
                 for (File file2 : files2) {
-                    File[] files3 = file2.listFiles(f -> f.isFile() && FINGERPRINT_FILE_PATTERN.matcher(f.getName()).matches());
+                    File[] files3 = listFiles(file2, f -> f.isFile() && FINGERPRINT_FILE_PATTERN.matcher(f.getName()).matches(), taskListener);
                     for (File file3 : files3) {
                         if (cleanFingerprint(file3, taskListener))
                             numFiles++;
@@ -271,6 +272,18 @@ public class FileFingerprintStorage extends FingerprintStorage {
         }
 
         taskListener.getLogger().println("Cleaned up " + numFiles + " records");
+    }
+
+    /**
+     * Lists a directory, treating one that can't be listed as empty so that the others are still cleaned up.
+     */
+    private static @NonNull File[] listFiles(File dir, FileFilter filter, TaskListener listener) {
+        File[] files = dir.listFiles(filter);
+        if (files == null) {
+            listener.error("Failed to list " + dir);
+            return new File[0];
+        }
+        return files;
     }
 
     private boolean cleanFingerprint(File fingerprintFile, TaskListener listener) {

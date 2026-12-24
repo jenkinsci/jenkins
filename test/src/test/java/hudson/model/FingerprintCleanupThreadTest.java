@@ -26,6 +26,7 @@ package hudson.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
@@ -41,11 +42,14 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import jenkins.fingerprints.FileFingerprintStorage;
 import jenkins.fingerprints.FingerprintStorage;
@@ -54,6 +58,9 @@ import jenkins.fingerprints.GlobalFingerprintConfiguration;
 import jenkins.model.FingerprintFacet;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
@@ -197,6 +204,46 @@ public class FingerprintCleanupThreadTest {
 
         assertThat(Fingerprint.load(localFingerprintId), is(not(nullValue())));
         assertThat(Fingerprint.load(externalFingerprintId), is(not(nullValue())));
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28243")
+    @ParameterizedTest
+    @CsvSource({"aa/11, bb/11, cc/11, 1", "aa/11, aa/22, aa/33, 2"})
+    void continuesPastDirectoryThatCannotBeListed(String first, String second, String third, int depth) throws IOException {
+        createTestDir();
+        Path fingerprintsPath = tempDirectory.resolve(FileFingerprintStorage.FINGERPRINTS_DIR_NAME);
+        List<Path> files = new ArrayList<>();
+        for (String dir : List.of(first, second, third)) {
+            Path file = Files.createDirectories(fingerprintsPath.resolve(dir)).resolve("0123456789012345678901234567.xml");
+            files.add(Files.createFile(file));
+        }
+        List<File> loaded = new ArrayList<>();
+        // A directory can't be made unreadable on every platform, but one that is gone can't be listed either
+        FileFingerprintStorage storage = new TestFileFingerprintStorage(new TestFingerprint(false)) {
+            @Override
+            protected Fingerprint loadFingerprint(File fingerprintFile) {
+                if (loaded.isEmpty()) {
+                    Path other = files.stream().filter(f -> !f.equals(fingerprintFile.toPath())).findFirst().orElseThrow();
+                    try {
+                        Util.deleteRecursive(fingerprintsPath.resolve(fingerprintsPath.relativize(other).subpath(0, depth)).toFile());
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
+                loaded.add(fingerprintFile);
+                return super.loadFingerprint(fingerprintFile);
+            }
+        };
+        TestTaskListener testTaskListener = new TestTaskListener();
+        storage.iterateAndCleanupFingerprints(testTaskListener);
+
+        String logOutput = testTaskListener.outputStream.toString(Charset.defaultCharset());
+        assertThat(logOutput, containsString("Failed to list"));
+        assertThat(logOutput, containsString("Cleaned up 2 records"));
+        assertThat(loaded, hasSize(2));
+        for (Path file : files) {
+            assertFalse(Files.exists(file), file + " should have been cleaned up");
+        }
     }
 
     private void configureLocalTestStorage(Fingerprint fingerprint) {
