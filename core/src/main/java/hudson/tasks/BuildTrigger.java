@@ -360,7 +360,7 @@ public class BuildTrigger extends Recorder implements DependencyDeclarer {
      */
     private Object readResolve() {
         if (childProjects == null)
-            return childProjects = "";
+            childProjects = "";
         return this;
     }
 
