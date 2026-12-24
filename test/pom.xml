@@ -58,6 +58,11 @@ THE SOFTWARE.
     <dependencies>
       <dependency>
         <groupId>org.jenkins-ci.main</groupId>
+        <artifactId>jenkins-test-harness</artifactId>
+        <version>2601.v44563596cda_8</version>
+      </dependency>
+      <dependency>
+        <groupId>org.jenkins-ci.main</groupId>
         <artifactId>jenkins-bom</artifactId>
         <version>${project.version}</version>
         <type>pom</type>
