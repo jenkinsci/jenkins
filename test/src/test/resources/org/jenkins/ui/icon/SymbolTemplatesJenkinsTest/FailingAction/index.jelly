@@ -1,0 +1,9 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout">
+  <l:layout title="Failing page">
+    <l:main-panel>
+      <l:icon src="symbol-flask" class="icon-md"/>
+      <j:invoke on="${it}" method="fail"/>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>

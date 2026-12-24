@@ -4,6 +4,7 @@ import {
   hydrateSymbolTemplates,
   observeSymbolTemplates,
 } from "@/components/symbol-templates";
+import { rememberEntries, updateEntries } from "@/pages/project/build-entries";
 
 const TEMPLATE_ID = "jenkins-symbol-4-core-settings";
 const RAW_SVG =
@@ -154,5 +155,99 @@ describe("symbol-templates", () => {
     } finally {
       observer?.disconnect();
     }
+  });
+
+  it("hoists canonical template to document.body so removing its fragment keeps definitions", async () => {
+    const observer = observeSymbolTemplates(document.body);
+    try {
+      const fragment = document.createElement("div");
+      fragment.id = "removable-fragment";
+      fragment.innerHTML = `
+        <svg data-symbol-template="${TEMPLATE_ID}" aria-hidden="true" id="frag-icon"></svg>
+        <template id="${TEMPLATE_ID}">${RAW_SVG}</template>
+      `;
+      document.body.appendChild(fragment);
+      await Promise.resolve();
+
+      const canonical = document.getElementById(TEMPLATE_ID);
+      expect(canonical).not.toBeNull();
+      expect(canonical.parentElement).toBe(document.body);
+
+      fragment.remove();
+      expect(document.getElementById(TEMPLATE_ID)).toBe(canonical);
+
+      // A later placeholder inserted in another fragment still hydrates cleanly
+      const later = document.createElement("div");
+      later.innerHTML = `
+        <svg data-symbol-template="${TEMPLATE_ID}" aria-hidden="true" id="later-icon"></svg>
+        <template id="${TEMPLATE_ID}">${RAW_SVG}</template>
+      `;
+      document.body.appendChild(later);
+      await Promise.resolve();
+
+      const laterIcon = document.getElementById("later-icon");
+      expect(laterIcon.hasAttribute("data-symbol-template")).toBe(false);
+      expect(laterIcon.querySelectorAll("path")).toHaveLength(1);
+      expect(
+        document.querySelectorAll(`template[id="${TEMPLATE_ID}"]`),
+      ).toHaveLength(1);
+      expect(document.getElementById(TEMPLATE_ID).parentElement).toBe(
+        document.body,
+      );
+    } finally {
+      observer?.disconnect();
+    }
+  });
+
+  it("matches Symbol.get() attribute order so Recent-tab rows are not replaced on refresh", () => {
+    const inlineSvg =
+      '<svg class="icon-sm" id="row-icon" tooltip="Tip" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true"><path d="M0 0h10v10H0z"></path></svg>';
+
+    const container = document.createElement("div");
+    container.innerHTML = `
+      <div class="entries">
+        <div page-entry-id="e1">
+          <div class="app-build-item">
+            <div class="icon-cell"><svg data-symbol-template="${TEMPLATE_ID}" aria-hidden="true" tooltip="Tip" id="row-icon" class="icon-sm"></svg></div>
+          </div>
+        </div>
+      </div>
+      <template id="${TEMPLATE_ID}">${RAW_SVG}</template>
+    `;
+    document.body.appendChild(container);
+
+    hydrateSymbolTemplates(document);
+
+    const hydratedSvg = document.getElementById("row-icon");
+    const expected = document.createElement("template");
+    expected.innerHTML = inlineSvg;
+    expect(hydratedSvg.outerHTML).toBe(
+      expected.content.firstElementChild.outerHTML,
+    );
+
+    rememberEntries(container);
+    const originalCell = container.querySelector(".icon-cell");
+    const inserted = updateEntries(
+      container,
+      `<div class="entries"><div page-entry-id="e1"><div class="app-build-item"><div class="icon-cell">${inlineSvg}</div></div></div></div>`,
+    );
+    expect(inserted).toHaveLength(0);
+    expect(container.querySelector(".icon-cell")).toBe(originalCell);
+  });
+
+  it("preserves instance class and custom attributes when source template also has attributes", () => {
+    document.body.innerHTML = `
+      <svg data-symbol-template="tpl-extra" aria-hidden="false" data-custom="keep" tooltip="Tip" id="custom-id" class="instance-cls"></svg>
+      <template id="tpl-extra"><svg xmlns="http://www.w3.org/2000/svg" class="source-cls" viewBox="0 0 24 24" aria-hidden="true"><path d="M0 0"></path></svg></template>
+    `;
+
+    hydrateSymbolTemplates(document);
+
+    const icon = document.getElementById("custom-id");
+    expect(icon.getAttribute("class")).toBe("instance-cls");
+    expect(icon.getAttribute("aria-hidden")).toBe("false");
+    expect(icon.getAttribute("data-custom")).toBe("keep");
+    expect(icon.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(icon.getAttribute("tooltip")).toBe("Tip");
   });
 });

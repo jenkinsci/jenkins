@@ -26,6 +26,7 @@ package org.jenkins.ui.icon;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Functions;
 import hudson.Util;
 import java.nio.charset.StandardCharsets;
@@ -94,6 +95,7 @@ public class IconSet {
 
     /**
      * Enables per-request symbol {@code <template>} deduplication for {@code l:icon}.
+     * Replaces any stale registry left behind by an earlier aborted render on the same request.
      *
      * @return {@code true} if this call owns the registry and must call {@link #flushSymbolTemplates()}
      */
@@ -104,11 +106,26 @@ public class IconSet {
     }
 
     static boolean enableSymbolTemplates(@CheckForNull StaplerRequest2 request) {
-        if (request == null || request.getAttribute(SYMBOL_TEMPLATES_ATTR) != null) {
+        if (request == null) {
             return false;
         }
         request.setAttribute(SYMBOL_TEMPLATES_ATTR, new LinkedHashMap<String, String>());
         return true;
+    }
+
+    /**
+     * Clears any per-request symbol template registry without emitting {@code <template>} elements.
+     */
+    @SuppressWarnings("unused")
+    @Restricted(NoExternalUse.class)
+    public static void clearSymbolTemplates() {
+        clearSymbolTemplates(Stapler.getCurrentRequest2());
+    }
+
+    static void clearSymbolTemplates(@CheckForNull StaplerRequest2 request) {
+        if (request != null) {
+            request.removeAttribute(SYMBOL_TEMPLATES_ATTR);
+        }
     }
 
     /**
@@ -121,6 +138,10 @@ public class IconSet {
         return renderSymbolOrPlaceholder(Stapler.getCurrentRequest2(), name, title, tooltip, htmlTooltip, classes, pluginName, id);
     }
 
+    @SuppressFBWarnings(
+            value = "POTENTIAL_XML_INJECTION",
+            justification = "templateId only contains [A-Za-z0-9_-] or lowercase hex; user-facing attributes are escaped via Util.xmlEscape and Functions.htmlAttributeEscape."
+    )
     static String renderSymbolOrPlaceholder(@CheckForNull StaplerRequest2 request, String name, String title, String tooltip, String htmlTooltip, String classes, String pluginName, String id) {
         Map<String, String> templates = getSymbolTemplates(request);
         if (templates == null) {
@@ -167,6 +188,10 @@ public class IconSet {
         return flushSymbolTemplates(Stapler.getCurrentRequest2());
     }
 
+    @SuppressFBWarnings(
+            value = "POTENTIAL_XML_INJECTION",
+            justification = "Keys are restricted template IDs from toTemplateId; values are trusted SVG XML returned by Symbol.get()."
+    )
     static String flushSymbolTemplates(@CheckForNull StaplerRequest2 request) {
         Map<String, String> templates = getSymbolTemplates(request);
         if (request == null || templates == null) {
