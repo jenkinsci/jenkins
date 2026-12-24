@@ -150,8 +150,8 @@ public abstract class Actionable extends AbstractModelObject implements ModelObj
             .thenComparing(e -> Objects.requireNonNullElse(e.getDisplayName(), ""));
 
     @Restricted(NoExternalUse.class)
-    public static boolean isAppBarAction(Action action) {
-        if (action instanceof Tab) {
+    public static boolean isAppBarAction(@Nullable Action action) {
+        if (action == null || action instanceof Tab) {
             return false;
         }
 
