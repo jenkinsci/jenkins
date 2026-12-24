@@ -97,8 +97,6 @@ class IconSetTest {
     void renderSymbolOrPlaceholder_deduplicatesAndPreservesInstanceAttributes() {
         StaplerRequest2 request = stubRequest();
         assertThat(IconSet.enableSymbolTemplates(request), is(true));
-        // Nested enable call does not take ownership
-        assertThat(IconSet.enableSymbolTemplates(request), is(false));
 
         String first = IconSet.renderSymbolOrPlaceholder(request, "download", "First", "Tip 1", "", "icon-sm", "", "id-1");
         String second = IconSet.renderSymbolOrPlaceholder(request, "download", "", "Ignored", "<b>HTML</b>", "icon-lg", "", "id-2");
@@ -125,6 +123,35 @@ class IconSetTest {
 
         String placeholder = IconSet.renderSymbolOrPlaceholder(request, "download", "", "", "", "icon-sm", "", "");
         assertThat(placeholder, not(containsString("tooltip")));
+    }
+
+    @Test
+    void enableSymbolTemplates_replacesStaleRegistryFromAbortedRender() {
+        StaplerRequest2 request = stubRequest();
+        assertThat(IconSet.enableSymbolTemplates(request), is(true));
+        IconSet.renderSymbolOrPlaceholder(request, "settings", "", "", "", "", "", "");
+
+        // Error-page redispatch calls enableSymbolTemplates again on the same request
+        assertThat(IconSet.enableSymbolTemplates(request), is(true));
+        IconSet.renderSymbolOrPlaceholder(request, "download", "", "", "", "", "", "");
+
+        String flushed = IconSet.flushSymbolTemplates(request);
+        assertThat(flushed, containsString("<template id=\"" + IconSet.toTemplateId("core", "download") + "\">"));
+        assertThat(flushed, not(containsString(IconSet.toTemplateId("core", "settings"))));
+    }
+
+    @Test
+    void clearSymbolTemplates_removesRegistryWithoutFlushing() {
+        StaplerRequest2 request = stubRequest();
+        IconSet.enableSymbolTemplates(request);
+        IconSet.renderSymbolOrPlaceholder(request, "settings", "", "", "", "", "", "");
+
+        IconSet.clearSymbolTemplates(request);
+
+        String inline = IconSet.renderSymbolOrPlaceholder(request, "download", "", "Tip", "", "cls", "", "");
+        assertThat(inline, not(containsString("data-symbol-template")));
+        assertThat(inline, containsString("tooltip=\"Tip\""));
+        assertThat(IconSet.flushSymbolTemplates(request), is(""));
     }
 
     @Test

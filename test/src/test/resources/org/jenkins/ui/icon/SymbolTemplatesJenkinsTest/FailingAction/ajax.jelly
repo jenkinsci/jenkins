@@ -1,0 +1,8 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout">
+  <l:ajax>
+    <div id="ajax-root">
+      <l:icon src="symbol-settings" class="icon-md"/>
+    </div>
+  </l:ajax>
+</j:jelly>

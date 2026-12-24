@@ -2,6 +2,8 @@ import behaviorShim from "@/util/behavior-shim";
 
 const SELECTOR = "svg[data-symbol-template]";
 const TEMPLATE_SELECTOR = 'template[id^="jenkins-symbol-"]';
+// Match Symbol.get() attribute insertion order so hydrated outerHTML matches inline SVGs
+const INSTANCE_ATTR_ORDER = ["class", "id", "data-html-tooltip", "tooltip"];
 
 /**
  * Finds the <template> matching the given ID, preferring the provided root
@@ -37,15 +39,45 @@ export function hydrateSymbol(element, root = document) {
     return;
   }
 
-  for (const attr of source.attributes) {
-    if (!element.hasAttribute(attr.name)) {
-      element.setAttribute(attr.name, attr.value);
+  const existing = new Map(
+    Array.from(element.attributes, (attr) => [attr.name, attr.value]),
+  );
+  existing.delete("data-symbol-template");
+
+  const next = new Map();
+  for (const name of INSTANCE_ATTR_ORDER) {
+    if (existing.has(name)) {
+      next.set(name, existing.get(name));
+      existing.delete(name);
     }
   }
-  element.replaceChildren(
-    ...Array.from(source.childNodes, (node) => node.cloneNode(true)),
-  );
-  element.removeAttribute("data-symbol-template");
+  for (const attr of source.attributes) {
+    if (!next.has(attr.name)) {
+      next.set(
+        attr.name,
+        existing.has(attr.name) ? existing.get(attr.name) : attr.value,
+      );
+      existing.delete(attr.name);
+    }
+  }
+  for (const [name, value] of existing) {
+    next.set(name, value);
+  }
+
+  for (const attr of Array.from(element.attributes)) {
+    element.removeAttribute(attr.name);
+  }
+  for (const [name, value] of next) {
+    element.setAttribute(name, value);
+  }
+  // Avoid spread syntax (`...`) and replaceChildren for HtmlUnit compatibility
+  while (element.firstChild) {
+    element.removeChild(element.firstChild);
+  }
+  const children = Array.from(source.childNodes);
+  for (let i = 0; i < children.length; i++) {
+    element.appendChild(children[i].cloneNode(true));
+  }
 }
 
 /**
@@ -57,8 +89,9 @@ export function hydrateSymbolTemplates(root = document) {
 }
 
 /**
- * Removes duplicate symbol <template> elements introduced by AJAX fragments
- * once hydration has run, keeping the DOM free of duplicate IDs.
+ * Ensures one canonical symbol <template> sits directly under document.body and
+ * removes duplicate copies so deleting an AJAX fragment never drops definitions
+ * needed by remaining placeholders.
  * @param {Element} root
  */
 function deduplicateTemplates(root) {
@@ -66,11 +99,21 @@ function deduplicateTemplates(root) {
     ? [root]
     : Array.from(root.querySelectorAll(TEMPLATE_SELECTOR));
   for (const tpl of candidates) {
-    const matches = document.querySelectorAll(
-      `template[id="${CSS.escape(tpl.id)}"]`,
+    if (!tpl.id || !tpl.isConnected) {
+      continue;
+    }
+    const matches = Array.from(
+      document.querySelectorAll(`template[id="${CSS.escape(tpl.id)}"]`),
     );
-    if (matches.length > 1) {
-      tpl.remove();
+    const canonical =
+      matches.find((el) => el.parentElement === document.body) ?? matches[0];
+    if (canonical && canonical.parentElement !== document.body) {
+      document.body.appendChild(canonical);
+    }
+    for (const match of matches) {
+      if (match !== canonical) {
+        match.remove();
+      }
     }
   }
 }

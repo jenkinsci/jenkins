@@ -67,7 +67,6 @@ THE SOFTWARE.
     </st:attribute>
   </st:documentation>
 <l:view contentType="text/html;charset=UTF-8">
-<j:invokeStatic var="symbolTemplatesOwner" className="org.jenkins.ui.icon.IconSet" method="enableSymbolTemplates" />
 <st:setHeader name="Expires" value="0" />
 <st:setHeader name="Cache-Control" value="no-cache,no-store,must-revalidate" />
 <st:setHeader name="X-Hudson-Theme" value="default" />
@@ -110,6 +109,7 @@ THE SOFTWARE.
         data-unit-test="${h.isUnitTest}">
     ${h.checkPermission(it,permission)}
     ${h.checkAnyPermission(it, permissions)}
+    <j:invokeStatic var="symbolTemplatesOwner" className="org.jenkins.ui.icon.IconSet" method="enableSymbolTemplates" />
 
     <title>${h.appendIfNotNull(title, ' - Jenkins', 'Jenkins')}</title>
 

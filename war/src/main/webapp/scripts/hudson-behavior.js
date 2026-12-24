@@ -1087,10 +1087,17 @@ function renderOnDemand(e, callback, noBehaviour) {
       if (
         n.tagName === "TEMPLATE" &&
         n.id &&
-        n.id.startsWith("jenkins-symbol-") &&
-        document.getElementById(n.id)
+        n.id.startsWith("jenkins-symbol-")
       ) {
-        n.remove();
+        var existingTpl = document.getElementById(n.id);
+        if (!existingTpl) {
+          document.body.appendChild(n);
+        } else {
+          if (existingTpl.parentElement !== document.body) {
+            document.body.appendChild(existingTpl);
+          }
+          n.remove();
+        }
         continue;
       }
       e.parentNode.insertBefore(n, e);
@@ -1968,8 +1975,11 @@ function refreshPart(id, url) {
             div
               .querySelectorAll(':scope > template[id^="jenkins-symbol-"]')
               .forEach(function (tpl) {
-                if (!document.getElementById(tpl.id)) {
+                var existingTpl = document.getElementById(tpl.id);
+                if (!existingTpl) {
                   document.body.appendChild(tpl);
+                } else if (existingTpl.parentElement !== document.body) {
+                  document.body.appendChild(existingTpl);
                 }
               });
 
