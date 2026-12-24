@@ -255,6 +255,8 @@ THE SOFTWARE.
                                                 data-dropdown-confirmation-url="${rootURL}/updateCenter/plugin/${p.shortName}/downgrade"/>
                                     </j:otherwise>
                                   </j:choose>
+                                </j:if>
+                                <j:if test="${issueTrackerReportUrl != null or p.downgradable}">
                                   <dd:separator/>
                                 </j:if>
                                 <j:choose>
