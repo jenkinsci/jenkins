@@ -565,10 +565,12 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                             // Only for the built-in strategy, as a subclass may expand archives elsewhere.
                             if (strategy.getClass() == ClassicPluginStrategy.class && firstInspection != null) {
                                 ClassicPluginStrategy classic = (ClassicPluginStrategy) strategy;
+                                TaskGraphBuilder expansions = new TaskGraphBuilder();
                                 for (File arc : classic.getArchivesToExpandAhead(archives)) {
-                                    firstInspection.requires(g.notFatal().attains(PLUGINS_LISTED)
+                                    firstInspection.requires(expansions.notFatal().attains(PLUGINS_LISTED)
                                             .add("Expanding plugin " + arc, session1 -> classic.expandAhead(arc)));
                                 }
+                                session.addAll(expansions.discoverTasks(session));
                             }
 
                             session.addAll(g.discoverTasks(session));

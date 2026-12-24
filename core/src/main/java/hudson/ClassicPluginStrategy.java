@@ -46,6 +46,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -474,8 +475,8 @@ public class ClassicPluginStrategy implements PluginStrategy {
      * Selects the archives that {@link #expandAhead} can expand at the same time as each other and before
      * any plugin is inspected: archives whose expansion directory does not overlap a listed plugin or the
      * expansion directory of another archive, and that are not expanded already.
-     * Paths are compared both as given and canonically, ignoring case.
-     * No archive is selected if a path is invalid or cannot be made canonical, or if a linked plugin or a plugin directory
+     * Paths are compared both as given and resolved, ignoring case.
+     * No archive is selected if a path is invalid or cannot be resolved, or if a linked plugin or a plugin directory
      * is listed, as when developing a plugin: those can refer to files anywhere.
      */
     List<File> getArchivesToExpandAhead(Collection<File> archives) {
@@ -507,14 +508,32 @@ public class ClassicPluginStrategy implements PluginStrategy {
     }
 
     /**
-     * The path as given and the canonical path, in lower case, so that a symbolic link is compared both
-     * where it is and where it points, and paths differing only in case are taken as the same,
-     * as they are on some file systems.
+     * The path as given, the real path of where it is and the real path of where it points, in lower case,
+     * so that a symbolic link or junction is compared both where it is and where it points, whichever of its
+     * ancestors are links too, and paths differing only in case are taken as the same, as they are on some file systems.
      */
     private static List<String> comparablePaths(File file) throws IOException {
-        return List.of(
-                file.toPath().toAbsolutePath().normalize().toString().toLowerCase(Locale.ROOT),
-                file.getCanonicalPath().toLowerCase(Locale.ROOT));
+        Path path = Util.fileToPath(file).toAbsolutePath().normalize();
+        List<String> paths = new ArrayList<>();
+        paths.add(path.toString().toLowerCase(Locale.ROOT));
+        Path parent = path.getParent();
+        if (parent != null) {
+            paths.add(realPath(parent).resolve(path.getFileName()).toString().toLowerCase(Locale.ROOT));
+        }
+        paths.add(realPath(path).toString().toLowerCase(Locale.ROOT));
+        return paths;
+    }
+
+    /**
+     * The real path of a file, or for a file that does not exist, the real path of its closest existing ancestor
+     * followed by the rest of the path.
+     */
+    private static Path realPath(Path path) throws IOException {
+        if (Files.exists(path)) {
+            return path.toRealPath();
+        }
+        Path parent = path.getParent();
+        return parent == null ? path : realPath(parent).resolve(path.getFileName());
     }
 
     private static boolean overlap(List<String> paths, List<String> others) {

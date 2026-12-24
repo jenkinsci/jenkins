@@ -38,8 +38,11 @@ import static org.mockito.Mockito.when;
 import hudson.util.VersionNumber;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import jenkins.plugins.DetachedPluginsUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -174,6 +177,48 @@ class ClassicPluginStrategyTest {
         assertThat(strategy.getArchivesToExpandAhead(
                         List.of(insideEpsilon, linkInsideEta, alpha, gamma, gammaThroughAlias, delta, deltaOtherCase, epsilon, eta)),
                 containsInAnyOrder(alpha));
+    }
+
+    @Test
+    void archivesAreNotExpandedAheadOverALinkReachedThroughALinkedDirectory(@TempDir File root) throws IOException {
+        File plugins = Files.createDirectory(root.toPath().resolve("plugins")).toFile();
+        File workDir = Files.createDirectory(root.toPath().resolve("work")).toFile();
+        File alpha = Files.createFile(plugins.toPath().resolve("alpha.jpi")).toFile();
+        File betaThroughAlias;
+        try {
+            Files.createSymbolicLink(Files.createDirectory(workDir.toPath().resolve("alpha")).resolve("beta.jpi"),
+                    Files.createFile(Files.createDirectory(root.toPath().resolve("outside")).resolve("beta.jpi")));
+            File alias = Files.createSymbolicLink(root.toPath().resolve("alias"), workDir.toPath()).toFile();
+            betaThroughAlias = new File(alias, "alpha/beta.jpi");
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "needs symbolic links");
+            return;
+        }
+
+        PluginManager pluginManager = mock(PluginManager.class);
+        when(pluginManager.getWorkDir()).thenReturn(workDir);
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
+
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, betaThroughAlias)), containsInAnyOrder(betaThroughAlias));
+    }
+
+    @Test
+    void archivesExpandedAheadAreNotExpandedAgain(@TempDir File plugins, @TempDir File workDir) throws IOException {
+        File alpha = plugins.toPath().resolve("alpha.jpi").toFile();
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(alpha.toPath()))) {
+            zip.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zip.write("Manifest-Version: 1.0\r\nShort-Name: alpha\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+        }
+        File corrupt = Files.writeString(plugins.toPath().resolve("beta.jpi"), "not an archive").toFile();
+
+        PluginManager pluginManager = mock(PluginManager.class);
+        when(pluginManager.getWorkDir()).thenReturn(workDir);
+        ClassicPluginStrategy strategy = new ClassicPluginStrategy(pluginManager);
+        strategy.expandAhead(alpha);
+        strategy.expandAhead(corrupt);
+
+        assertTrue(new File(workDir, "alpha/META-INF/MANIFEST.MF").isFile());
+        assertThat(strategy.getArchivesToExpandAhead(List.of(alpha, corrupt)), containsInAnyOrder(corrupt));
     }
 
     private DetachedPlugin findPlugin(String shortName, List<DetachedPlugin> list) {
