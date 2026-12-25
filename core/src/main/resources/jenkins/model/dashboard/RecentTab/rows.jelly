@@ -44,7 +44,9 @@ THE SOFTWARE.
       <div class="jenkins-item-list__item" page-entry-id="${run.externalizableId}">
         <div class="app-build-item app-build-item--columns">
           <div class="app-build-item__column app-build-item__column--primary">
-            <a class="app-build-item__icon" href="${rootURL}/${run.url}console" tooltip="${run.iconColor.description}">
+            <a class="app-build-item__icon" href="${rootURL}/${run.url}console" tooltip="${run.iconColor.description}"
+               data-build-progress="${run.building ? attrs.executor.progress : null}"
+               data-build-progress-key="${run.url}">
               <l:icon src="symbol-status-${run.iconColor.iconName}" alt="${run.iconColor.description}" />
             </a>
             <div class="jenkins-item-list__item__details" href="${rootURL}/${run.url}">

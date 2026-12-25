@@ -148,8 +148,8 @@ public abstract class Actionable extends AbstractModelObject implements ModelObj
     static final Comparator<Action> APP_BAR_ORDER = Comparator.comparingInt((Action e) -> e.getGroup().getOrder())
             .thenComparing(e -> Objects.requireNonNullElse(e.getDisplayName(), ""));
 
-    static boolean isAppBarAction(Action action) {
-        if (action instanceof Tab) {
+    static boolean isAppBarAction(@Nullable Action action) {
+        if (action == null || action instanceof Tab) {
             return false;
         }
 
