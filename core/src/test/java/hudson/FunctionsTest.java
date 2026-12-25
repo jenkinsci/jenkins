@@ -407,6 +407,10 @@ class FunctionsTest {
             assertEquals("1.00 MiB", Functions.humanReadableByteSize(1048576));
             assertEquals("1.50 GiB", Functions.humanReadableByteSize(1610612700));
             assertEquals("1.50 TiB", Functions.humanReadableByteSize(1649267441664L));
+            assertEquals("1023.99 KiB", Functions.humanReadableByteSize(1048570));
+            assertEquals("1.00 MiB", Functions.humanReadableByteSize(1048575));
+            assertEquals("1.00 GiB", Functions.humanReadableByteSize(1073741823));
+            assertEquals("1.00 TiB", Functions.humanReadableByteSize(1099511627775L));
         } finally {
             Locale.setDefault(defaultLocale);
         }
