@@ -24,6 +24,7 @@ THE SOFTWARE.
 
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:f="/lib/form">
+  <st:adjunct includes="hudson.tasks.ArtifactArchiver.unarchivable-artifacts"/>
 	<f:entry title="${%Files to archive}" field="artifacts">
 	  <f:textbox />
 	</f:entry>
@@ -37,8 +38,14 @@ THE SOFTWARE.
     <f:entry field="onlyIfSuccessful">
       <f:checkbox title="${%onlyIfSuccessful}" />
     </f:entry>
-    <f:entry field="skipFailedArchive">
-      <f:checkbox title="${%skipFailedArchive}" />
+    <f:entry field="handleUnarchivableArtifacts">
+      <f:checkbox title="${%handleUnarchivableArtifacts}" class="unarchivable-artifacts-toggle" />
+    </f:entry>
+    <f:entry field="doNotFailOnUnarchivableArtifacts" class="unarchivable-artifacts-suboption jenkins-!-margin-left-2 ${instance.handleUnarchivableArtifacts ? '' : 'jenkins-hidden'}">
+      <f:checkbox title="${%doNotFailOnUnarchivableArtifacts}" />
+    </f:entry>
+    <f:entry field="doNotWarnOnUnarchivableArtifacts" class="unarchivable-artifacts-suboption jenkins-!-margin-left-2 ${instance.handleUnarchivableArtifacts ? '' : 'jenkins-hidden'}">
+      <f:checkbox title="${%doNotWarnOnUnarchivableArtifacts}" />
     </f:entry>
     <f:entry field="fingerprint">
       <f:checkbox title="${%Fingerprint all archived artifacts}" />

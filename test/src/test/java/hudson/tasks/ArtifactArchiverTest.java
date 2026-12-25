@@ -357,6 +357,18 @@ class ArtifactArchiverTest {
         assertEquals("{artifacts=*.txt, excludes=README.txt}", DescribableModel.uninstantiate_(aa).toString()); // TreeMap, so attributes will be sorted
     }
 
+    @Test
+    void configRoundTripUnarchivableArtifacts() throws Exception {
+        ArtifactArchiver aa = new ArtifactArchiver("*.txt");
+        aa.setHandleUnarchivableArtifacts(true);
+        aa.setDoNotFailOnUnarchivableArtifacts(true);
+        aa.setDoNotWarnOnUnarchivableArtifacts(true);
+        aa = j.configRoundtrip(aa);
+        assertTrue(aa.isHandleUnarchivableArtifacts());
+        assertTrue(aa.isDoNotFailOnUnarchivableArtifacts());
+        assertTrue(aa.isDoNotWarnOnUnarchivableArtifacts());
+    }
+
     static class CreateDefaultExcludesArtifact extends TestBuilder {
         @Override
         public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws IOException, InterruptedException {
@@ -520,33 +532,68 @@ class ArtifactArchiverTest {
     }
 
     @Test
-    void archiveNotReadableSkipsFailedFiles() throws Exception {
+    void archiveNotReadableReportsWarningAndFailsByDefault() throws Exception {
         assumeFalse(Functions.isWindows()); // No permission support
 
-        final String READABLE = "readable";
-        final String UNREADABLE = "unreadable";
-        DumbSlave slave = j.createOnlineSlave(Label.get("target"));
+        ArtifactArchiver aa = new ArtifactArchiver("readable, unreadable");
+        aa.setHandleUnarchivableArtifacts(true);
 
+        FreeStyleBuild build = j.buildAndAssertStatus(Result.FAILURE, archiveNotReadableProject(aa));
+        assumeFalse(new File(build.getWorkspace().child("unreadable").getRemote()).canRead(), "unreadable should not be readable by " + System.getProperty("user.name"));
+        assertEquals(Collections.emptyList(), build.getArtifacts());
+        assertNotNull(build.getAction(ArtifactArchiver.UnarchivableArtifactsAction.class), "warning expected on the build status page");
+    }
+
+    @Test
+    void archiveNotReadableSkipsFailedFilesWhenAllowed() throws Exception {
+        assumeFalse(Functions.isWindows()); // No permission support
+
+        ArtifactArchiver aa = new ArtifactArchiver("readable, unreadable");
+        aa.setHandleUnarchivableArtifacts(true);
+        aa.setDoNotFailOnUnarchivableArtifacts(true);
+
+        FreeStyleBuild build = j.buildAndAssertSuccess(archiveNotReadableProject(aa));
+        assumeFalse(new File(build.getWorkspace().child("unreadable").getRemote()).canRead(), "unreadable should not be readable by " + System.getProperty("user.name"));
+        assertEquals(List.of("readable"), build.getArtifacts().stream().map(a -> a.relativePath).toList());
+        j.assertLogContains("Failed to archive unreadable", build);
+        assertThat("No stacktrace shown", build.getLog(31), Matchers.iterableWithSize(lessThan(30)));
+        ArtifactArchiver.UnarchivableArtifactsAction action = build.getAction(ArtifactArchiver.UnarchivableArtifactsAction.class);
+        assertNotNull(action, "warning expected on the build status page");
+        assertThat(action.getSummaryHtml(), Matchers.containsString("unreadable"));
+        assertThat(j.createWebClient().goTo(build.getUrl()).getWebResponse().getContentAsString(),
+                Matchers.containsString("Skipped artifacts that could not be archived"));
+    }
+
+    @Test
+    void archiveNotReadableDoesNotWarnWhenSuppressed() throws Exception {
+        assumeFalse(Functions.isWindows()); // No permission support
+
+        ArtifactArchiver aa = new ArtifactArchiver("readable, unreadable");
+        aa.setHandleUnarchivableArtifacts(true);
+        aa.setDoNotFailOnUnarchivableArtifacts(true);
+        aa.setDoNotWarnOnUnarchivableArtifacts(true);
+
+        FreeStyleBuild build = j.buildAndAssertSuccess(archiveNotReadableProject(aa));
+        assumeFalse(new File(build.getWorkspace().child("unreadable").getRemote()).canRead(), "unreadable should not be readable by " + System.getProperty("user.name"));
+        assertEquals(List.of("readable"), build.getArtifacts().stream().map(a -> a.relativePath).toList());
+        assertNull(build.getAction(ArtifactArchiver.UnarchivableArtifactsAction.class), "no warning expected on the build status page");
+    }
+
+    private FreeStyleProject archiveNotReadableProject(ArtifactArchiver aa) throws Exception {
+        DumbSlave slave = j.createOnlineSlave(Label.get("target"));
         FreeStyleProject p = j.createFreeStyleProject();
         p.getBuildersList().add(new TestBuilder() {
             @Override
             public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
                 FilePath ws = build.getWorkspace();
-                ws.child(READABLE).write("contents", "UTF-8");
-                ws.child(UNREADABLE).act(new RemoveReadPermission());
+                ws.child("readable").write("contents", "UTF-8");
+                ws.child("unreadable").act(new RemoveReadPermission());
                 return true;
             }
         });
-        ArtifactArchiver aa = new ArtifactArchiver(READABLE + ", " + UNREADABLE);
-        aa.setSkipFailedArchive(true);
         p.getPublishersList().add(aa);
         p.setAssignedNode(slave);
-
-        FreeStyleBuild build = j.buildAndAssertSuccess(p);
-        assumeFalse(new File(build.getWorkspace().child(UNREADABLE).getRemote()).canRead(), UNREADABLE + " should not be readable by " + System.getProperty("user.name"));
-        assertEquals(List.of(READABLE), build.getArtifacts().stream().map(a -> a.relativePath).toList());
-        j.assertLogContains("Failed to archive " + UNREADABLE, build);
-        assertThat("No stacktrace shown", build.getLog(31), Matchers.iterableWithSize(lessThan(30)));
+        return p;
     }
 
     @Test
