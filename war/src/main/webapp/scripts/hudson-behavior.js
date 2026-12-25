@@ -833,26 +833,49 @@ function registerValidator(e) {
   e = null; // avoid memory leak
 }
 
-function registerRegexpValidator(e, regexp, message) {
-  var tr = e
-    .closest(".jenkins-form-item")
-    .querySelector(".validation-error-area");
+var localValidators = new WeakMap();
+
+/**
+ * Registers a client-side validator on a form element and runs the element's
+ * client-side validation chain on init without triggering server validators or
+ * unrelated onchange handlers.
+ */
+function registerLocalValidator(e, validateFn) {
+  var formItem = e.closest(".jenkins-form-item");
+  var tr = formItem ? formItem.querySelector(".validation-error-area") : null;
   if (!tr) {
     console.warn(
       "Couldn't find the expected parent element (.setting-main) for element",
-      e.closest(".jenkins-form-item"),
+      formItem,
     );
     return;
   }
   // find the validation-error-area
   e.targetElement = tr;
+
+  var prevLocal = localValidators.get(e);
+  var runLocal = function () {
+    var set = prevLocal != null ? prevLocal.call(this) : false;
+    return validateFn.call(this, set);
+  };
+  localValidators.set(e, runLocal);
+
+  var oldOnchange = e.onchange;
+  e.onchange = function () {
+    var set = oldOnchange != null ? oldOnchange.call(this) : false;
+    return validateFn.call(this, set);
+  };
+  runLocal.call(e);
+  /* eslint-disable-next-line no-useless-assignment */
+  e = null; // avoid memory leak
+}
+
+function registerRegexpValidator(e, regexp, message) {
   var checkMessage = e.getAttribute("checkMessage");
   if (checkMessage) {
     message = checkMessage;
   }
-  var oldOnchange = e.onchange;
-  e.onchange = function () {
-    var set = oldOnchange != null ? oldOnchange.call(this) : false;
+  registerLocalValidator(e, function (set) {
     if (this.value.match(regexp)) {
       if (!set) {
         updateValidationArea(this.targetElement, `<div/>`);
@@ -865,10 +888,7 @@ function registerRegexpValidator(e, regexp, message) {
       set = true;
     }
     return set;
-  };
-  e.onchange.call(e);
-  /* eslint-disable-next-line no-useless-assignment */
-  e = null; // avoid memory leak
+  });
 }
 
 /**
@@ -876,27 +896,7 @@ function registerRegexpValidator(e, regexp, message) {
  * @param e Input element
  */
 function registerMinMaxValidator(e) {
-  var tr = e
-    .closest(".jenkins-form-item")
-    .querySelector(".validation-error-area");
-  if (!tr) {
-    console.warn(
-      "Couldn't find the expected parent element (.setting-main) for element",
-      e.closest(".jenkins-form-item"),
-    );
-    return;
-  }
-  // find the validation-error-area
-  e.targetElement = tr;
-  var checkMessage = e.getAttribute("checkMessage");
-  if (checkMessage) {
-    // eslint-disable-next-line no-undef
-    message = checkMessage;
-  }
-  var oldOnchange = e.onchange;
-  e.onchange = function () {
-    var set = oldOnchange != null ? oldOnchange.call(this) : false;
-
+  registerLocalValidator(e, function (set) {
     const min = this.getAttribute("min");
     const max = this.getAttribute("max");
 
@@ -968,10 +968,7 @@ function registerMinMaxValidator(e) {
       }
     }
     return set;
-  };
-  e.onchange.call(e);
-  /* eslint-disable-next-line no-useless-assignment */
-  e = null; // avoid memory leak
+  });
 }
 
 /**
