@@ -156,26 +156,21 @@ public class Main {
      *
      * @see #ENABLE_FUTURE_JAVA_CLI_SWITCH
      */
-    private static boolean isFutureJavaEnabled(String[] args) {
+    private static boolean isFutureJavaEnabled(List<String> args) {
         return hasArgument(ENABLE_FUTURE_JAVA_CLI_SWITCH, args) || Boolean.parseBoolean(System.getenv("JENKINS_ENABLE_FUTURE_JAVA"));
     }
 
-    // TODO: Rework everything to use List
-    private static boolean hasArgument(@NonNull String argument, @NonNull String[] args) {
-        for (String arg : args) {
-            if (argument.equals(arg)) {
-                return true;
-            }
-        }
-        return false;
+    private static boolean hasArgument(@NonNull String argument, @NonNull List<String> args) {
+        return args.contains(argument);
     }
 
     @SuppressFBWarnings(
             value = "PATH_TRAVERSAL_IN",
             justification = "User provided values for running the program")
     public static void main(String[] args) throws IllegalAccessException {
+        List<String> arguments = new ArrayList<>(List.of(args));
         try {
-            verifyJavaVersion(Runtime.version().feature(), isFutureJavaEnabled(args));
+            verifyJavaVersion(Runtime.version().feature(), isFutureJavaEnabled(arguments));
         } catch (UnsupportedClassVersionError e) {
             System.err.println(e.getMessage());
             System.err.println("See https://jenkins.io/redirect/java-support/ for more information.");
@@ -184,7 +179,7 @@ public class Main {
 
         //Allows to pass arguments through stdin to "hide" sensitive parameters like httpsKeyStorePassword
         //to achieve this use --paramsFromStdIn
-        if (hasArgument("--paramsFromStdIn", args)) {
+        if (hasArgument("--paramsFromStdIn", arguments)) {
             System.out.println("--paramsFromStdIn detected. Parameters are going to be read from stdin. Other parameters passed directly will be ignored.");
             String argsInStdIn;
             try {
@@ -192,18 +187,17 @@ public class Main {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-            args = argsInStdIn.split(" +");
+            arguments = new ArrayList<>(List.of(argsInStdIn.split(" +")));
         }
         // If someone just wants to know the version, print it out as soon as possible, with no extraneous file or webroot info.
         // This makes it easier to grab the version from a script
-        final List<String> arguments = new ArrayList<>(List.of(args));
         if (arguments.contains("--version")) {
             System.out.println(getVersion("?"));
             return;
         }
 
         File extractedFilesFolder = null;
-        for (String arg : args) {
+        for (String arg : arguments) {
             if (arg.startsWith("--extractedFilesFolder=")) {
                 extractedFilesFolder = new File(arg.substring("--extractedFilesFolder=".length()));
                 if (!extractedFilesFolder.isDirectory()) {
@@ -214,7 +208,7 @@ public class Main {
         }
 
         File explodedWar = null;
-        for (String arg : args) {
+        for (String arg : arguments) {
             if (arg.startsWith("--explodedWar=")) {
                 explodedWar = new File(arg.substring("--explodedWar=".length()));
                 if (!new File(explodedWar, "WEB-INF/web.xml").isFile()) {
@@ -226,7 +220,7 @@ public class Main {
             }
         }
 
-        for (String arg : args) {
+        for (String arg : arguments) {
             if (arg.startsWith("--pluginroot=")) {
                 System.setProperty("hudson.PluginManager.workDir",
                         new File(arg.substring("--pluginroot=".length())).getAbsolutePath());
