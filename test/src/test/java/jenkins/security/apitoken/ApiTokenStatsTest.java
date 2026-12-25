@@ -33,6 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import hudson.model.User;
 import java.io.File;
@@ -157,6 +159,29 @@ class ApiTokenStatsTest {
         assertEquals(200, configWithoutToken.getWebResponse().getStatusCode());
         assertThat(configWithoutToken.getWebResponse().getContentAsString(), not(containsString(tokenUuid)));
         assertThat(configWithoutToken.getWebResponse().getContentAsString(), not(containsString(tokenName)));
+    }
+
+    @Test
+    void nonCanonicalUserLoadDoesNotRetireCanonicalStats() throws Exception {
+        User canonical = User.getById("foo", true);
+        canonical.save();
+        File userFolder = canonical.getUserFolder();
+        ApiTokenStats canonicalStats = canonical.getProperty(ApiTokenProperty.class).getTokenStats();
+        canonicalStats.updateUsageForId("token");
+
+        User nonCanonical = mock(User.class);
+        when(nonCanonical.getId()).thenReturn(canonical.getId());
+        when(nonCanonical.getUserFolder()).thenReturn(userFolder);
+
+        ApiTokenStats nonCanonicalStats = ApiTokenStats.load(nonCanonical);
+        nonCanonicalStats.updateUsageForId("other");
+        nonCanonicalStats.save();
+
+        canonicalStats.updateUsageForId("token");
+        canonicalStats.save();
+        ApiTokenStats reloaded = ApiTokenStats.internalLoad(userFolder);
+        assertEquals(2, reloaded.findTokenStatsById("token").getUseCounter());
+        assertEquals(0, reloaded.findTokenStatsById("other").getUseCounter());
     }
 
     private void checkUserIsConnected(WebClient wc, String username) throws Exception {

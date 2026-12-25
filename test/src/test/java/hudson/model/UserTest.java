@@ -68,6 +68,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -82,6 +83,8 @@ import java.util.logging.Logger;
 import jenkins.model.IdStrategy;
 import jenkins.model.Jenkins;
 import jenkins.security.ApiTokenProperty;
+import jenkins.security.apitoken.ApiTokenStats;
+import jenkins.security.apitoken.TokenUuidAndPlainValue;
 import org.htmlunit.FailingHttpStatusCodeException;
 import org.htmlunit.WebAssert;
 import org.htmlunit.WebRequest;
@@ -1018,6 +1021,70 @@ class UserTest {
             assertNotNull(User.getById(innerId, false));
         } finally {
             propertyDescriptors.remove(reentrantProperty);
+        }
+    }
+
+    @Test
+    void discardedCandidateDoesNotRetireWinnerApiTokenStats() throws Exception {
+        String targetId = "concurrent-token-stats";
+        AtomicBoolean pausedFirst = new AtomicBoolean();
+        CountDownLatch loserPaused = new CountDownLatch(1);
+        CountDownLatch allowLoserResume = new CountDownLatch(1);
+        UserPropertyDescriptor pauseProperty = new UserPropertyDescriptor(ConcurrentBarrierProperty.class) {
+            @Override
+            public UserProperty newInstance(User user) {
+                if (targetId.equals(user.getId()) && pausedFirst.compareAndSet(false, true)) {
+                    loserPaused.countDown();
+                    try {
+                        assertTrue(allowLoserResume.await(10, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
+                }
+                return null;
+            }
+        };
+
+        ExtensionList<UserPropertyDescriptor> propertyDescriptors = UserProperty.all();
+        propertyDescriptors.size();
+        propertyDescriptors.add(pauseProperty);
+        ExecutorService executor = Executors.newSingleThreadExecutor(new DaemonThreadFactory());
+        try {
+            Future<User> loserFuture = executor.submit(() -> User.getById(targetId, true));
+            assertTrue(loserPaused.await(10, TimeUnit.SECONDS));
+
+            User winner = User.getById(targetId, true);
+            assertNotNull(winner);
+            winner.save();
+            ApiTokenProperty tokenProperty = winner.getProperty(ApiTokenProperty.class);
+            assertNotNull(tokenProperty);
+            TokenUuidAndPlainValue token = tokenProperty.generateNewToken("test-token");
+            assertTrue(tokenProperty.matchesPassword(token.plainValue));
+
+            allowLoserResume.countDown();
+            User loserResult = loserFuture.get(10, TimeUnit.SECONDS);
+            assertSame(winner, loserResult);
+
+            assertTrue(tokenProperty.matchesPassword(token.plainValue));
+            tokenProperty.getTokenStats().save();
+
+            User.reload();
+            User reloaded = User.getById(targetId, false);
+            assertNotNull(reloaded);
+            ApiTokenProperty reloadedTokenProperty = reloaded.getProperty(ApiTokenProperty.class);
+            assertNotNull(reloadedTokenProperty);
+            ApiTokenStats.SingleTokenStats persistedStats =
+                    reloadedTokenProperty.getTokenStats().findTokenStatsById(token.tokenUuid);
+            assertEquals(2, persistedStats.getUseCounter());
+        } finally {
+            allowLoserResume.countDown();
+            executor.shutdownNow();
+            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                Logger.getLogger(UserTest.class.getName())
+                        .warning("Timed out waiting for concurrent token stats test worker to terminate");
+            }
+            propertyDescriptors.remove(pauseProperty);
         }
     }
 

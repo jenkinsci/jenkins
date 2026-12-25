@@ -29,6 +29,7 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.BulkChange;
+import hudson.ExtensionList;
 import hudson.Util;
 import hudson.XmlFile;
 import hudson.init.Terminator;
@@ -332,10 +333,17 @@ public class ApiTokenStats implements Saveable {
      * as when users are reloaded. Their uses are written first; if that fails, a copy of their statistics is
      * returned, so that the statistics loaded again take over the uses not on disk.
      */
-    private static @CheckForNull List<SingleTokenStats> retireStatisticsIn(@NonNull File userFolder) {
+    private static @CheckForNull List<SingleTokenStats> retireStatisticsIn(
+            @NonNull File userFolder, @CheckForNull User loadingUser) {
         List<SingleTokenStats> unwritten = null;
         for (ApiTokenStats stats : PENDING_SAVES) {
             if (Objects.equals(stats.getUserFolder(), userFolder)) {
+                if (loadingUser != null
+                        && stats.user != null
+                        && stats.user != loadingUser
+                        && canonicalUserFor(stats.user) == stats.user) {
+                    continue;
+                }
                 synchronized (stats) {
                     stats.savePendingUses();
                     if (PENDING_SAVES.contains(stats)) {
@@ -349,6 +357,16 @@ public class ApiTokenStats implements Saveable {
             }
         }
         return unwritten;
+    }
+
+    private static @CheckForNull User canonicalUserFor(@NonNull User user) {
+        String id = user.getId();
+        if (id == null
+                || Jenkins.getInstanceOrNull() == null
+                || ExtensionList.lookup(User.AllUsers.class).isEmpty()) {
+            return null;
+        }
+        return User.getById(id, false);
     }
 
     /**
@@ -490,9 +508,12 @@ public class ApiTokenStats implements Saveable {
 
         ApiTokenStats apiTokenStats = null;
 
-        File userFolder = user.getUserFolder();
-        if (userFolder != null) {
-            apiTokenStats = internalLoad(userFolder);
+        User canonical = canonicalUserFor(user);
+        if (canonical == null || canonical == user) {
+            File userFolder = user.getUserFolder();
+            if (userFolder != null) {
+                apiTokenStats = internalLoad(userFolder, user);
+            }
         }
 
         if (apiTokenStats == null) {
@@ -500,13 +521,22 @@ public class ApiTokenStats implements Saveable {
         }
 
         apiTokenStats.user = user;
+        if (canonical != null && canonical != user) {
+            // Discarded or non-canonical instances must never retire or write statistics for the user folder.
+            apiTokenStats.retire();
+        }
 
         return apiTokenStats;
     }
 
     @VisibleForTesting
     static @CheckForNull ApiTokenStats internalLoad(@NonNull File userFolder) {
-        List<SingleTokenStats> unwritten = retireStatisticsIn(userFolder);
+        return internalLoad(userFolder, null);
+    }
+
+    private static @CheckForNull ApiTokenStats internalLoad(
+            @NonNull File userFolder, @CheckForNull User loadingUser) {
+        List<SingleTokenStats> unwritten = retireStatisticsIn(userFolder, loadingUser);
         ApiTokenStats apiTokenStats = null;
         XmlFile statsFile = getConfigFile(userFolder);
         if (statsFile.exists()) {
