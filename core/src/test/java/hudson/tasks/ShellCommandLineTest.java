@@ -71,20 +71,34 @@ class ShellCommandLineTest {
     }
 
     @Test
-    void emptyQuotesShebangHandledCleanly() {
-        Shell shell = new Shell("#!\"\"\necho hello") {
-            @Override
-            public DescriptorImpl getDescriptor() {
-                return new DescriptorImpl() {
-                    @Override
-                    public String getShellOrDefault(hudson.remoting.VirtualChannel channel) {
-                        return "/bin/sh";
-                    }
-                };
-            }
-        };
+    void leadingBackslashEscapingPreserved() {
         assertArrayEquals(
-                new String[] {"/bin/sh", "-xe", SCRIPT.getRemote()},
-                shell.buildCommandLine(SCRIPT));
+                new String[] {" bin/sh", SCRIPT.getRemote()},
+                new Shell("#!\\ bin/sh\necho hello").buildCommandLine(SCRIPT));
+
+        assertArrayEquals(
+                new String[] {" bin/sh", "-e", SCRIPT.getRemote()},
+                new Shell("#! \\ bin/sh -e\necho hello").buildCommandLine(SCRIPT));
+    }
+
+    @Test
+    void emptyQuotesShebangHandledCleanly() {
+        for (String command : new String[] {"#!\"\"\necho hello", "#!''\necho hello"}) {
+            Shell shell = new Shell(command) {
+                @Override
+                public DescriptorImpl getDescriptor() {
+                    return new DescriptorImpl() {
+                        @Override
+                        public String getShellOrDefault(hudson.remoting.VirtualChannel channel) {
+                            return "/bin/sh";
+                        }
+                    };
+                }
+            };
+            assertArrayEquals(
+                    new String[] {"/bin/sh", "-xe", SCRIPT.getRemote()},
+                    shell.buildCommandLine(SCRIPT),
+                    command);
+        }
     }
 }

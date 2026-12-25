@@ -105,10 +105,15 @@ public class Shell extends CommandInterpreter {
             }
             String shebang = command.substring(2, end).trim();
             if (!shebang.isEmpty()) {
-                List<String> args = new ArrayList<>(Arrays.asList(Util.tokenize(shebang)));
-                if (!args.isEmpty() && !args.getFirst().isEmpty()) {
-                    args.add(script.getRemote());
-                    return args.toArray(new String[0]);
+                // Keep "#!" prefix during tokenization so QuotedStringTokenizer handles leading backslashes identically.
+                List<String> args = new ArrayList<>(Arrays.asList(Util.tokenize("#!" + shebang)));
+                if (!args.isEmpty()) {
+                    String interpreter = args.getFirst().substring(2); // trim off "#!"
+                    if (!interpreter.isEmpty()) {
+                        args.set(0, interpreter);
+                        args.add(script.getRemote());
+                        return args.toArray(new String[0]);
+                    }
                 }
             }
         }
