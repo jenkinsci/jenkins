@@ -100,24 +100,20 @@ public class Shell extends CommandInterpreter {
         if (command.startsWith("#!")) {
             // interpreter override
             int end = command.indexOf('\n');
-            if (end < 0) {
-                end = command.length();
-            }
+            if (end < 0)   end = command.length();
             String shebang = command.substring(2, end).trim();
             if (!shebang.isEmpty()) {
                 // Keep "#!" prefix during tokenization so QuotedStringTokenizer handles leading backslashes identically.
                 List<String> args = new ArrayList<>(Arrays.asList(Util.tokenize("#!" + shebang)));
-                if (!args.isEmpty()) {
-                    String interpreter = args.getFirst().substring(2); // trim off "#!"
-                    if (!interpreter.isEmpty()) {
-                        args.set(0, interpreter);
-                        args.add(script.getRemote());
-                        return args.toArray(new String[0]);
-                    }
+                String interpreter = args.getFirst().substring(2);   // trim off "#!"
+                if (!interpreter.isEmpty()) {
+                    args.set(0, interpreter);
+                    args.add(script.getRemote());
+                    return args.toArray(String[]::new);
                 }
             }
         }
-        return new String[] {getDescriptor().getShellOrDefault(script.getChannel()), "-xe", script.getRemote()};
+        return new String[] { getDescriptor().getShellOrDefault(script.getChannel()), "-xe", script.getRemote()};
     }
 
     @Override
