@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 
 public class BuildTriggerReadResolveTest {
-@Issue("#28245")
+    @Issue("#28245")
     @Test
     void readResolveWithMissingChildProjects() {
         BuildTrigger trigger = (BuildTrigger) Jenkins.XSTREAM2.fromXML(
