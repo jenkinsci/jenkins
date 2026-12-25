@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
 import hudson.FilePath;
 import java.io.File;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ShellCommandLineTest {
@@ -68,6 +69,10 @@ class ShellCommandLineTest {
         assertArrayEquals(
                 new String[] {"/path with spaces/bash", "-e", SCRIPT.getRemote()},
                 new Shell("#! \"/path with spaces/bash\" -e\necho hello").buildCommandLine(SCRIPT));
+
+        assertArrayEquals(
+                new String[] {"/path with spaces/bash", "-e", SCRIPT.getRemote()},
+                new Shell("#! '/path with spaces/bash' -e\necho hello").buildCommandLine(SCRIPT));
     }
 
     @Test
@@ -82,23 +87,37 @@ class ShellCommandLineTest {
     }
 
     @Test
-    void emptyQuotesShebangHandledCleanly() {
-        for (String command : new String[] {"#!\"\"\necho hello", "#!''\necho hello"}) {
-            Shell shell = new Shell(command) {
-                @Override
-                public DescriptorImpl getDescriptor() {
-                    return new DescriptorImpl() {
-                        @Override
-                        public String getShellOrDefault(hudson.remoting.VirtualChannel channel) {
-                            return "/bin/sh";
-                        }
-                    };
-                }
-            };
+    void emptyAndBlankShebangsFallBackToDefaultShell() {
+        for (String command : List.of(
+                "echo hello", "#!", "#!   ", "#!\necho hello", "#!   \necho hello", "#!\t\necho hello", "#!\\")) {
             assertArrayEquals(
                     new String[] {"/bin/sh", "-xe", SCRIPT.getRemote()},
-                    shell.buildCommandLine(SCRIPT),
+                    shellWithDefaultShell(command).buildCommandLine(SCRIPT),
                     command);
         }
+    }
+
+    @Test
+    void emptyQuotesShebangHandledCleanly() {
+        for (String command : List.of("#!\"\"\necho hello", "#!''\necho hello", "#!\"\" /bin/sh\necho hello")) {
+            assertArrayEquals(
+                    new String[] {"/bin/sh", "-xe", SCRIPT.getRemote()},
+                    shellWithDefaultShell(command).buildCommandLine(SCRIPT),
+                    command);
+        }
+    }
+
+    private static Shell shellWithDefaultShell(String command) {
+        return new Shell(command) {
+            @Override
+            public DescriptorImpl getDescriptor() {
+                return new DescriptorImpl() {
+                    @Override
+                    public String getShellOrDefault(hudson.remoting.VirtualChannel channel) {
+                        return "/bin/sh";
+                    }
+                };
+            }
+        };
     }
 }
