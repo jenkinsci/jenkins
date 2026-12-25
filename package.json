@@ -36,7 +36,7 @@
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
     "eslint-formatter-checkstyle": "9.0.1",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "handlebars-loader": "1.7.3",
     "jsdom": "31.3.0",
     "mini-css-extract-plugin": "2.10.2",
