@@ -65,11 +65,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import jenkins.model.IdStrategy;
 import jenkins.model.Jenkins;
@@ -831,40 +835,28 @@ class UserTest {
     @Test
     void concurrentGetByIdReturnsSingleInstance() throws Exception {
         String targetId = "concurrent-by-id";
-        CountDownLatch creationStarted = new CountDownLatch(1);
-        AtomicInteger creationCount = new AtomicInteger();
-        UserPropertyDescriptor delayedProperty = new UserPropertyDescriptor(ConcurrentBarrierProperty.class) {
+        CyclicBarrier bothCreating = new CyclicBarrier(2);
+        UserPropertyDescriptor barrierProperty = new UserPropertyDescriptor(ConcurrentBarrierProperty.class) {
             @Override
             public UserProperty newInstance(User user) {
                 if (targetId.equals(user.getId())) {
-                    creationCount.incrementAndGet();
-                    creationStarted.countDown();
-                    try {
-                        Thread.sleep(200);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        throw new AssertionError(e);
-                    }
+                    awaitBarrier(bothCreating);
                 }
                 return null;
             }
         };
         ExtensionList<UserPropertyDescriptor> propertyDescriptors = UserProperty.all();
         propertyDescriptors.size();
-        propertyDescriptors.add(delayedProperty);
+        propertyDescriptors.add(barrierProperty);
         try (var executor = Executors.newFixedThreadPool(2)) {
             Future<User> f1 = executor.submit(() -> User.getById(targetId, true));
-            Future<User> f2 = executor.submit(() -> {
-                assertTrue(creationStarted.await(5, TimeUnit.SECONDS));
-                return User.getById(targetId, true);
-            });
+            Future<User> f2 = executor.submit(() -> User.getById(targetId, true));
             User u1 = f1.get(10, TimeUnit.SECONDS);
             User u2 = f2.get(10, TimeUnit.SECONDS);
             assertSame(u1, u2);
-            assertEquals(1, creationCount.get());
             assertSame(u1, User.getById(targetId, false));
         } finally {
-            propertyDescriptors.remove(delayedProperty);
+            propertyDescriptors.remove(barrierProperty);
         }
     }
 
@@ -872,22 +864,14 @@ class UserTest {
     void concurrentGetWithFullNameSavesOnceAndReturnsSingleInstance() throws Exception {
         String canonicalId = "concurrent-resolved-id";
         String fullName = "Concurrent Resolved User";
-        CountDownLatch creationStarted = new CountDownLatch(1);
-        AtomicInteger creationCount = new AtomicInteger();
+        CyclicBarrier bothCreating = new CyclicBarrier(2);
         AtomicInteger saveCount = new AtomicInteger();
 
-        UserPropertyDescriptor delayedProperty = new UserPropertyDescriptor(ConcurrentBarrierProperty.class) {
+        UserPropertyDescriptor barrierProperty = new UserPropertyDescriptor(ConcurrentBarrierProperty.class) {
             @Override
             public UserProperty newInstance(User user) {
                 if (canonicalId.equals(user.getId())) {
-                    creationCount.incrementAndGet();
-                    creationStarted.countDown();
-                    try {
-                        Thread.sleep(200);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        throw new AssertionError(e);
-                    }
+                    awaitBarrier(bothCreating);
                 }
                 return null;
             }
@@ -916,25 +900,73 @@ class UserTest {
         ExtensionList<User.CanonicalIdResolver> resolvers = ExtensionList.lookup(User.CanonicalIdResolver.class);
         ExtensionList<SaveableListener> listeners = ExtensionList.lookup(SaveableListener.class);
         propertyDescriptors.size();
-        propertyDescriptors.add(delayedProperty);
+        propertyDescriptors.add(barrierProperty);
         resolvers.add(resolver);
         listeners.add(saveListener);
         try (var executor = Executors.newFixedThreadPool(2)) {
             Future<User> f1 = executor.submit(() -> User.get(fullName, true, Collections.emptyMap()));
-            Future<User> f2 = executor.submit(() -> {
-                assertTrue(creationStarted.await(5, TimeUnit.SECONDS));
-                return User.get(fullName, true, Collections.emptyMap());
-            });
+            Future<User> f2 = executor.submit(() -> User.get(fullName, true, Collections.emptyMap()));
             User u1 = f1.get(10, TimeUnit.SECONDS);
             User u2 = f2.get(10, TimeUnit.SECONDS);
             assertSame(u1, u2);
             assertSame(u1, User.getById(canonicalId, false));
-            assertEquals(1, creationCount.get());
             assertEquals(1, saveCount.get());
         } finally {
             listeners.remove(saveListener);
             resolvers.remove(resolver);
-            propertyDescriptors.remove(delayedProperty);
+            propertyDescriptors.remove(barrierProperty);
+        }
+    }
+
+    @Test
+    void concurrentCrossUserCreationInPropertyInitializationDoesNotDeadlock() throws Exception {
+        String userAId = "cross-user-a";
+        String userBId = "cross-user-b";
+        CyclicBarrier bothEntered = new CyclicBarrier(2);
+        AtomicBoolean aEntered = new AtomicBoolean();
+        AtomicBoolean bEntered = new AtomicBoolean();
+        AtomicReference<User> bSeenDuringA = new AtomicReference<>();
+        AtomicReference<User> aSeenDuringB = new AtomicReference<>();
+
+        UserPropertyDescriptor crossLookupProperty = new UserPropertyDescriptor(ConcurrentBarrierProperty.class) {
+            @Override
+            public UserProperty newInstance(User user) {
+                if (userAId.equals(user.getId()) && aEntered.compareAndSet(false, true)) {
+                    awaitBarrier(bothEntered);
+                    bSeenDuringA.set(User.getById(userBId, true));
+                } else if (userBId.equals(user.getId()) && bEntered.compareAndSet(false, true)) {
+                    awaitBarrier(bothEntered);
+                    aSeenDuringB.set(User.getById(userAId, true));
+                }
+                return null;
+            }
+        };
+
+        ExtensionList<UserPropertyDescriptor> propertyDescriptors = UserProperty.all();
+        propertyDescriptors.size();
+        propertyDescriptors.add(crossLookupProperty);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Future<User> f1 = executor.submit(() -> User.getById(userAId, true));
+            Future<User> f2 = executor.submit(() -> User.getById(userBId, true));
+            User userA = f1.get(10, TimeUnit.SECONDS);
+            User userB = f2.get(10, TimeUnit.SECONDS);
+            assertSame(userA, aSeenDuringB.get());
+            assertSame(userB, bSeenDuringA.get());
+            assertSame(userA, User.getById(userAId, false));
+            assertSame(userB, User.getById(userBId, false));
+        } finally {
+            propertyDescriptors.remove(crossLookupProperty);
+        }
+    }
+
+    private static void awaitBarrier(CyclicBarrier barrier) {
+        try {
+            barrier.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        } catch (BrokenBarrierException | TimeoutException e) {
+            throw new AssertionError(e);
         }
     }
 
