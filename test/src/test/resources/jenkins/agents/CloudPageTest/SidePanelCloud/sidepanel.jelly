@@ -1,0 +1,9 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout">
+  <l:header />
+  <l:side-panel>
+    <l:tasks>
+      <l:task href="templates" icon="symbol-details" title="Templates"/>
+    </l:tasks>
+  </l:side-panel>
+</j:jelly>

@@ -1525,8 +1525,14 @@ public /*transient*/ abstract class Computer extends Actionable implements Acces
             throw new FormException(Messages.ComputerSet_SlaveAlreadyExists(proposedName), "name");
         }
 
-        String nExecutors = req.getSubmittedForm().getString("numExecutors");
-        if (nExecutors == null || nExecutors.isBlank() || Integer.parseInt(nExecutors) <= 0) {
+        String nExecutors = req.getSubmittedForm().optString("numExecutors", null);
+        int executors;
+        try {
+            executors = nExecutors != null ? Integer.parseInt(nExecutors) : 0;
+        } catch (NumberFormatException e) {
+            throw new FormException(Messages.Slave_InvalidConfig_Executors(nodeName), e, "numExecutors");
+        }
+        if (executors <= 0) {
             throw new FormException(Messages.Slave_InvalidConfig_Executors(nodeName), "numExecutors");
         }
 
