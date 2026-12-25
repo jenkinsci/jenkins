@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import hudson.util.StreamTaskListener;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
@@ -62,7 +64,9 @@ class AsyncPeriodicWorkConcurrencyTest {
         assertTrue(entered.await(5, TimeUnit.SECONDS));
         release.countDown();
         assertTrue(finished.await(5, TimeUnit.SECONDS));
+        work.joinAllWorkers();
 
+        assertEquals(1, work.workerCreationCount());
         assertEquals(1, maxActive.get());
         assertEquals(1, executions.get());
     }
@@ -105,7 +109,9 @@ class AsyncPeriodicWorkConcurrencyTest {
 
         releaseFirst.countDown();
         assertTrue(twoCompleted.await(5, TimeUnit.SECONDS));
+        work.joinAllWorkers();
 
+        assertEquals(2, work.workerCreationCount());
         assertEquals(1, maxActive.get());
         assertEquals(2, executions.get());
     }
@@ -154,12 +160,16 @@ class AsyncPeriodicWorkConcurrencyTest {
 
         releaseFirst.countDown();
         assertTrue(twoCompleted.await(5, TimeUnit.SECONDS));
+        work.joinAllWorkers();
+        assertEquals(2, work.workerCreationCount());
         assertEquals(2, executions.get());
         assertEquals(1, maxActive.get());
 
         // Triggering again after completion should start a fresh third run
         work.doRun();
         assertTrue(thirdCompleted.await(5, TimeUnit.SECONDS));
+        work.joinAllWorkers();
+        assertEquals(3, work.workerCreationCount());
         assertEquals(3, executions.get());
         assertEquals(1, maxActive.get());
     }
@@ -176,6 +186,7 @@ class AsyncPeriodicWorkConcurrencyTest {
         TestAsyncAperiodicWork work = new TestAsyncAperiodicWork() {
             @Override
             protected void execute(TaskListener listener) throws InterruptedException {
+                recordCurrentWorker();
                 int current = active.incrementAndGet();
                 maxActive.accumulateAndGet(current, Math::max);
                 executions.incrementAndGet();
@@ -208,6 +219,7 @@ class AsyncPeriodicWorkConcurrencyTest {
         assertTrue(entered.await(5, TimeUnit.SECONDS));
         release.countDown();
         assertTrue(finished.await(5, TimeUnit.SECONDS));
+        work.joinAllWorkers();
 
         assertEquals(1, maxActive.get());
         assertEquals(1, executions.get());
@@ -239,6 +251,8 @@ class AsyncPeriodicWorkConcurrencyTest {
 
         periodicWork.doRun();
         assertTrue(secondCompleted.await(5, TimeUnit.SECONDS));
+        periodicWork.joinAllWorkers();
+        assertEquals(2, periodicWork.workerCreationCount());
         assertEquals(2, executions.get());
 
         CountDownLatch aperiodicFirstEntered = new CountDownLatch(1);
@@ -249,6 +263,7 @@ class AsyncPeriodicWorkConcurrencyTest {
         TestAsyncAperiodicWork aperiodicWork = new TestAsyncAperiodicWork() {
             @Override
             protected void execute(TaskListener listener) {
+                recordCurrentWorker();
                 if (aperiodicExecutions.incrementAndGet() == 1) {
                     aperiodicFirstWorker.set(Thread.currentThread());
                     aperiodicFirstEntered.countDown();
@@ -265,6 +280,7 @@ class AsyncPeriodicWorkConcurrencyTest {
 
         aperiodicWork.doAperiodicRun();
         assertTrue(aperiodicSecondCompleted.await(5, TimeUnit.SECONDS));
+        aperiodicWork.joinAllWorkers();
         assertEquals(2, aperiodicExecutions.get());
     }
 
@@ -335,19 +351,14 @@ class AsyncPeriodicWorkConcurrencyTest {
             // Subsequent independent invocation also executes cleanly
             work.doRun();
             assertTrue(thirdCompleted.await(5, TimeUnit.SECONDS));
-            thirdWorker.get().join(5000);
-            assertFalse(thirdWorker.get().isAlive());
+            work.joinAllWorkers();
 
+            assertEquals(3, work.workerCreationCount());
             assertEquals(3, executions.get());
             assertEquals(1, maxActive.get());
         } finally {
             releaseFirst.countDown();
-            for (AtomicReference<Thread> ref : new AtomicReference[]{firstWorker, secondWorker, thirdWorker}) {
-                Thread w = ref.get();
-                if (w != null) {
-                    w.join(5000);
-                }
-            }
+            work.joinAllWorkers();
         }
     }
 
@@ -359,7 +370,6 @@ class AsyncPeriodicWorkConcurrencyTest {
         CountDownLatch releaseReplacement = new CountDownLatch(1);
         CountDownLatch replacementFinished = new CountDownLatch(1);
         CountDownLatch thirdCompleted = new CountDownLatch(1);
-        AtomicInteger workerCreations = new AtomicInteger();
         AtomicInteger active = new AtomicInteger();
         AtomicInteger maxActive = new AtomicInteger();
         AtomicInteger executions = new AtomicInteger();
@@ -371,16 +381,16 @@ class AsyncPeriodicWorkConcurrencyTest {
         TestAsyncPeriodicWork work = new TestAsyncPeriodicWork(true) {
             @Override
             Thread createWorkerThread(Runnable target) {
-                if (workerCreations.incrementAndGet() == 2) {
+                if (nextWorkerCreationNumber() == 2) {
                     // Fail startup of the pending handoff worker
-                    return new Thread(target, "failing-worker") {
+                    return recordWorkerThread(new Thread(target, "failing-worker") {
                         @Override
                         public synchronized void start() {
                             throw new IllegalStateException("simulated worker startup failure");
                         }
-                    };
+                    });
                 }
-                return super.createWorkerThread(target);
+                return recordWorkerThread(new Thread(target, name + " thread"));
             }
 
             @Override
@@ -438,6 +448,7 @@ class AsyncPeriodicWorkConcurrencyTest {
 
             // Worker C is still running; an overlapping doRun() must queue rather than start Worker D
             work.doRun();
+            assertEquals(3, work.workerCreationCount());
             assertEquals(2, executions.get());
             assertEquals(1, maxActive.get());
 
@@ -448,19 +459,14 @@ class AsyncPeriodicWorkConcurrencyTest {
             assertFalse(replacementWorker.get().isAlive());
 
             assertTrue(thirdCompleted.await(5, TimeUnit.SECONDS));
-            thirdWorker.get().join(5000);
-            assertFalse(thirdWorker.get().isAlive());
+            work.joinAllWorkers();
+            assertEquals(4, work.workerCreationCount());
             assertEquals(3, executions.get());
             assertEquals(1, maxActive.get());
         } finally {
             releaseFirst.countDown();
             releaseReplacement.countDown();
-            for (AtomicReference<Thread> ref : new AtomicReference[]{firstWorker, replacementWorker, thirdWorker}) {
-                Thread w = ref.get();
-                if (w != null) {
-                    w.join(5000);
-                }
-            }
+            work.joinAllWorkers();
         }
     }
 
@@ -519,15 +525,160 @@ class AsyncPeriodicWorkConcurrencyTest {
             assertFalse(caller2.isAlive());
 
             assertTrue(secondCompleted.await(5, TimeUnit.SECONDS));
+            work.joinAllWorkers();
+            assertEquals(2, work.workerCreationCount());
             assertEquals(2, executions.get());
             assertEquals(1, maxActive.get());
         } finally {
             releaseFirst.countDown();
             caller2.join(5000);
-            Thread worker = firstWorker.get();
-            if (worker != null) {
-                worker.join(5000);
+            work.joinAllWorkers();
+        }
+    }
+
+    @Test
+    void startupFailurePreservesConcurrentQueuedRequest() throws Exception {
+        CountDownLatch creatingFirstWorker = new CountDownLatch(1);
+        CountDownLatch allowFirstCreationToFail = new CountDownLatch(1);
+        CountDownLatch retryCompleted = new CountDownLatch(1);
+        CountDownLatch followUpCompleted = new CountDownLatch(1);
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maxActive = new AtomicInteger();
+        AtomicInteger executions = new AtomicInteger();
+
+        TestAsyncPeriodicWork work = new TestAsyncPeriodicWork(true) {
+            @Override
+            Thread createWorkerThread(Runnable target) {
+                int creation = nextWorkerCreationNumber();
+                if (creation == 1) {
+                    creatingFirstWorker.countDown();
+                    try {
+                        assertTrue(allowFirstCreationToFail.await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
+                    throw new IllegalStateException("simulated initial worker creation failure");
+                }
+                return recordWorkerThread(new Thread(target, name + " thread"));
             }
+
+            @Override
+            protected void execute(TaskListener listener) {
+                int current = active.incrementAndGet();
+                maxActive.accumulateAndGet(current, Math::max);
+                try {
+                    if (executions.incrementAndGet() == 1) {
+                        retryCompleted.countDown();
+                    } else {
+                        followUpCompleted.countDown();
+                    }
+                } finally {
+                    active.decrementAndGet();
+                }
+            }
+        };
+
+        Thread caller1 = new Thread(work::doRun);
+        try {
+            caller1.start();
+            assertTrue(creatingFirstWorker.await(5, TimeUnit.SECONDS));
+
+            // Queue a concurrent request while the first worker is failing startup
+            work.doRun();
+            allowFirstCreationToFail.countDown();
+
+            caller1.join(5000);
+            assertFalse(caller1.isAlive());
+            assertTrue(retryCompleted.await(5, TimeUnit.SECONDS));
+            work.joinAllWorkers();
+
+            assertEquals(2, work.workerCreationCount());
+            assertEquals(1, executions.get());
+            assertEquals(1, maxActive.get());
+
+            // Subsequent independent invocation also runs cleanly
+            work.doRun();
+            assertTrue(followUpCompleted.await(5, TimeUnit.SECONDS));
+            work.joinAllWorkers();
+            assertEquals(3, work.workerCreationCount());
+            assertEquals(2, executions.get());
+            assertEquals(1, maxActive.get());
+        } finally {
+            allowFirstCreationToFail.countDown();
+            caller1.join(5000);
+            work.joinAllWorkers();
+        }
+    }
+
+    @Test
+    void pendingHandoffFailurePreservesConcurrentQueuedRequest() throws Exception {
+        CountDownLatch firstEntered = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        CountDownLatch creatingSecondWorker = new CountDownLatch(1);
+        CountDownLatch allowSecondCreationToFail = new CountDownLatch(1);
+        CountDownLatch retryCompleted = new CountDownLatch(1);
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maxActive = new AtomicInteger();
+        AtomicInteger executions = new AtomicInteger();
+
+        TestAsyncPeriodicWork work = new TestAsyncPeriodicWork(true) {
+            @Override
+            Thread createWorkerThread(Runnable target) {
+                int creation = nextWorkerCreationNumber();
+                if (creation == 2) {
+                    creatingSecondWorker.countDown();
+                    try {
+                        assertTrue(allowSecondCreationToFail.await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
+                    throw new IllegalStateException("simulated handoff worker creation failure");
+                }
+                return recordWorkerThread(new Thread(target, name + " thread"));
+            }
+
+            @Override
+            protected void execute(TaskListener listener) throws InterruptedException {
+                int current = active.incrementAndGet();
+                maxActive.accumulateAndGet(current, Math::max);
+                try {
+                    if (executions.incrementAndGet() == 1) {
+                        firstEntered.countDown();
+                        assertTrue(releaseFirst.await(5, TimeUnit.SECONDS));
+                    } else {
+                        retryCompleted.countDown();
+                    }
+                } finally {
+                    active.decrementAndGet();
+                }
+            }
+        };
+
+        try {
+            work.doRun();
+            assertTrue(firstEntered.await(5, TimeUnit.SECONDS));
+
+            // Queue pending Run 2, then release Worker 1 so it enters pending handoff
+            work.doRun();
+            releaseFirst.countDown();
+            assertTrue(creatingSecondWorker.await(5, TimeUnit.SECONDS));
+
+            // Queue another request while the pending handoff worker is failing startup
+            work.doRun();
+            allowSecondCreationToFail.countDown();
+
+            assertTrue(retryCompleted.await(5, TimeUnit.SECONDS));
+            work.joinAllWorkers();
+
+            assertEquals(3, work.workerCreationCount());
+            assertEquals(2, executions.get());
+            assertEquals(1, maxActive.get());
+        } finally {
+            releaseFirst.countDown();
+            allowSecondCreationToFail.countDown();
+            work.joinAllWorkers();
         }
     }
 
@@ -541,10 +692,40 @@ class AsyncPeriodicWorkConcurrencyTest {
 
     private abstract static class TestAsyncPeriodicWork extends AsyncPeriodicWork {
         private final boolean queue;
+        private final AtomicInteger workerCreations = new AtomicInteger();
+        private final List<Thread> createdWorkers = new CopyOnWriteArrayList<>();
 
         TestAsyncPeriodicWork(boolean queue) {
             super("TestAsyncPeriodicWork");
             this.queue = queue;
+        }
+
+        @Override
+        Thread createWorkerThread(Runnable target) {
+            workerCreations.incrementAndGet();
+            Thread worker = super.createWorkerThread(target);
+            createdWorkers.add(worker);
+            return worker;
+        }
+
+        protected final int nextWorkerCreationNumber() {
+            return workerCreations.incrementAndGet();
+        }
+
+        protected final Thread recordWorkerThread(Thread worker) {
+            createdWorkers.add(worker);
+            return worker;
+        }
+
+        final int workerCreationCount() {
+            return workerCreations.get();
+        }
+
+        final void joinAllWorkers() throws InterruptedException {
+            for (Thread worker : createdWorkers) {
+                worker.join(5000);
+                assertFalse(worker.isAlive());
+            }
         }
 
         @Override
@@ -564,8 +745,21 @@ class AsyncPeriodicWorkConcurrencyTest {
     }
 
     private abstract static class TestAsyncAperiodicWork extends AsyncAperiodicWork {
+        private final List<Thread> workers = new CopyOnWriteArrayList<>();
+
         TestAsyncAperiodicWork() {
             super("TestAsyncAperiodicWork");
+        }
+
+        protected final void recordCurrentWorker() {
+            workers.add(Thread.currentThread());
+        }
+
+        final void joinAllWorkers() throws InterruptedException {
+            for (Thread worker : workers) {
+                worker.join(5000);
+                assertFalse(worker.isAlive());
+            }
         }
 
         @Override

@@ -137,61 +137,78 @@ public abstract class AsyncPeriodicWork extends PeriodicWork {
 
     @SuppressWarnings("deprecation") // in this case we really want to use PeriodicWork.logger since it reports the impl class
     private void startWorker() {
-        try {
-            Thread worker = createWorkerThread(() -> {
-                try {
-                    logger.log(Level.FINE, "Started {0}", name);
-                    long startTime = System.currentTimeMillis();
-                    long stopTime;
-
-                    LazyTaskListener l = new LazyTaskListener(this::createListener, String.format("Started at %tc", new Date(startTime)));
+        while (true) {
+            try {
+                Thread worker = createWorkerThread(() -> {
                     try {
-                        try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
-                            execute(l);
-                        }
-                    } catch (IOException e) {
-                        Functions.printStackTrace(e, l.fatalError(e.getMessage()));
-                    } catch (InterruptedException e) {
-                        Functions.printStackTrace(e, l.fatalError("aborted"));
-                    } finally {
-                        stopTime = System.currentTimeMillis();
-                        l.close(String.format("Finished at %tc. %dms", new Date(stopTime), stopTime - startTime));
-                    }
+                        logger.log(Level.FINE, "Started {0}", name);
+                        long startTime = System.currentTimeMillis();
+                        long stopTime;
 
-                    logger.log(Level.FINE, "Finished {0}. {1,number} ms",
-                            new Object[]{name, stopTime - startTime});
-                } finally {
-                    boolean runAgain;
-                    synchronized (lock) {
-                        runAgain = pending;
-                        pending = false;
-                        if (!runAgain) {
-                            running = false;
+                        LazyTaskListener l = new LazyTaskListener(this::createListener, String.format("Started at %tc", new Date(startTime)));
+                        try {
+                            try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+                                execute(l);
+                            }
+                        } catch (IOException e) {
+                            Functions.printStackTrace(e, l.fatalError(e.getMessage()));
+                        } catch (InterruptedException e) {
+                            Functions.printStackTrace(e, l.fatalError("aborted"));
+                        } finally {
+                            stopTime = System.currentTimeMillis();
+                            l.close(String.format("Finished at %tc. %dms", new Date(stopTime), stopTime - startTime));
+                        }
+
+                        logger.log(Level.FINE, "Finished {0}. {1,number} ms",
+                                new Object[]{name, stopTime - startTime});
+                    } finally {
+                        boolean runAgain;
+                        synchronized (lock) {
+                            runAgain = pending;
+                            pending = false;
+                            if (!runAgain) {
+                                running = false;
+                            }
+                        }
+                        if (runAgain) {
+                            try {
+                                try {
+                                    logger.log(this.getSlowLoggingLevel(), "An execution of {0} was requested while it was running, scheduling another run now", name);
+                                } finally {
+                                    startWorker();
+                                }
+                            } catch (Throwable t) {
+                                LogRecord lr = new LogRecord(this.getErrorLoggingLevel(), "{0} thread failed with error");
+                                lr.setThrown(t);
+                                lr.setParameters(new Object[]{name});
+                                logger.log(lr);
+                            }
                         }
                     }
-                    if (runAgain) {
-                        try {
-                            try {
-                                logger.log(this.getSlowLoggingLevel(), "An execution of {0} was requested while it was running, scheduling another run now", name);
-                            } finally {
-                                startWorker();
-                            }
-                        } catch (Throwable t) {
-                            LogRecord lr = new LogRecord(this.getErrorLoggingLevel(), "{0} thread failed with error");
-                            lr.setThrown(t);
-                            lr.setParameters(new Object[]{name});
-                            logger.log(lr);
-                        }
+                });
+                worker.start();
+                return;
+            } catch (Throwable t) {
+                boolean retry;
+                synchronized (lock) {
+                    retry = pending;
+                    pending = false;
+                    if (!retry) {
+                        running = false;
                     }
                 }
-            });
-            worker.start();
-        } catch (Throwable t) {
-            synchronized (lock) {
-                running = false;
-                pending = false;
+                if (!retry) {
+                    throw t;
+                }
+                try {
+                    LogRecord lr = new LogRecord(this.getErrorLoggingLevel(), "{0} thread failed with error");
+                    lr.setThrown(t);
+                    lr.setParameters(new Object[]{name});
+                    logger.log(lr);
+                } catch (Throwable logFailure) {
+                    t.addSuppressed(logFailure);
+                }
             }
-            throw t;
         }
     }
 
