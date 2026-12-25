@@ -141,6 +141,7 @@ public abstract class DirScanner implements Serializable {
         }
 
         @Override
+        @Restricted(NoExternalUse.class)
         public void scanForArchive(File dir, FileVisitor visitor) throws IOException {
             if (Util.isOverridden(Glob.class, getClass(), "scan", File.class, FileVisitor.class)) {
                 // keep whatever filtering the subclass does

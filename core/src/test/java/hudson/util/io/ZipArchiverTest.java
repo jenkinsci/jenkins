@@ -164,6 +164,41 @@ class ZipArchiverTest {
         assertEquals(Set.of("keep.txt"), names);
     }
 
+    @Test
+    void emptyDirectoriesOutsideTheIncludesAreLeftOut() throws Exception {
+        Path root = newFolder(tmp, "junit").toPath();
+        Files.createDirectory(root.resolve("foo"));
+        Files.createDirectory(root.resolve("bar"));
+        Files.writeString(root.resolve("bar/file.txt"), "foobar", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("bar/other.log"), "log", StandardCharsets.UTF_8);
+        assertEquals(Set.of("bar/file.txt"), zipEntries(root, new DirScanner.Glob("**/*.txt", null)));
+    }
+
+    @Test
+    void excludedDirectoryIsLeftOut() throws Exception {
+        Path root = newFolder(tmp, "junit").toPath();
+        Files.createDirectory(root.resolve("foo"));
+        Files.createDirectories(root.resolve("skip/inner"));
+        Files.writeString(root.resolve("skip/file.txt"), "skip", StandardCharsets.UTF_8);
+        assertEquals(Set.of("foo/"), zipEntries(root, new DirScanner.Glob("**", "skip/**")));
+    }
+
+    private Set<String> zipEntries(Path root, DirScanner scanner) throws Exception {
+        Path zip = File.createTempFile("test.zip", null, tmp).toPath();
+        try (OutputStream out = Files.newOutputStream(zip)) {
+            new FilePath(root.toFile()).zip(out, scanner);
+        }
+        Set<String> names = new HashSet<>();
+        try (InputStream is = Files.newInputStream(zip);
+             ZipInputStream zis = new ZipInputStream(is, StandardCharsets.UTF_8)) {
+            ZipEntry ze;
+            while ((ze = zis.getNextEntry()) != null) {
+                names.add(ze.getName());
+            }
+        }
+        return names;
+    }
+
     private static File newFolder(File root, String... subDirs) throws IOException {
         String subFolder = String.join("/", subDirs);
         File result = new File(root, subFolder);
