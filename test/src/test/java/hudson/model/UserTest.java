@@ -56,6 +56,7 @@ import hudson.security.SecurityRealm;
 import hudson.security.UserMayOrMayNotExistException;
 import hudson.security.UserMayOrMayNotExistException2;
 import hudson.tasks.MailAddressResolver;
+import hudson.util.DaemonThreadFactory;
 import java.io.File;
 import java.io.IOException;
 import java.net.URL;
@@ -66,7 +67,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -75,6 +78,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import jenkins.model.IdStrategy;
 import jenkins.model.Jenkins;
 import jenkins.security.ApiTokenProperty;
@@ -848,13 +852,12 @@ class UserTest {
         ExtensionList<UserPropertyDescriptor> propertyDescriptors = UserProperty.all();
         propertyDescriptors.size();
         propertyDescriptors.add(barrierProperty);
-        try (var executor = Executors.newFixedThreadPool(2)) {
-            Future<User> f1 = executor.submit(() -> User.getById(targetId, true));
-            Future<User> f2 = executor.submit(() -> User.getById(targetId, true));
-            User u1 = f1.get(10, TimeUnit.SECONDS);
-            User u2 = f2.get(10, TimeUnit.SECONDS);
-            assertSame(u1, u2);
-            assertSame(u1, User.getById(targetId, false));
+        try {
+            List<User> results = runConcurrently(
+                    () -> User.getById(targetId, true),
+                    () -> User.getById(targetId, true));
+            assertSame(results.get(0), results.get(1));
+            assertSame(results.get(0), User.getById(targetId, false));
         } finally {
             propertyDescriptors.remove(barrierProperty);
         }
@@ -903,13 +906,12 @@ class UserTest {
         propertyDescriptors.add(barrierProperty);
         resolvers.add(resolver);
         listeners.add(saveListener);
-        try (var executor = Executors.newFixedThreadPool(2)) {
-            Future<User> f1 = executor.submit(() -> User.get(fullName, true, Collections.emptyMap()));
-            Future<User> f2 = executor.submit(() -> User.get(fullName, true, Collections.emptyMap()));
-            User u1 = f1.get(10, TimeUnit.SECONDS);
-            User u2 = f2.get(10, TimeUnit.SECONDS);
-            assertSame(u1, u2);
-            assertSame(u1, User.getById(canonicalId, false));
+        try {
+            List<User> results = runConcurrently(
+                    () -> User.get(fullName, true, Collections.emptyMap()),
+                    () -> User.get(fullName, true, Collections.emptyMap()));
+            assertSame(results.get(0), results.get(1));
+            assertSame(results.get(0), User.getById(canonicalId, false));
             assertEquals(1, saveCount.get());
         } finally {
             listeners.remove(saveListener);
@@ -945,17 +947,40 @@ class UserTest {
         ExtensionList<UserPropertyDescriptor> propertyDescriptors = UserProperty.all();
         propertyDescriptors.size();
         propertyDescriptors.add(crossLookupProperty);
-        try (var executor = Executors.newFixedThreadPool(2)) {
-            Future<User> f1 = executor.submit(() -> User.getById(userAId, true));
-            Future<User> f2 = executor.submit(() -> User.getById(userBId, true));
-            User userA = f1.get(10, TimeUnit.SECONDS);
-            User userB = f2.get(10, TimeUnit.SECONDS);
+        try {
+            List<User> results = runConcurrently(
+                    () -> User.getById(userAId, true),
+                    () -> User.getById(userBId, true));
+            User userA = results.get(0);
+            User userB = results.get(1);
             assertSame(userA, aSeenDuringB.get());
             assertSame(userB, bSeenDuringA.get());
             assertSame(userA, User.getById(userAId, false));
             assertSame(userB, User.getById(userBId, false));
         } finally {
             propertyDescriptors.remove(crossLookupProperty);
+        }
+    }
+
+    private static List<User> runConcurrently(Callable<User> task1, Callable<User> task2) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2, new DaemonThreadFactory());
+        try {
+            Future<User> f1 = executor.submit(task1);
+            Future<User> f2 = executor.submit(task2);
+            long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            User u1 = f1.get(10, TimeUnit.SECONDS);
+            User u2 = f2.get(Math.max(0L, deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
+            return List.of(u1, u2);
+        } finally {
+            executor.shutdownNow();
+            try {
+                if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    Logger.getLogger(UserTest.class.getName())
+                            .warning("Timed out waiting for concurrent test workers to terminate");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
