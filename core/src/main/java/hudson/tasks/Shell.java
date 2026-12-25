@@ -100,13 +100,19 @@ public class Shell extends CommandInterpreter {
         if (command.startsWith("#!")) {
             // interpreter override
             int end = command.indexOf('\n');
-            if (end < 0)   end = command.length();
-            List<String> args = new ArrayList<>(Arrays.asList(Util.tokenize(command.substring(0, end).trim())));
-            args.add(script.getRemote());
-            args.set(0, args.getFirst().substring(2));   // trim off "#!"
-            return args.toArray(new String[0]);
-        } else
-            return new String[] { getDescriptor().getShellOrDefault(script.getChannel()), "-xe", script.getRemote()};
+            if (end < 0) {
+                end = command.length();
+            }
+            String shebang = command.substring(2, end).trim();
+            if (!shebang.isEmpty()) {
+                List<String> args = new ArrayList<>(Arrays.asList(Util.tokenize(shebang)));
+                if (!args.isEmpty() && !args.getFirst().isEmpty()) {
+                    args.add(script.getRemote());
+                    return args.toArray(new String[0]);
+                }
+            }
+        }
+        return new String[] {getDescriptor().getShellOrDefault(script.getChannel()), "-xe", script.getRemote()};
     }
 
     @Override

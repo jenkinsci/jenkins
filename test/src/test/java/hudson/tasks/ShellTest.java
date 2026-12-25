@@ -15,6 +15,7 @@ import java.io.File;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -199,4 +200,44 @@ class ShellTest {
         assertEquals((Integer) 1, shell.getUnstableReturn(), "unstable return");
     }
 
+    @Test
+    void shebangWithWhitespaceLaunchesInterpreter() throws Exception {
+        AtomicReference<List<String>> launchedCmds = new AtomicReference<>();
+        PretendSlave slave = rule.createPretendSlave(p -> {
+            launchedCmds.set(p.cmds());
+            return new FakeLauncher.FinishedProc(0);
+        });
+        FreeStyleProject project = rule.createFreeStyleProject();
+        project.getBuildersList().add(new Shell("#! /bin/bash -e\necho hello"));
+        project.setAssignedNode(slave);
+
+        rule.buildAndAssertSuccess(project);
+
+        List<String> cmds = launchedCmds.get();
+        assertEquals(3, cmds.size());
+        assertEquals("/bin/bash", cmds.get(0));
+        assertEquals("-e", cmds.get(1));
+        assertTrue(cmds.get(2).endsWith(".sh"));
+    }
+
+    @Test
+    void emptyShebangFallsBackToDefaultShell() throws Exception {
+        AtomicReference<List<String>> launchedCmds = new AtomicReference<>();
+        PretendSlave slave = rule.createPretendSlave(p -> {
+            launchedCmds.set(p.cmds());
+            return new FakeLauncher.FinishedProc(0);
+        });
+        FreeStyleProject project = rule.createFreeStyleProject();
+        project.getBuildersList().add(new Shell("#!   \necho hello"));
+        project.setAssignedNode(slave);
+
+        rule.buildAndAssertSuccess(project);
+
+        List<String> cmds = launchedCmds.get();
+        String expectedShell = Functions.isWindows() ? "sh" : "/bin/sh";
+        assertEquals(3, cmds.size());
+        assertEquals(expectedShell, cmds.get(0));
+        assertEquals("-xe", cmds.get(1));
+        assertTrue(cmds.get(2).endsWith(".sh"));
+    }
 }
