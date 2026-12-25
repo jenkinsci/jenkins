@@ -132,7 +132,7 @@ public abstract class VirtualFile implements Comparable<VirtualFile>, Serializab
     /**
      * Gets the parent file.
      * Need only operate within the originally given root.
-     * @return the parent
+     * @return the parent, or null if there is no parent
      */
     public abstract VirtualFile getParent();
 
@@ -593,7 +593,8 @@ public abstract class VirtualFile implements Comparable<VirtualFile>, Serializab
             }
 
             @Override public VirtualFile getParent() {
-                return new FileVF(f.getParentFile(), root);
+                File parent = f.getParentFile();
+                return parent != null ? new FileVF(parent, root) : null;
             }
 
             @Override public boolean isDirectory() throws IOException {
@@ -644,6 +645,9 @@ public abstract class VirtualFile implements Comparable<VirtualFile>, Serializab
             public VirtualFile[] list(OpenOption... openOptions) throws IOException {
                 String rootPath = determineRootPath();
                 File[] kids = f.listFiles();
+                if (kids == null) {
+                    return new VirtualFile[0];
+                }
                 List<VirtualFile> contents = new ArrayList<>(kids.length);
                 for (File child : kids) {
                     if (!FilePath.isSymlink(child, rootPath, openOptions) && !FilePath.isTmpDir(child, rootPath, openOptions)) {
@@ -763,6 +767,9 @@ public abstract class VirtualFile implements Comparable<VirtualFile>, Serializab
         public boolean containsSymLinkChild(OpenOption... openOptions) {
             String rootPath = determineRootPath();
             File[] kids = f.listFiles();
+            if (kids == null) {
+                return false;
+            }
             for (File child : kids) {
                 if (FilePath.isSymlink(child, rootPath, openOptions)) {
                     return true;
@@ -819,7 +826,7 @@ public abstract class VirtualFile implements Comparable<VirtualFile>, Serializab
             // as we know that a file that is a direct descendant of its parent can only be descendant of the root
             // if the parent is descendant AND the file itself is not symbolic
             File directChild = new File(f, potentialChildRelativePath);
-            if (directChild.getParentFile().equals(f)) {
+            if (Objects.equals(directChild.getParentFile(), f)) {
                 // potential shortcut for "simple" / direct child
                 if (!Util.isSymlink(directChild)) {
                     return true;
@@ -893,7 +900,8 @@ public abstract class VirtualFile implements Comparable<VirtualFile>, Serializab
             }
 
             @Override public VirtualFile getParent() {
-                return f.getParent().toVirtualFile();
+                FilePath parent = f.getParent();
+                return parent != null ? new FilePathVF(parent, this.root) : null;
             }
 
             @Override public boolean isDirectory() throws IOException {

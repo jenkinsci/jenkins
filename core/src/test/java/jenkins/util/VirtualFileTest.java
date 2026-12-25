@@ -1676,6 +1676,61 @@ class VirtualFileTest {
         }
     }
 
+    @Test
+    void testGetParent_NoParent_ReturnsNull() {
+        for (File noParent : new File[] {File.listRoots()[0], new File("relativeOnly")}) {
+            assertNull(VirtualFile.forFile(noParent).getParent(), () -> "FileVF getParent for " + noParent);
+            assertNull(VirtualFile.forFilePath(new FilePath(noParent)).getParent(), () -> "FilePathVF getParent for " + noParent);
+        }
+    }
+
+    @Test
+    void testGetParent_PreservesRoot_ForIsDescendant() throws Exception {
+        File a = newFolder(tmp, "a");
+        newFolder(a, "aa");
+        newFolder(tmp, "b");
+
+        VirtualFile fileRoot = VirtualFile.forFile(tmp);
+        VirtualFile fileParent = fileRoot.child("a").child("aa").getParent();
+        assertTrue(fileParent.isDescendant("../b"));
+
+        VirtualFile filePathRoot = VirtualFile.forFilePath(new FilePath(tmp));
+        VirtualFile filePathParent = filePathRoot.child("a").child("aa").getParent();
+        assertTrue(filePathParent.isDescendant("../b"));
+    }
+
+    @Test
+    void listWithOpenOptions_NonDirectoryOrMissing_ReturnsEmpty() throws Exception {
+        File regularFile = new File(tmp, "plain.txt");
+        Files.writeString(regularFile.toPath(), "content", StandardCharsets.UTF_8);
+        assertThat(Arrays.asList(VirtualFile.forFile(regularFile).list(LinkOption.NOFOLLOW_LINKS)), empty());
+        assertThat(Arrays.asList(VirtualFile.forFilePath(new FilePath(regularFile)).list(LinkOption.NOFOLLOW_LINKS)), empty());
+
+        File missing = new File(tmp, "missing");
+        assertThat(Arrays.asList(VirtualFile.forFile(missing).list(LinkOption.NOFOLLOW_LINKS)), empty());
+        assertThat(Arrays.asList(VirtualFile.forFilePath(new FilePath(missing)).list(LinkOption.NOFOLLOW_LINKS)), empty());
+    }
+
+    @Test
+    void containsSymLinkChild_NonDirectoryOrMissing_ReturnsFalse() throws Exception {
+        File regularFile = new File(tmp, "plain.txt");
+        Files.writeString(regularFile.toPath(), "content", StandardCharsets.UTF_8);
+        assertFalse(VirtualFile.forFile(regularFile).containsSymLinkChild(LinkOption.NOFOLLOW_LINKS));
+        assertFalse(VirtualFile.forFilePath(new FilePath(regularFile)).containsSymLinkChild(LinkOption.NOFOLLOW_LINKS));
+
+        File missing = new File(tmp, "missing");
+        assertFalse(VirtualFile.forFile(missing).containsSymLinkChild(LinkOption.NOFOLLOW_LINKS));
+        assertFalse(VirtualFile.forFilePath(new FilePath(missing)).containsSymLinkChild(LinkOption.NOFOLLOW_LINKS));
+    }
+
+    @Test
+    void isDescendant_RootWithoutParent_FileVF() throws Exception {
+        File rootWithoutParent = File.listRoots()[0];
+        VirtualFile rootVf = VirtualFile.forFile(rootWithoutParent);
+        assertTrue(rootVf.isDescendant(""));
+        assertTrue(VirtualFile.forFilePath(new FilePath(rootWithoutParent)).isDescendant(""));
+    }
+
     private static File newFolder(File root, String... subDirs) throws IOException {
         String subFolder = String.join("/", subDirs);
         File result = new File(root, subFolder);
