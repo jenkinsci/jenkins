@@ -589,9 +589,20 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
     private static @Nullable User getOrCreateById(@NonNull String id, @NonNull String fullName, boolean create) {
         User u = AllUsers.get(id);
         if (u == null && create) {
-            u = new User(id, fullName);
-            AllUsers.put(id, u);
-            if (!id.equals(fullName)) {
+            boolean created = false;
+            synchronized (AllUsers.lockFor(id)) {
+                u = AllUsers.get(id);
+                if (u == null) {
+                    u = new User(id, fullName);
+                    User existing = AllUsers.putIfAbsent(id, u);
+                    if (existing != null) {
+                        u = existing;
+                    } else {
+                        created = true;
+                    }
+                }
+            }
+            if (created && !id.equals(fullName)) {
                 try {
                     u.save();
                 } catch (IOException x) {
@@ -1127,8 +1138,18 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
     @Restricted(NoExternalUse.class)
     public static final class AllUsers {
 
+        private static final int CREATION_LOCK_STRIPES = 64;
         private boolean migratedUserIdMapper;
         private final ConcurrentMap<String, User> byName = new ConcurrentHashMap<>();
+        private final Object[] creationLocks = createLocks();
+
+        private static Object[] createLocks() {
+            Object[] locks = new Object[CREATION_LOCK_STRIPES];
+            for (int i = 0; i < locks.length; i++) {
+                locks[i] = new Object();
+            }
+            return locks;
+        }
 
         @SuppressWarnings("deprecation")
         synchronized void migrateUserIdMapper() {
@@ -1215,12 +1236,18 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
             getInstance().byName.remove(idStrategy().keyFor(id));
         }
 
+        private static Object lockFor(String id) {
+            var instance = getInstance();
+            String key = idStrategy().keyFor(id);
+            return instance.creationLocks[(key.hashCode() & 0x7fffffff) % instance.creationLocks.length];
+        }
+
         private static User get(String id) {
             return getInstance().byName.get(idStrategy().keyFor(id));
         }
 
-        private static void put(String id, User user) {
-            getInstance().byName.putIfAbsent(idStrategy().keyFor(id), user);
+        private static @CheckForNull User putIfAbsent(String id, User user) {
+            return getInstance().byName.putIfAbsent(idStrategy().keyFor(id), user);
         }
 
         private static Collection<User> values() {

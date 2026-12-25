@@ -42,6 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.ExtensionList;
+import hudson.XmlFile;
+import hudson.model.listeners.SaveableListener;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
 import hudson.security.AbstractPasswordBasedSecurityRealm;
@@ -61,7 +63,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import jenkins.model.IdStrategy;
 import jenkins.model.Jenkins;
@@ -819,4 +827,142 @@ class UserTest {
             throw new UserMayOrMayNotExistException2(username + " not found");
         }
     }
+
+    @Test
+    void concurrentGetByIdReturnsSingleInstance() throws Exception {
+        String targetId = "concurrent-by-id";
+        CountDownLatch creationStarted = new CountDownLatch(1);
+        AtomicInteger creationCount = new AtomicInteger();
+        UserPropertyDescriptor delayedProperty = new UserPropertyDescriptor(ConcurrentBarrierProperty.class) {
+            @Override
+            public UserProperty newInstance(User user) {
+                if (targetId.equals(user.getId())) {
+                    creationCount.incrementAndGet();
+                    creationStarted.countDown();
+                    try {
+                        Thread.sleep(200);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
+                }
+                return null;
+            }
+        };
+        ExtensionList<UserPropertyDescriptor> propertyDescriptors = UserProperty.all();
+        propertyDescriptors.size();
+        propertyDescriptors.add(delayedProperty);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Future<User> f1 = executor.submit(() -> User.getById(targetId, true));
+            Future<User> f2 = executor.submit(() -> {
+                assertTrue(creationStarted.await(5, TimeUnit.SECONDS));
+                return User.getById(targetId, true);
+            });
+            User u1 = f1.get(10, TimeUnit.SECONDS);
+            User u2 = f2.get(10, TimeUnit.SECONDS);
+            assertSame(u1, u2);
+            assertEquals(1, creationCount.get());
+            assertSame(u1, User.getById(targetId, false));
+        } finally {
+            propertyDescriptors.remove(delayedProperty);
+        }
+    }
+
+    @Test
+    void concurrentGetWithFullNameSavesOnceAndReturnsSingleInstance() throws Exception {
+        String canonicalId = "concurrent-resolved-id";
+        String fullName = "Concurrent Resolved User";
+        CountDownLatch creationStarted = new CountDownLatch(1);
+        AtomicInteger creationCount = new AtomicInteger();
+        AtomicInteger saveCount = new AtomicInteger();
+
+        UserPropertyDescriptor delayedProperty = new UserPropertyDescriptor(ConcurrentBarrierProperty.class) {
+            @Override
+            public UserProperty newInstance(User user) {
+                if (canonicalId.equals(user.getId())) {
+                    creationCount.incrementAndGet();
+                    creationStarted.countDown();
+                    try {
+                        Thread.sleep(200);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
+                }
+                return null;
+            }
+        };
+        User.CanonicalIdResolver resolver = new User.CanonicalIdResolver() {
+            @Override
+            public int getPriority() {
+                return 100;
+            }
+
+            @Override
+            public String resolveCanonicalId(String idOrFullName, Map<String, ?> context) {
+                return fullName.equals(idOrFullName) ? canonicalId : null;
+            }
+        };
+        SaveableListener saveListener = new SaveableListener() {
+            @Override
+            public void onChange(Saveable o, XmlFile file) {
+                if (o instanceof User user && canonicalId.equals(user.getId())) {
+                    saveCount.incrementAndGet();
+                }
+            }
+        };
+
+        ExtensionList<UserPropertyDescriptor> propertyDescriptors = UserProperty.all();
+        ExtensionList<User.CanonicalIdResolver> resolvers = ExtensionList.lookup(User.CanonicalIdResolver.class);
+        ExtensionList<SaveableListener> listeners = ExtensionList.lookup(SaveableListener.class);
+        propertyDescriptors.size();
+        propertyDescriptors.add(delayedProperty);
+        resolvers.add(resolver);
+        listeners.add(saveListener);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Future<User> f1 = executor.submit(() -> User.get(fullName, true, Collections.emptyMap()));
+            Future<User> f2 = executor.submit(() -> {
+                assertTrue(creationStarted.await(5, TimeUnit.SECONDS));
+                return User.get(fullName, true, Collections.emptyMap());
+            });
+            User u1 = f1.get(10, TimeUnit.SECONDS);
+            User u2 = f2.get(10, TimeUnit.SECONDS);
+            assertSame(u1, u2);
+            assertSame(u1, User.getById(canonicalId, false));
+            assertEquals(1, creationCount.get());
+            assertEquals(1, saveCount.get());
+        } finally {
+            listeners.remove(saveListener);
+            resolvers.remove(resolver);
+            propertyDescriptors.remove(delayedProperty);
+        }
+    }
+
+    @Test
+    void reentrantUserCreationDuringPropertyInitializationDoesNotFail() {
+        String outerId = "reentrant-outer";
+        String innerId = "reentrant-inner";
+        UserPropertyDescriptor reentrantProperty = new UserPropertyDescriptor(ConcurrentBarrierProperty.class) {
+            @Override
+            public UserProperty newInstance(User user) {
+                if (outerId.equals(user.getId())) {
+                    assertNotNull(User.getById(innerId, true));
+                    assertNull(User.getById(outerId, false));
+                }
+                return null;
+            }
+        };
+        ExtensionList<UserPropertyDescriptor> propertyDescriptors = UserProperty.all();
+        propertyDescriptors.size();
+        propertyDescriptors.add(reentrantProperty);
+        try {
+            User outer = User.getById(outerId, true);
+            assertSame(outer, User.getById(outerId, false));
+            assertNotNull(User.getById(innerId, false));
+        } finally {
+            propertyDescriptors.remove(reentrantProperty);
+        }
+    }
+
+    private static class ConcurrentBarrierProperty extends UserProperty {}
 }
