@@ -5,6 +5,15 @@
 
     <j:set var="allActions" value="${it.actions}"/>
 
+    <j:set var="secondaryActionCount" value="0"/>
+    <j:forEach var="action" items="${allActions}">
+      <j:set var="isCurrent" value="${h.hyperlinkMatchesCurrentPageOrChild(h.getActionUrl(app.url, action))}" />
+      <j:set var="isPrimary" value="${h.showInPrimaryHeader(action)}"/>
+      <j:if test="${!isCurrent and !isPrimary and action.class.name != 'jenkins.model.navigation.UserAction'}">
+        <j:set var="secondaryActionCount" value="${secondaryActionCount + 1}"/>
+      </j:if>
+    </j:forEach>
+
     <!--  first render all primary actions (except the user login )-->
     <j:forEach var="action" items="${allActions}">
       <j:set var="isCurrent" value="${h.hyperlinkMatchesCurrentPageOrChild(h.getActionUrl(app.url, action))}" />
@@ -18,6 +27,16 @@
       </j:if>
     </j:forEach>
 
+    <j:if test="${secondaryActionCount == 1}">
+      <j:forEach var="action" items="${allActions}">
+        <j:set var="isCurrent" value="${h.hyperlinkMatchesCurrentPageOrChild(h.getActionUrl(app.url, action))}" />
+        <j:set var="isPrimary" value="${h.showInPrimaryHeader(action)}"/>
+        <j:if test="${!isCurrent and !isPrimary and action.class.name != 'jenkins.model.navigation.UserAction'}">
+          <h:primaryAction action="${action}" isCurrent="false"/>
+        </j:if>
+      </j:forEach>
+    </j:if>
+
     <!--  we only want the hamburger menu if there is something to display -->
     <!--  render all non primary non current actions -->
     <j:set var="hamburgerHasBadgeWithSeverityError" value="false" />
@@ -27,7 +46,7 @@
       <j:forEach var="action" items="${allActions}">
         <j:set var="isCurrent" value="${h.hyperlinkMatchesCurrentPageOrChild(h.getActionUrl(app.url, action))}" />
         <j:set var="isPrimary" value="${h.showInPrimaryHeader(action)}"/>
-        <j:if test="${!isCurrent and !isPrimary}">
+        <j:if test="${!isCurrent and !isPrimary and action.class.name != 'jenkins.model.navigation.UserAction'}">
           <h:secondaryAction action="${action}"/>
           <j:set var="currentBadge" value="${action.badge}"/>
           <j:if test="${currentBadge != null}">
@@ -46,7 +65,7 @@
         </j:if>
       </j:forEach>
     </j:set>
-    <j:if test="${hamburgerEntries.length() gt 0}">
+    <j:if test="${secondaryActionCount gt 1}">
       <j:set var="hamburgerBadge">
         <j:choose>
           <j:when test="${hamburgerHasBadgeWithSeverityError}">
