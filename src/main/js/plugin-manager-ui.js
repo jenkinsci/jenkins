@@ -1,6 +1,7 @@
 import debounce from "lodash/debounce";
 
 import pluginManagerAvailable from "./templates/plugin-manager/available.hbs";
+import behaviorShim from "./util/behavior-shim";
 import pluginManager from "./api/pluginManager";
 
 var latestRequestId = 0;
@@ -55,6 +56,14 @@ function applyFilter(searchQuery) {
       });
 
       tbody.insertAdjacentHTML("beforeend", rows);
+
+      // Selected rows survive a new search and already have their tooltip.
+      tbody
+        .querySelectorAll("td[data] > time[datetime]:not([tooltip])")
+        .forEach((time) => {
+          time.setAttribute("tooltip", time.dateTime);
+          behaviorShim.applySubtree(time, true);
+        });
 
       updateInstallButtonState();
     },
