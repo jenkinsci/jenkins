@@ -29,6 +29,7 @@ import hudson.EnvVars;
 import hudson.util.Secret;
 import hudson.util.VariableResolver;
 import java.util.Locale;
+import java.util.Objects;
 import org.kohsuke.stapler.DataBoundConstructor;
 
 /**
@@ -77,6 +78,23 @@ public class PasswordParameterValue extends ParameterValue {
     @Override
     public Secret getValue() {
         return value;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!super.equals(obj)) {
+            return false;
+        }
+        PasswordParameterValue other = (PasswordParameterValue) obj;
+        return Objects.equals(value, other.value);
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * super.hashCode() + Objects.hashCode(value);
     }
 
     @Override public String getShortDescription() {
