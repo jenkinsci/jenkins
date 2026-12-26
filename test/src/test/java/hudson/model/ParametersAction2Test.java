@@ -57,6 +57,31 @@ class ParametersAction2Test {
     }
 
     @Test
+    @Issue("JENKINS-73713")
+    void noWarningForUndefinedParametersOnCompletedRun() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        p.addProperty(new ParametersDefinitionProperty(Arrays.asList(
+                new StringParameterDefinition("foo", "foo"),
+                new StringParameterDefinition("bar", "bar")
+        )));
+        p.save();
+
+        FreeStyleBuild build = j.assertBuildStatusSuccess(p.scheduleBuild2(0, new Cause.UserIdCause(), new ParametersAction(
+                new StringParameterValue("foo", "baz"),
+                new StringParameterValue("undef", "undef")
+        )));
+        assertFalse(build.isBuilding(), "build should be completed");
+
+        try (LogRecorder recorder = new LogRecorder().record(ParametersAction.class, Level.WARNING).capture(10)) {
+            assertFalse(build.getEnvironment(TaskListener.NULL).containsKey("undef"), "undef not in environment");
+            assertFalse(hasParameterWithName(build.getAction(ParametersAction.class), "undef"),
+                    "undef parameter is not listed in getParameters");
+            assertEquals(Collections.emptyList(), recorder.getMessages(),
+                    "no warning should be logged when reading the environment of a completed run");
+        }
+    }
+
+    @Test
     @Issue("SECURITY-170")
     void undefinedParametersOverride() throws Exception {
         FreeStyleProject p = j.createFreeStyleProject();
