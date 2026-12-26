@@ -267,6 +267,18 @@ public final class RunMap<R extends Run<?, R>> extends AbstractLazyLoadRunMap<R>
             } catch (Exception | InstantiationError e) {
                 LOGGER.log(Level.WARNING, "could not load " + d, e);
             }
+        } else {
+            try {
+                int buildNumber = Integer.parseInt(d.getName());
+                if (buildNumber > 0) {
+                    R incomplete = findIncompleteDeletion(buildNumber);
+                    if (incomplete != null) {
+                        return incomplete;
+                    }
+                }
+            } catch (NumberFormatException ignored) {
+                // Not a numeric build directory.
+            }
         }
         LOGGER.fine(() -> "no config.xml in " + d);
         return null;
