@@ -269,7 +269,8 @@ public abstract class Descriptor<T extends Describable<T>> implements Loadable, 
 
         private String resolve() {
             // the resolution has to be deferred to avoid ordering issue among descriptor registrations.
-            return Jenkins.get().getDescriptor(owner).getHelpFile(fieldNameToRedirectTo);
+            Descriptor<?> descriptor = Jenkins.get().getDescriptor(owner);
+            return descriptor != null ? descriptor.getHelpFile(fieldNameToRedirectTo) : null;
         }
     }
 
