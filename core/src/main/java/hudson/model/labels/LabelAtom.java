@@ -33,6 +33,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.Nullable;
 import hudson.BulkChange;
 import hudson.CopyOnWrite;
+import hudson.Util;
 import hudson.XmlFile;
 import hudson.model.Action;
 import hudson.model.Descriptor.FormException;
@@ -98,6 +99,29 @@ public class LabelAtom extends Label implements Saveable {
     @Override
     public String getExpression() {
         return escape(name);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * {@link Jenkins#getLabel} parses the last part of the URL, so a name that would be read as a different label
+     * is quoted. For example, {@code label/a&&b/} is the expression, not the atom {@code "a&&b"}.
+     */
+    @Override
+    public String getUrl() {
+        return "label/" + Util.rawEncode(isReadAsDifferentLabel() ? getExpression() : name) + '/';
+    }
+
+    private boolean isReadAsDifferentLabel() {
+        if (!needsEscape(name)) {
+            return false;
+        }
+        try {
+            return !equals(Label.parseExpression(name));
+        } catch (IllegalArgumentException e) {
+            return false; // Jenkins.getLabel accepts it as an atom
+        }
     }
 
     @Override

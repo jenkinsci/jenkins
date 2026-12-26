@@ -446,6 +446,31 @@ class LabelExpressionTest {
 
     @Test
     @Issue("#27452")
+    void invalidExpressionDoesNotShareCacheWithExpressionOfSameName() {
+        // An apostrophe is not valid outside quotes, so the unquoted text is accepted as a single atom
+        Label atom = j.jenkins.getLabel("a'b&&c");
+        Label expression = j.jenkins.getLabel("\"a'b\"&&c");
+
+        assertEquals(atom.getName(), expression.getName());
+        assertThat(atom, instanceOf(LabelAtom.class));
+        assertThat(expression, instanceOf(LabelExpression.And.class));
+        assertSame(atom, j.jenkins.getLabel("a'b&&c"));
+        assertSame(expression, j.jenkins.getLabel("\"a'b\" && c"));
+    }
+
+    @Test
+    @Issue("#27452")
+    void invalidExpressionDoesNotShareCacheWithExpressionOfSameNameWhenExpressionFirst() {
+        Label expression = j.jenkins.getLabel("\"a'b\"&&c");
+        Label atom = j.jenkins.getLabel("a'b&&c");
+
+        assertEquals(atom.getName(), expression.getName());
+        assertThat(expression, instanceOf(LabelExpression.And.class));
+        assertThat(atom, instanceOf(LabelAtom.class));
+    }
+
+    @Test
+    @Issue("#27452")
     void getLabelsKeepsAtomAndExpressionWithSameName() throws Exception {
         j.createSlave("agent", "\"a&&b\" a b", null);
         LabelAtom atom = j.jenkins.getLabelAtom("a&&b");

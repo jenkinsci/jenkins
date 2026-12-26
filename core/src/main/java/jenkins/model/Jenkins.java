@@ -682,10 +682,17 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     private final transient ConcurrentHashMap<String, LabelAtom> labels = new ConcurrentHashMap<>();
 
     /**
-     * Cache of parsed label expressions, keyed by the input expression and canonical name.
+     * Set of active label expressions in the system, keyed by their canonical names.
      * Kept separate from {@link #labels} so an atom (e.g. {@code "a&&b"}) does not collide with the expression {@code a&&b}.
      */
     private final transient ConcurrentHashMap<String, Label> labelExpressions = new ConcurrentHashMap<>();
+
+    /**
+     * Cache of the labels parsed by {@link #getLabel}, keyed by the text that was parsed.
+     * Kept separate from {@link #labelExpressions} because the text of an atom can be the canonical name of an expression:
+     * {@code a'b&&c} is not a valid expression, so it is an atom, but {@code "a'b"&&c} is an expression with that name.
+     */
+    private final transient ConcurrentHashMap<String, Label> parsedLabels = new ConcurrentHashMap<>();
 
     /**
      * Load statistics of the entire system.
@@ -2025,30 +2032,28 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     @CheckForNull
     public Label getLabel(String expr) {
         if (expr == null)  return null;
-        Label cached = labelExpressions.get(expr);
-        if (cached != null) {
-            // Resolve atoms through labels so trimmed atoms aren't reused
-            return cached.isAtom() ? getLabelAtom(cached.getName()) : cached;
-        }
-
-        // non-existent
-        Label parsed;
-        try {
-            parsed = Label.parseExpression(expr);
-        } catch (IllegalArgumentException e) {
-            // laxly accept it as a single label atom for backward compatibility
-            parsed = getLabelAtom(QuotedStringTokenizer.unquote(expr));
-        }
-        if (!parsed.isAtom()) {
-            Label existing = labelExpressions.putIfAbsent(parsed.getName(), parsed);
+        Label parsed = parsedLabels.get(expr);
+        if (parsed == null) {
+            // non-existent
+            try {
+                parsed = Label.parseExpression(expr);
+            } catch (IllegalArgumentException e) {
+                // laxly accept it as a single label atom for backward compatibility
+                parsed = getLabelAtom(QuotedStringTokenizer.unquote(expr));
+            }
+            // For the record, this method creates temporary labels but there is a periodic task
+            // calling "trimLabels" to remove unused labels running every 5 minutes.
+            Label existing = parsedLabels.putIfAbsent(expr, parsed);
             if (existing != null) {
                 parsed = existing;
             }
         }
-        // For the record, this method creates temporary labels but there is a periodic task
-        // calling "trimLabels" to remove unused labels running every 5 minutes.
-        labelExpressions.put(expr, parsed);
-        return parsed;
+        // Always return the active label, so that all spellings share it and trimmed labels aren't reused
+        if (parsed.isAtom()) {
+            return getLabelAtom(parsed.getName());
+        }
+        Label active = labelExpressions.putIfAbsent(parsed.getName(), parsed);
+        return active != null ? active : parsed;
     }
 
     /**
@@ -2095,7 +2100,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
                 r.add(l);
         }
         for (Label l : labelExpressions.values()) {
-            if (!l.isAtom() && !l.isEmpty())
+            if (!l.isEmpty())
                 r.add(l);
         }
         return r;
@@ -2310,12 +2315,6 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
         }
         for (Iterator<Label> itr = labelExpressions.values().iterator(); itr.hasNext();) {
             Label l = itr.next();
-            if (l.isAtom()) {
-                if (labels.get(l.getName()) != l) {
-                    itr.remove();
-                }
-                continue;
-            }
             if (includedLabels == null || l.matches(includedLabels)) {
                 if (nodeLabels.stream().anyMatch(l::matches) || !l.getClouds().isEmpty()) {
                     resetLabel(l);
@@ -2324,6 +2323,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
                 }
             }
         }
+        parsedLabels.values().removeIf(l -> !(l.isAtom() ? labels : labelExpressions).containsKey(l.getName()));
     }
 
     /**

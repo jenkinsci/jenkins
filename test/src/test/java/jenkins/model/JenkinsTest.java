@@ -743,6 +743,18 @@ public class JenkinsTest {
     }
 
     @Test
+    @Issue("#27452")
+    void trimmedExpressionIsNotHandedOutAgain() {
+        Label first = j.jenkins.getLabel("z && w");
+
+        j.jenkins.trimLabels(); // no node or cloud matches z&&w, so the expression is trimmed
+
+        Label second = j.jenkins.getLabel("z && w");
+        assertNotSame(first, second);
+        assertSame(second, j.jenkins.getLabel("z&&w"));
+    }
+
+    @Test
     void reloadShouldNotSaveConfig() throws Exception {
         SaveableListenerImpl saveListener = ExtensionList.lookupSingleton(SaveableListenerImpl.class);
         saveListener.reset();
