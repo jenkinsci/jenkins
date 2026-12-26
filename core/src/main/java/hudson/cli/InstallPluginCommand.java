@@ -48,7 +48,7 @@ import org.kohsuke.args4j.Argument;
 import org.kohsuke.args4j.Option;
 
 /**
- * Installs a plugin either from a file, an URL, or from update center.
+ * Installs a plugin from the update center, a URL, or standard input.
  *
  * @author Kohsuke Kawaguchi
  * @since 1.331
