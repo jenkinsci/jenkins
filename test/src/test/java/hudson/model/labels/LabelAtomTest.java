@@ -9,11 +9,18 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import hudson.model.Label;
 import hudson.model.Node;
+import hudson.model.User;
 import hudson.slaves.Cloud;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
+import org.htmlunit.html.HtmlAnchor;
+import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -113,6 +120,47 @@ class LabelAtomTest {
         label = Label.get("label");
         assertNotNull(label);
         assertThat(label.getNodes(), empty());
+    }
+
+    @Test
+    @Issue("#27452")
+    void urlOfAtomNamedLikeAnExpressionOpensTheAtom() throws Exception {
+        j.createSlave("node", "\"a&&b\"", null);
+        LabelAtom atom = j.jenkins.getLabelAtom("a&&b");
+
+        assertThat(atom.getUrl(), is("label/%22a&&b%22/"));
+        try (JenkinsRule.WebClient wc = j.createWebClient().withJavaScriptEnabled(false)) {
+            wc.goTo(atom.getUrl() + "configure"); // only atoms can be configured
+        }
+    }
+
+    @Test
+    @Issue("#27452")
+    void urlIsNotQuotedUnlessNeeded() {
+        assertThat(new LabelAtom("linux").getUrl(), is("label/linux/"));
+        assertThat(new LabelAtom("my agent").getUrl(), is("label/my%20agent/"));
+        assertThat(new LabelAtom("box(1)").getUrl(), is("label/box(1)/"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @Issue("#27452")
+    void agentPageLinksToTheLabelsOfTheAgent(boolean newAgentPage) throws Exception {
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(
+                Map.of("new-agent-page.flag", String.valueOf(newAgentPage))));
+        Node node = j.createSlave("node", "linux \"a&&b\"", null);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().withJavaScriptEnabled(false).login("alice")) {
+            HtmlPage page = wc.goTo(node.toComputer().getUrl());
+            assertThat(page.querySelectorAll(".app-agent-overview__labels").isEmpty(), is(!newAgentPage));
+            List<String> links = page.getAnchors().stream()
+                    .map(HtmlAnchor::getHrefAttribute)
+                    .filter(href -> href.contains("/label/"))
+                    .toList();
+            assertThat(links, containsInAnyOrder(
+                    j.contextPath + "/label/linux/", j.contextPath + "/label/%22a&&b%22/"));
+        }
     }
 
     private static class TestCloud extends Cloud {
