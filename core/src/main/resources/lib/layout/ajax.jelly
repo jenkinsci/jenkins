@@ -59,6 +59,7 @@ THE SOFTWARE.
       <st:setHeader name="Cache-Control" value="no-cache,no-store,must-revalidate" />
       <!-- To be consistent with layout.html through FrameOptionsPageDecorator -->
       <st:setHeader name="X-Frame-Options" value="sameorigin" />
+      <j:invokeStatic className="org.jenkins.ui.icon.IconSet" method="clearSymbolTemplates" />
       <d:invokeBody/>
     </l:view>
   </j:if>

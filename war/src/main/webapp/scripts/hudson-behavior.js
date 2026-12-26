@@ -1108,8 +1108,27 @@ function renderOnDemand(e, callback, noBehaviour) {
     }
 
     var elements = [];
+    if (typeof window.hydrateSymbolTemplates === "function") {
+      window.hydrateSymbolTemplates(c);
+    }
     while (c.firstElementChild != null) {
       var n = c.firstElementChild;
+      if (
+        n.tagName === "TEMPLATE" &&
+        n.id &&
+        n.id.startsWith("jenkins-symbol-")
+      ) {
+        var existingTpl = document.getElementById(n.id);
+        if (!existingTpl) {
+          document.body.appendChild(n);
+        } else {
+          if (existingTpl.parentElement !== document.body) {
+            document.body.appendChild(existingTpl);
+          }
+          n.remove();
+        }
+        continue;
+      }
       e.parentNode.insertBefore(n, e);
       if (n.nodeType == 1 && !noBehaviour) {
         elements.push(n);
@@ -2179,6 +2198,20 @@ function refreshPart(id, url) {
 
             var div = document.createElement("div");
             div.innerHTML = responseText;
+
+            if (typeof window.hydrateSymbolTemplates === "function") {
+              window.hydrateSymbolTemplates(div);
+            }
+            div
+              .querySelectorAll(':scope > template[id^="jenkins-symbol-"]')
+              .forEach(function (tpl) {
+                var existingTpl = document.getElementById(tpl.id);
+                if (!existingTpl) {
+                  document.body.appendChild(tpl);
+                } else if (existingTpl.parentElement !== document.body) {
+                  document.body.appendChild(existingTpl);
+                }
+              });
 
             var node = div.firstElementChild;
             p.replaceChild(node, hist);
