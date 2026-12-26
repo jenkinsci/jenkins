@@ -111,7 +111,6 @@
           <Class name="hudson.model.UpdateSite$Plugin"/>
           <Class name="hudson.model.UpdateSite$Warning"/>
           <Class name="hudson.model.User"/>
-          <Class name="hudson.model.WorkspaceCleanupThread"/>
           <Class name="hudson.PluginManager"/>
           <Class name="hudson.PluginWrapper"/>
           <Class name="hudson.scm.SCM"/>

@@ -24,6 +24,7 @@
 
 package hudson.model;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -39,6 +40,7 @@ import hudson.util.StreamTaskListener;
 import java.io.File;
 import java.io.IOException;
 import java.io.Serial;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import jenkins.MasterToSlaveFileCallable;
@@ -55,7 +57,7 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 @WithJenkins
 class WorkspaceCleanupThreadTest {
 
-    private final LogRecorder logs = new LogRecorder().record(WorkspaceCleanupThread.class, Level.ALL);
+    private final LogRecorder logs = new LogRecorder().record(WorkspaceCleanupThread.class, Level.ALL).capture(100);
 
     private JenkinsRule r;
 
@@ -143,6 +145,18 @@ class WorkspaceCleanupThreadTest {
         performCleanup();
 
         assertFalse(ws.exists());
+    }
+
+    @Test
+    void invokeSchedulesCleanup() {
+        // Disabled, so that the background thread does not delete anything
+        WorkspaceCleanupThread.disabled = true;
+        try {
+            WorkspaceCleanupThread.invoke();
+            await().atMost(Duration.ofMinutes(1)).until(() -> logs.getMessages().contains("Disabled. Skipping execution"));
+        } finally {
+            WorkspaceCleanupThread.disabled = false;
+        }
     }
 
     @Test
