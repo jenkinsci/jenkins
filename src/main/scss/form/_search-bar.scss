@@ -9,6 +9,7 @@
   --search-bar-height: var(--control-height);
 
   position: relative;
+  user-select: none;
   display: grid;
   grid-template-columns: auto 1fr auto;
   background: var(--input-color);
