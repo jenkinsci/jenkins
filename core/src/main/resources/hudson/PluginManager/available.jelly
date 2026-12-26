@@ -93,6 +93,7 @@ THE SOFTWARE.
           </thead>
           <tbody/>
         </table>
+        <l:notice id="plugins-no-results" icon="symbol-search" title="${%No results found}" clazz="jenkins-hidden" />
       </form>
   </l:settings-subpage>
 </j:jelly>

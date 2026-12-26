@@ -27,6 +27,7 @@ package hudson.model;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -260,5 +261,35 @@ public class DescriptorTest {
         assertThat(response, containsString(fe.getMessage()));
         assertThat(response, containsString(cause.getClass().getCanonicalName()));
         assertThat(response, containsString(getClass().getCanonicalName()));
+    }
+
+    public static final class UnregisteredDescribable implements Describable<UnregisteredDescribable> {
+        @Override
+        public Descriptor<UnregisteredDescribable> getDescriptor() {
+            return null;
+        }
+    }
+
+    public static final class RegisteredHelpTarget implements Describable<RegisteredHelpTarget> {
+        @TestExtension("helpFileRedirect")
+        public static final class DescriptorImpl extends Descriptor<RegisteredHelpTarget> {
+            @Override
+            public String getHelpFile(String fieldName) {
+                return "/help/redirected/" + fieldName;
+            }
+        }
+    }
+
+    @Issue("JENKINS-36720")
+    @Test
+    void helpFileRedirect() {
+        Descriptor<UnregisteredDescribable> descriptor = new Descriptor<>(UnregisteredDescribable.class) {
+            {
+                addHelpFileRedirect("missing", UnregisteredDescribable.class, "field");
+                addHelpFileRedirect("present", RegisteredHelpTarget.class, "targetField");
+            }
+        };
+        assertNull(descriptor.getHelpFile("missing"));
+        assertEquals("/help/redirected/targetField", descriptor.getHelpFile("present"));
     }
 }

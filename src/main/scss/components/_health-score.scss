@@ -1,0 +1,25 @@
+.jenkins-health-score {
+  display: flex;
+  width: 2rem;
+  min-height: 0;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 100px;
+  font-size: var(--font-size-xs);
+
+  &--top-color {
+    --color: var(--success-color);
+  }
+
+  &--middle-color {
+    --color: var(--warning-color);
+  }
+
+  &--bottom-color {
+    --color: var(--destructive-color);
+  }
+}
+
+span.jenkins-health-score {
+  pointer-events: none;
+}

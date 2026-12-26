@@ -52,6 +52,8 @@ THE SOFTWARE.
 
     <!-- Filled in by maven-hpi-plugin with "-javaagent:/path/to/mockito-core-<version>.jar" -->
     <jenkins.javaAgent />
+    <!-- Intentionally run only one test to reduce cycle time -->
+    <test>hudson.AboutJenkinsTest</test>
   </properties>
 
   <dependencyManagement>
@@ -192,7 +194,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.main</groupId>
       <artifactId>jenkins-test-harness</artifactId>
-      <version>2596.v2b_6e7a_43f9f3</version>
+      <version>2597.v2e3cb_c8d3a_8c</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>
@@ -274,7 +276,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>variant</artifactId>
-      <version>70.va_d9f17f859e0</version>
+      <version>88.ve669a_7ecb_e39</version>
       <scope>test</scope>
     </dependency>
     <dependency>
