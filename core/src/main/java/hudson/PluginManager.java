@@ -1010,6 +1010,8 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 }
             }
         }
+        // views and help files that were missing may be found with the new plugins
+        Descriptor.clearResourceCaches();
 
         // Redo who depends on who.
         resolveDependentPlugins();
@@ -1455,42 +1457,16 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
 
     @Restricted(NoExternalUse.class)
     public HttpResponse doPluginsSearch(@QueryParameter String query, @QueryParameter Integer limit) {
-        List<JSONObject> plugins = new ArrayList<>();
+        List<UpdateSite.Plugin> available = new ArrayList<>();
         for (UpdateSite site : Jenkins.get().getUpdateCenter().getSiteList()) {
-            List<JSONObject> sitePlugins = site.getAvailables().stream()
-                .filter(plugin -> {
-                    if (query == null || query.isBlank()) {
-                        return true;
-                    }
-                    return (plugin.name != null && plugin.name.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) ||
-                        (plugin.title != null && plugin.title.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) ||
-                        (plugin.excerpt != null && plugin.excerpt.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) ||
-                        plugin.hasCategory(query) ||
-                        plugin.getCategoriesStream()
-                            .map(UpdateCenter::getCategoryDisplayName)
-                            .anyMatch(category -> category != null && category.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) ||
-                        plugin.hasWarnings() && query.equalsIgnoreCase("warning:");
-                })
-                .limit(Math.max(limit - plugins.size(), 1))
-                .sorted((o1, o2) -> {
-                    String o1DisplayName = o1.getDisplayName();
-                    if (o1.name.equalsIgnoreCase(query) ||
-                        o1DisplayName.equalsIgnoreCase(query)) {
-                        return -1;
-                    }
-                    String o2DisplayName = o2.getDisplayName();
-                    if (o2.name.equalsIgnoreCase(query) || o2DisplayName.equalsIgnoreCase(query)) {
-                        return 1;
-                    }
-                    if (o1.name.equals(o2.name)) {
-                        return 0;
-                    }
-                    final int pop = Double.compare(o2.popularity, o1.popularity);
-                    if (pop != 0) {
-                        return pop; // highest popularity first
-                    }
-                    return o1DisplayName.compareTo(o2DisplayName);
-                })
+            available.addAll(site.getAvailables());
+        }
+
+        // getAvailables() is already ordered by popularity, so a blank query needs no further ranking
+        List<UpdateSite.Plugin> results = query == null || query.isBlank() ? available : searchAvailablePlugins(query, available);
+
+        List<JSONObject> plugins = results.stream()
+                .limit(Math.max(limit, 1))
                 .map(plugin -> {
                     JSONObject jsonObject = new JSONObject();
                     jsonObject.put("name", plugin.name);
@@ -1550,16 +1526,70 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                     return jsonObject;
                 })
                 .collect(toList());
-            plugins.addAll(sitePlugins);
-            if (plugins.size() >= limit) {
-                break;
-            }
-        }
 
         JSONArray mappedPlugins = new JSONArray();
         mappedPlugins.addAll(plugins);
 
         return hudson.util.HttpResponses.okJSON(mappedPlugins);
+    }
+
+    /**
+     * Finds and ranks the available plugins matching a search query.
+     * A plugin matches if every word of the query appears in its name or title, or if the whole query appears in its
+     * name, title, excerpt or categories. Only if no plugin matches that way are plugins matching some of the words returned.
+     */
+    private static List<UpdateSite.Plugin> searchAvailablePlugins(String query, List<UpdateSite.Plugin> available) {
+        if (query.equalsIgnoreCase("warning:")) {
+            return available.stream().filter(UpdateSite.Plugin::hasWarnings).collect(toList());
+        }
+
+        String normalizedQuery = UpdateSite.normalizeForSearch(query);
+        String[] tokens = normalizedQuery.isEmpty() ? new String[0] : normalizedQuery.split(" ");
+        String lQuery = query.toLowerCase(Locale.ROOT);
+
+        List<SearchResult> allTokensMatched = new ArrayList<>();
+        List<SearchResult> someTokensMatched = new ArrayList<>();
+        for (UpdateSite.Plugin plugin : available) {
+            int matchedTokens = plugin.countSearchMatches(tokens);
+            boolean allMatched = tokens.length > 0 && matchedTokens == tokens.length;
+            if (allMatched || searchQueryMatches(query, plugin, lQuery)) {
+                allTokensMatched.add(new SearchResult(plugin, normalizedQuery, matchedTokens));
+            } else if (matchedTokens > 0 && allTokensMatched.isEmpty()) {
+                someTokensMatched.add(new SearchResult(plugin, normalizedQuery, matchedTokens));
+            }
+        }
+
+        List<SearchResult> results = allTokensMatched.isEmpty() ? someTokensMatched : allTokensMatched;
+        return results.stream()
+                .sorted(SEARCH_RESULT_ORDER)
+                .map(SearchResult::plugin)
+                .collect(toList());
+    }
+
+    private record SearchResult(UpdateSite.Plugin plugin, boolean exactMatch, boolean deprecated, int matchedTokens) {
+        SearchResult(UpdateSite.Plugin plugin, String normalizedQuery, int matchedTokens) {
+            this(plugin,
+                    plugin.isExactSearchMatch(normalizedQuery),
+                    plugin.isDeprecated(),
+                    matchedTokens);
+        }
+    }
+
+    private static final Comparator<SearchResult> SEARCH_RESULT_ORDER = Comparator
+            .comparing((SearchResult result) -> !result.exactMatch())
+            .thenComparing(SearchResult::deprecated)
+            .thenComparing(Comparator.comparingInt(SearchResult::matchedTokens).reversed())
+            .thenComparing(result -> result.plugin().popularity, Comparator.reverseOrder())
+            .thenComparing(result -> result.plugin().getDisplayName());
+
+    private static boolean searchQueryMatches(String query, UpdateSite.Plugin plugin, String lQuery) {
+        return (plugin.name != null && plugin.name.toLowerCase(Locale.ROOT).contains(lQuery)) ||
+                (plugin.title != null && plugin.title.toLowerCase(Locale.ROOT).contains(lQuery)) ||
+                (plugin.excerpt != null && plugin.excerpt.toLowerCase(Locale.ROOT).contains(lQuery)) ||
+                plugin.hasCategory(query) ||
+                plugin.getCategoriesStream()
+                        .map(UpdateCenter::getCategoryDisplayName)
+                        .anyMatch(category -> category != null && category.toLowerCase(Locale.ROOT).contains(lQuery));
     }
 
     /**
@@ -2098,7 +2128,12 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
                 this::checkUpdatesServer,
 
                 // the way we know whether this attempt was right or wrong
-                (currentAttempt, result) -> result.kind == FormValidation.Kind.OK,
+                // Treat OK as success, and also treat disableAllUpdates policy warnings as success
+                // to avoid retrying when updates are intentionally disabled. Other warnings
+                // (e.g., signature verification failures) should still trigger retries.
+                (currentAttempt, result) -> result.kind == FormValidation.Kind.OK ||
+                    (result.kind == FormValidation.Kind.WARNING &&
+                     UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(result.getMessage())),
 
                 // the action name we are trying to perform
                 "check updates server")
@@ -2122,14 +2157,22 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
             // Begin the process
             FormValidation result = updateServerRetrier.start();
 
-            // Check how it went
-            if (!FormValidation.Kind.OK.equals(result.kind)) {
+            // Check how it went - treat ERROR as failure, and also treat non-policy WARNING as failure
+            // Policy warnings (disableAllUpdates) are intentional and shouldn't be logged as errors
+            boolean isPolicyWarning = result.kind == FormValidation.Kind.WARNING &&
+                                      UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(result.getMessage());
+
+            if (FormValidation.Kind.ERROR.equals(result.kind) ||
+                (result.kind == FormValidation.Kind.WARNING && !isPolicyWarning)) {
                 LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteError(CHECK_UPDATE_ATTEMPTS, result.getMessage()));
                 if (CHECK_UPDATE_ATTEMPTS > 1 && !Logger.getLogger(Retrier.class.getName()).isLoggable(Level.WARNING)) {
                     LOGGER.log(Level.SEVERE, Messages.PluginManager_UpdateSiteChangeLogLevel(Retrier.class.getName()));
                 }
 
                 lastErrorCheckUpdateCenters = Messages.PluginManager_CheckUpdateServerError(result.getMessage());
+            } else if (isPolicyWarning) {
+                // Display policy warning to user without wrapping in error message
+                lastErrorCheckUpdateCenters = result.getMessage();
             } else {
                 lastErrorCheckUpdateCenters = null;
             }
@@ -2148,21 +2191,43 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
     }
 
     private FormValidation checkUpdatesServer() throws Exception {
+        FormValidation firstWarning = null;
+        FormValidation policyWarning = null;
         for (UpdateSite site : Jenkins.get().getUpdateCenter().getSites()) {
             FormValidation v = site.updateDirectlyNow();
-            if (v.kind != FormValidation.Kind.OK) {
-                // Stop with an error
+            if (v.kind == FormValidation.Kind.ERROR) {
+                // Stop immediately on error
                 return v;
+            }
+            if (v.kind == FormValidation.Kind.WARNING) {
+                // Distinguish between policy warnings and actual failures
+                if (UpdateSite.DISABLE_ALL_UPDATES_WARNING.equals(v.getMessage())) {
+                    // Policy warning - remember it but don't let it mask real failures
+                    if (policyWarning == null) {
+                        policyWarning = v;
+                    }
+                } else if (firstWarning == null) {
+                    // Non-policy warning (real failure) - remember it
+                    firstWarning = v;
+                }
             }
         }
         for (DownloadService.Downloadable d : DownloadService.Downloadable.all()) {
             FormValidation v = d.updateNow();
-            if (v.kind != FormValidation.Kind.OK) {
-                // Stop with an error
+            if (v.kind == FormValidation.Kind.ERROR) {
+                // Stop immediately on error
                 return v;
             }
+            if (v.kind == FormValidation.Kind.WARNING && firstWarning == null) {
+                // Remember first non-policy warning (tool metadata warnings are never policy warnings)
+                firstWarning = v;
+            }
         }
-        return FormValidation.ok();
+        // Prioritize non-policy warnings (real failures) over policy warnings
+        if (firstWarning != null) {
+            return firstWarning;
+        }
+        return policyWarning != null ? policyWarning : FormValidation.ok();
     }
 
     /**

@@ -28,6 +28,7 @@ import hudson.FeedAdapter;
 import hudson.util.RunList;
 import io.jenkins.servlet.ServletExceptionWrapper;
 import io.jenkins.servlet.http.HttpServletResponseWrapper;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -68,13 +69,19 @@ public final class RSS {
         if (flavor == null)    flavor = "atom";
         flavor = flavor.replace('/', '_'); // Don't allow path to any jelly
 
+        RequestDispatcher dispatcher = req.getView(Jenkins.get(), "/hudson/" + flavor + ".jelly");
+        if (dispatcher == null) {
+            rsp.sendError(HttpServletResponse.SC_BAD_REQUEST, "Unknown feed flavor");
+            return;
+        }
+
         if (flavor.equals("atom")) {
             rsp.setContentType("application/atom+xml; charset=UTF-8");
         } else {
             rsp.setContentType("text/xml; charset=UTF-8");
         }
 
-        req.getView(Jenkins.get(), "/hudson/" + flavor + ".jelly").forward(req, rsp);
+        dispatcher.forward(req, rsp);
     }
 
     /**

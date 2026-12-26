@@ -34,6 +34,9 @@ import hudson.model.User;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
+import jenkins.run.ConsoleTabFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -118,6 +121,38 @@ class ConsoleUrlProviderTest {
         assertCustomConsoleUrl(r.contextPath + "/" + b.getUrl() + "console", b);
         b.setDescription("custom <!>invalid url<!>");
         assertCustomConsoleUrl(r.contextPath + "/" + b.getUrl() + "console", b);
+    }
+
+    @Test
+    void newBuildPageDefaultsToFirstInstalledProvider() throws Exception {
+        r.jenkins.setSecurityRealm(r.createDummySecurityRealm());
+        User alice = User.getById("alice", true);
+        FreeStyleProject p = r.createProject(FreeStyleProject.class);
+        FreeStyleBuild b = r.buildAndAssertSuccess(p);
+        String classicUrl = r.contextPath + "/" + b.getUrl() + "console";
+        b.setDescription("custom my/build/console");
+        // Nothing is configured and the new build page is off
+        assertCustomConsoleUrl(classicUrl, alice, b);
+        // The installed provider is used, and replaces the classic console tab
+        alice.addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "true")));
+        assertCustomConsoleUrl(r.contextPath + "/my/build/console", alice, b);
+        assertConsoleTab(false, alice, b);
+        // No installed provider handles the build
+        b.setDescription(null);
+        assertCustomConsoleUrl(classicUrl, alice, b);
+        assertConsoleTab(true, alice, b);
+        // An explicit choice of the default provider wins
+        b.setDescription("custom my/build/console");
+        alice.getProperty(ConsoleUrlProviderUserProperty.class).setProviders(list(new DefaultConsoleUrlProvider()));
+        assertCustomConsoleUrl(classicUrl, alice, b);
+        assertConsoleTab(true, alice, b);
+    }
+
+    private void assertConsoleTab(boolean expected, User user, Run<?, ?> run) throws Exception {
+        JenkinsRule.WebClient wc = r.createWebClient();
+        wc.login(user.getId(), user.getId());
+        boolean actual = wc.executeOnServer(() -> !new ConsoleTabFactory().createFor(run).isEmpty());
+        assertEquals(expected, actual);
     }
 
     private void assertCustomConsoleUrl(String expectedUrl, Run<?, ?> run) throws Exception {

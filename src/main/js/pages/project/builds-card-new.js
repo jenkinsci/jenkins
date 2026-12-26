@@ -1,5 +1,8 @@
 import debounce from "lodash/debounce";
 import BehaviorShim from "@/util/behavior-shim";
+import { setClass } from "@/util/dom";
+import { observeBuildColumns } from "@/pages/project/build-columns";
+import { updateEntries } from "@/pages/project/build-entries";
 
 const STATUS_ITEM_CLASS = "jenkins-search__filter-item";
 const MUTED_STATUS_ITEM_CLASS = `${STATUS_ITEM_CLASS}--muted`;
@@ -35,6 +38,9 @@ BehaviorShim.specify(
     // Refresh variables
     let buildRefreshTimeout;
     const updateBuildsRefreshInterval = 5000;
+    const fastBuildsRefreshInterval = 1000;
+    const fastRefreshDuration = 10000;
+    let fastRefreshUntil = 0;
 
     // Status filter state. Empty means "show everything".
     let selectedStatuses = new Set();
@@ -45,8 +51,8 @@ BehaviorShim.specify(
      * @param {boolean}  visible
      */
     function setSearchControlsVisible(visible) {
-      pageSearchContainer.classList.toggle("jenkins-hidden", !visible);
-      statusFilterButton.classList.toggle("jenkins-hidden", !visible);
+      setClass(pageSearchContainer, "jenkins-hidden", !visible);
+      setClass(statusFilterButton, "jenkins-hidden", !visible);
     }
 
     /**
@@ -83,7 +89,7 @@ BehaviorShim.specify(
       fetch(ajaxUrl + toQueryString(params)).then((rsp) => {
         if (rsp.ok) {
           rsp.text().then((responseText) => {
-            container.classList.remove("app-temporary-list--loading");
+            container.classList.remove("jenkins-item-list--loading");
             debouncedSpinner.cancel();
             pageSearch.classList.remove("jenkins-search--loading");
 
@@ -111,8 +117,8 @@ BehaviorShim.specify(
               return;
             }
 
-            // Show the refreshed builds list
-            contents.innerHTML = responseText;
+            // Show the refreshed builds list, only redrawing the builds that changed
+            const insertedEntries = updateEntries(contents, responseText);
             container.classList.remove("jenkins-hidden");
             noBuilds.classList.add("jenkins-hidden");
             if (!isFiltered) {
@@ -120,7 +126,7 @@ BehaviorShim.specify(
               setSearchControlsVisible(true);
             }
             loadingBuilds.style.display = "none";
-            BehaviorShim.applySubtree(contents);
+            BehaviorShim.applySubtree(insertedEntries, true);
 
             // Show the card controls
             const dataset = contents.firstElementChild.dataset;
@@ -145,7 +151,8 @@ BehaviorShim.specify(
      * @param {CardControlsOptions}  parameters
      */
     function updateCardControls(parameters) {
-      paginationControls.classList.toggle(
+      setClass(
+        paginationControls,
         "jenkins-hidden",
         !parameters.pageHasUp && !parameters.pageHasDown,
       );
@@ -167,10 +174,11 @@ BehaviorShim.specify(
 
     function createRefreshTimeout() {
       cancelRefreshTimeout();
-      buildRefreshTimeout = window.setTimeout(
-        () => load(),
-        updateBuildsRefreshInterval,
-      );
+      const interval =
+        Date.now() < fastRefreshUntil
+          ? fastBuildsRefreshInterval
+          : updateBuildsRefreshInterval;
+      buildRefreshTimeout = window.setTimeout(() => load(), interval);
     }
 
     function cancelRefreshTimeout() {
@@ -198,7 +206,7 @@ BehaviorShim.specify(
     }
 
     pageSearchInput.addEventListener("input", function () {
-      container.classList.add("app-temporary-list--loading");
+      container.classList.add("jenkins-item-list--loading");
       resetPaging();
       debouncedSpinner();
       debouncedLoad();
@@ -230,10 +238,7 @@ BehaviorShim.specify(
         .querySelectorAll(`.${STATUS_ITEM_CLASS}`)
         .forEach((item) => {
           const isSelected = selectedStatuses.has(statusOf(item));
-          item.classList.toggle(
-            MUTED_STATUS_ITEM_CLASS,
-            hasSelection && !isSelected,
-          );
+          setClass(item, MUTED_STATUS_ITEM_CLASS, hasSelection && !isSelected);
           item.setAttribute("aria-pressed", String(isSelected));
         });
 
@@ -241,17 +246,11 @@ BehaviorShim.specify(
         `#${RESET_BUTTON_ID}`,
       );
       if (resetButton) {
-        resetButton.classList.toggle("jenkins-hidden", !hasSelection);
+        setClass(resetButton, "jenkins-hidden", !hasSelection);
       }
 
-      statusFilterButton.classList.toggle(
-        "jenkins-button--tertiary",
-        !hasSelection,
-      );
-      statusFilterButton.classList.toggle(
-        "jenkins-!-accent-color",
-        hasSelection,
-      );
+      setClass(statusFilterButton, "jenkins-button--tertiary", !hasSelection);
+      setClass(statusFilterButton, "jenkins-!-accent-color", hasSelection);
     }
 
     statusFilterDropdown.addEventListener("click", (event) => {
@@ -280,7 +279,7 @@ BehaviorShim.specify(
       }
 
       renderStatusSelection();
-      container.classList.add("app-temporary-list--loading");
+      container.classList.add("jenkins-item-list--loading");
       resetPaging();
       debouncedSpinner();
       load();
@@ -299,10 +298,17 @@ BehaviorShim.specify(
       subtree: true,
     });
 
-    container.classList.add("app-temporary-list--loading");
+    observeBuildColumns(contents);
+
+    container.classList.add("jenkins-item-list--loading");
     load();
 
     window.addEventListener("focus", function () {
+      load();
+    });
+
+    document.addEventListener("jenkins:build-scheduled", function () {
+      fastRefreshUntil = Date.now() + fastRefreshDuration;
       load();
     });
   },
