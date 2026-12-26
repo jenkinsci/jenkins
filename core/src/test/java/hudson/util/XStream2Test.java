@@ -665,6 +665,25 @@ class XStream2Test {
 
     @Issue("#27458")
     @Test
+    void invalidXml10ControlCharactersReplaced() {
+        for (char c = 0; c < ' '; c++) {
+            StringWriter w = new StringWriter();
+            PrettyPrintWriter writer = new PrettyPrintWriter(w, PrettyPrintWriter.XML_1_0_REPLACEMENT);
+            writer.startNode("s");
+            writer.setValue("a" + c + "b");
+            writer.endNode();
+            writer.flush();
+            String expected = switch (c) {
+                case '\t', '\n' -> String.valueOf(c);
+                case '\r' -> "&#xd;";
+                default -> "&#xfffd;";
+            };
+            assertEquals("<s>a" + expected + "b</s>", w.toString(), "0x" + Integer.toHexString(c));
+        }
+    }
+
+    @Issue("#27458")
+    @Test
     void unpairedSurrogatesReplacedWithoutCorruptingEmoji() {
         Bar b = new Bar();
         b.s = "\ud800 Fox \ud83e\udd8a \udfff";
