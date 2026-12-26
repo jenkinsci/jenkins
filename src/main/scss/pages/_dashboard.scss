@@ -476,3 +476,195 @@ div.listview-jobs {
     white-space: nowrap;
   }
 }
+
+// The dashboard's tabs stay on one row, however many views a user pins, and scroll sideways when they don't fit
+.app-build-bar:has(.app-dashboard-tabs) {
+  @media (width >= 740px) {
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(
+        max-content,
+        1fr
+      );
+
+    .app-build-bar__tabs {
+      min-width: 0;
+    }
+  }
+}
+
+.app-dashboard-tabs {
+  --fade-start: 0;
+  --fade-end: 0;
+
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  // Inside the scrolling box, so that it is not cut off
+  padding: 4px;
+  margin: -4px;
+
+  // Fades the edges that have more tabs beyond them, as set by the script
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 calc(var(--fade-start) * 2rem),
+    #000 calc(100% - var(--fade-end) * 2rem),
+    transparent
+  );
+
+  &--fade-start {
+    --fade-start: 1;
+  }
+
+  &--fade-end {
+    --fade-end: 1;
+  }
+
+  & > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+
+.app-dashboard-pin-views-button {
+  flex-shrink: 0;
+  margin-left: 0.25rem;
+  border-radius: 100px;
+}
+
+.app-dashboard-pin-views {
+  // Fills the dialog, which keeps one height for choosing views and creating one, so that each panel's buttons sit
+  // at the bottom
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+
+  &__pinned,
+  &__create {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+  }
+
+  &__body {
+    flex-grow: 1;
+  }
+
+  &__description {
+    color: var(--text-color-secondary);
+  }
+
+  &__types {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+
+    legend {
+      padding: 0;
+    }
+  }
+
+  // In the dialog's title bar, before the title
+  &__back {
+    margin-right: -0.5rem;
+  }
+
+  // In the dialog's title bar, before the close button, which otherwise takes the free space to stay on the right
+  &__new {
+    margin-left: auto;
+
+    // As tall as the back and close buttons, so the title bar keeps its height when switching panels
+    min-height: 2rem;
+    padding-block: 0;
+
+    &:not(.jenkins-hidden) + .jenkins-dialog__title__close-button {
+      margin-left: 0 !important;
+    }
+  }
+
+  &__edit {
+    flex-shrink: 0;
+    min-height: 1.75rem;
+    padding: 0.25rem 0.5rem;
+  }
+
+  &__list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 1rem 0;
+    padding: 0;
+    list-style-type: none;
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    border-radius: var(--form-input-border-radius);
+    background: var(--card-background);
+    border: var(--jenkins-border--subtle);
+
+    &--ghost {
+      opacity: 0.4;
+    }
+
+    .jenkins-checkbox {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  &__handle {
+    display: flex;
+    flex-shrink: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0.375rem;
+    background: none;
+    color: var(--text-color-secondary);
+    cursor: grab;
+
+    &:hover,
+    &:focus-visible {
+      color: var(--text-color);
+    }
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring--keyboard);
+    }
+  }
+
+  // Apart from the handle, whose focus ring the mask would hide
+  &__grip {
+    width: 1.25rem;
+    height: 1.5rem;
+    background-color: currentColor;
+    mask-image: url("../images/svgs/mask-reorderable-list__handle.svg");
+    mask-position: center;
+    mask-repeat: no-repeat;
+  }
+
+  &__personal {
+    margin-left: 0.5rem;
+    color: var(--text-color-secondary);
+  }
+}
+
+.app-dashboard-view-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+
+  &__description {
+    flex: 1;
+    min-width: 0;
+  }
+}
