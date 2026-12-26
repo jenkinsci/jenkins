@@ -56,6 +56,13 @@ describe("createTimeSpanFormatter", () => {
     [2 * HOUR + 5 * MINUTE, "2 hr 5 min"],
     [DAY + 3 * HOUR, "1 day 3 hr"],
     [2 * DAY, "2 days 0 hr"],
+    [360 * DAY - 1, "11 mo"],
+    [360 * DAY, "1 yr"],
+    [365 * DAY, "1 yr"],
+    [395 * DAY - 1, "1 yr"],
+    [395 * DAY, "1 yr 1 mo"],
+    [5 * 365 * DAY + 360 * DAY, "6 yr"],
+    [10 * 365 * DAY + 30 * DAY, "10 yr"],
     [400 * DAY, "1 yr 1 mo"],
     [-90 * SECOND, "1 min 30 sec"],
   ])("formats %i ms as %s", (duration, expected) => {
@@ -67,8 +74,20 @@ describe("createTimeSpanFormatter", () => {
     [59 * MINUTE + 59 * SECOND, "59 min"],
     [2 * HOUR + 5 * MINUTE + 30 * SECOND, "2 hr 5 min"],
     [DAY + 3 * HOUR, "1 day 3 hr"],
+    [-362 * DAY, "1 yr"],
   ])("formats %i ms to the minute as %s", (duration, expected) => {
     expect(format(duration, true)).toBe(expected);
+  });
+
+  it("uses the localized year pattern after carrying twelve months", () => {
+    const formatGerman = createTimeSpanFormatter({
+      ...EN,
+      locale: "de",
+      year: "{0,number} {0,choice,0#Jahre|1#Jahr|1<Jahre}",
+      month: "{0,number} {0,choice,0#Monate|1#Monat|1<Monate}",
+    });
+    expect(formatGerman(360 * DAY)).toBe("1 Jahr");
+    expect(formatGerman((365 + 360) * DAY)).toBe("2 Jahre");
   });
 });
 
