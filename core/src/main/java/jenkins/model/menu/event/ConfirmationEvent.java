@@ -70,7 +70,7 @@ public final class ConfirmationEvent implements Event {
      *
      * @param okText label of the button that confirms the action, or {@code null} for the default.
      * @param cancelText label of the button that dismisses the dialog, or {@code null} for the default.
-     * @since TODO
+     * @since 2.596
      */
     public ConfirmationEvent withButtonText(String okText, String cancelText) {
         return new ConfirmationEvent(title, description, postTo, okText, cancelText);
