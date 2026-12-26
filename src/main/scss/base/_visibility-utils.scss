@@ -167,7 +167,7 @@
 }
 
 .jenkins-mobile-show {
-  @media (width >= 767px) {
+  @media (width > 767px) {
     display: none !important;
   }
 }
