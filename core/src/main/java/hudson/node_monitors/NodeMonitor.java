@@ -36,6 +36,7 @@ import hudson.model.Node;
 import hudson.tasks.Publisher;
 import hudson.util.DescriptorList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import jenkins.model.Jenkins;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.export.Exported;
@@ -70,7 +71,18 @@ import org.kohsuke.stapler.export.ExportedBean;
  */
 @ExportedBean
 public abstract class NodeMonitor implements ExtensionPoint, Describable<NodeMonitor> {
+    /**
+     * The smallest interval in minutes that can be configured for a periodic monitor.
+     */
+    static final int MIN_INTERVAL_MINUTES = 1;
+
     private volatile boolean ignored;
+
+    /**
+     * Configured interval between two monitoring runs, or null to use the default of the descriptor.
+     * Only used if the descriptor {@linkplain AbstractNodeMonitorDescriptor#isPeriodic() is periodic}.
+     */
+    private volatile @CheckForNull Integer intervalMinutes;
 
     /**
      * Returns the name of the column to be added to {@link ComputerSet} index.jelly.
@@ -137,6 +149,51 @@ public abstract class NodeMonitor implements ExtensionPoint, Describable<NodeMon
     @DataBoundSetter
     public void setIgnored(boolean ignored) {
         this.ignored = ignored;
+    }
+
+    /**
+     * The interval in minutes configured for this monitor.
+     *
+     * @return the configured interval or {@code null} if the default of the descriptor is used
+     * @see #getIntervalMillis()
+     * @since TODO
+     */
+    public @CheckForNull Integer getIntervalMinutes() {
+        return intervalMinutes;
+    }
+
+    /**
+     * Configures how often this monitor is run. Has no effect if the descriptor
+     * is not {@linkplain AbstractNodeMonitorDescriptor#isPeriodic() periodic}.
+     *
+     * @param intervalMinutes the interval in minutes, at least {@value #MIN_INTERVAL_MINUTES},
+     *                        or {@code null} to use the default of the descriptor
+     * @throws IllegalArgumentException if the interval is too small. Periodic monitors cannot be switched
+     *                                  to run only when an agent connects.
+     * @since TODO
+     */
+    @DataBoundSetter
+    public void setIntervalMinutes(@CheckForNull Integer intervalMinutes) {
+        if (intervalMinutes != null && intervalMinutes < MIN_INTERVAL_MINUTES) {
+            throw new IllegalArgumentException("The interval must be at least " + MIN_INTERVAL_MINUTES + " minute(s) but was " + intervalMinutes);
+        }
+        this.intervalMinutes = intervalMinutes;
+    }
+
+    /**
+     * The interval between two runs of this monitor.
+     *
+     * @return the interval in milliseconds, or a negative value if the monitor
+     *         is {@linkplain AbstractNodeMonitorDescriptor#isPeriodic() not periodic} and only runs when an agent connects
+     * @since TODO
+     */
+    public long getIntervalMillis() {
+        AbstractNodeMonitorDescriptor<?> d = getDescriptor();
+        if (!d.isPeriodic()) {
+            return -1;
+        }
+        Integer minutes = intervalMinutes;
+        return minutes != null ? TimeUnit.MINUTES.toMillis(minutes) : d.getDefaultInterval();
     }
 
     /**

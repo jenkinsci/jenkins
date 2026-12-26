@@ -32,6 +32,7 @@ import hudson.model.Node;
 import hudson.remoting.Callable;
 import hudson.util.ClockDifference;
 import java.io.IOException;
+import java.util.concurrent.TimeUnit;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
@@ -67,6 +68,7 @@ public class ClockMonitor extends NodeMonitor {
     public static class DescriptorImpl extends AbstractAsyncNodeMonitorDescriptor<ClockDifference> {
         @SuppressFBWarnings(value = "ST_WRITE_TO_STATIC_FROM_INSTANCE_METHOD", justification = "for backward compatibility")
         public DescriptorImpl() {
+            super(TimeUnit.HOURS.toMillis(2));
             DESCRIPTOR = this;
         }
 
