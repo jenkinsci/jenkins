@@ -1935,7 +1935,7 @@ public class UpdateSite {
      * <p>
      * Set via system property: {@code hudson.model.UpdateCenter.disableAllUpdates=true}
      *
-     * @since TODO
+     * @since 2.596
      */
     @Restricted(NoExternalUse.class)
     public static /* Script Console modifiable */ volatile boolean disableAllUpdates = SystemProperties.getBoolean(UpdateCenter.class.getName() + ".disableAllUpdates");
@@ -1944,7 +1944,7 @@ public class UpdateSite {
      * The warning message returned when {@link #disableAllUpdates} is true.
      * This constant is used by PluginManager to distinguish policy warnings from actual failures.
      *
-     * @since TODO
+     * @since 2.596
      */
     @Restricted(NoExternalUse.class)
     public static final String DISABLE_ALL_UPDATES_WARNING = "Update site refreshes disabled via hudson.model.UpdateCenter.disableAllUpdates. Remove property and restart to enable.";
