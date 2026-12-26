@@ -1155,6 +1155,10 @@ public class UpdateSite {
             switch (this.type) {
                 case CORE:
                     VersionNumber current = Jenkins.getVersion();
+                    if (current == null) {
+                        // The version of Jenkins is unknown (e.g. when running in development mode), so relevance cannot be determined
+                        return false;
+                    }
                     return isRelevantToVersion(current);
                 case PLUGIN:
 
