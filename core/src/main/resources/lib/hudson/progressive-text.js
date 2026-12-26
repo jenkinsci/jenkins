@@ -9,10 +9,131 @@ Behaviour.specify(
     let startOffset = holder.getAttribute("data-start-offset");
     let onFinishEvent = holder.getAttribute("data-on-finish-event");
     let errorMessage = holder.getAttribute("data-error-message");
+    let maxLinesAttr = holder.getAttribute("data-max-lines");
+    let maxLines =
+      maxLinesAttr !== null && maxLinesAttr !== ""
+        ? Number(maxLinesAttr)
+        : 10000;
+    let showEarlierText =
+      holder.getAttribute("data-show-earlier-text") || "Load earlier output";
+    let hiddenLinesMessage =
+      holder.getAttribute("data-hidden-lines-message") ||
+      "Earlier output hidden to prevent browser lag ({0} line(s)).";
 
     var scroller = new AutoScroller(
       holder.closest(".progressive-text-container") || document.body,
     );
+
+    // Each chunk is one response from the server. Its markup is kept as it was
+    // received, because behaviours modify the elements created from it.
+    let activeChunks = [];
+    let activeLines = 0;
+    let prunedChunks = [];
+    let prunedLines = 0;
+    let banner = null;
+    let userRestored = false;
+
+    function countLines(html) {
+      const newlines = html.split("\n").length - 1;
+      return html.endsWith("\n") ? newlines : newlines + 1;
+    }
+
+    function shouldPrune() {
+      return maxLines > 0 && !userRestored;
+    }
+
+    function updateBanner(e) {
+      if (prunedChunks.length === 0) {
+        if (banner) {
+          banner.style.display = "none";
+        }
+        return;
+      }
+      if (!banner) {
+        banner = document.createElement("button");
+        banner.type = "button";
+        banner.className =
+          "jenkins-button jenkins-!-accent-color jenkins-!-padding-2 jenkins-!-margin-bottom-2 progressive-text-expand-button";
+        banner.style.width = "100%";
+        banner.style.justifyContent = "start";
+        banner.addEventListener("click", () => {
+          restoreEarlierChunks(e);
+        });
+        if (e.parentNode) {
+          e.parentNode.insertBefore(banner, e);
+        }
+      }
+      banner.style.display = "";
+      banner.textContent =
+        hiddenLinesMessage.replace("{0}", prunedLines) + " " + showEarlierText;
+    }
+
+    // Hides the oldest chunks for as long as at least maxLines lines remain. A
+    // chunk is never split, so up to one more response can stay on the page.
+    function pruneIfSticking(e) {
+      if (shouldPrune() && scroller.isSticking()) {
+        while (
+          activeChunks.length > 0 &&
+          activeLines - activeChunks[0].lines >= maxLines
+        ) {
+          const oldest = activeChunks.shift();
+          if (oldest.element.parentNode === e) {
+            e.removeChild(oldest.element);
+          }
+          activeLines -= oldest.lines;
+          prunedLines += oldest.lines;
+          prunedChunks.push(oldest.html);
+        }
+        updateBanner(e);
+      }
+    }
+
+    function getHiddenText() {
+      // The content of a template is inert, so this does not load anything.
+      const template = document.createElement("template");
+      template.innerHTML = prunedChunks.join("");
+      return template.content.textContent;
+    }
+
+    function restoreEarlierChunks(e) {
+      if (prunedChunks.length === 0) {
+        return;
+      }
+      userRestored = true;
+      const frag = document.createDocumentFragment();
+      prunedChunks.forEach((html) => {
+        const p = document.createElement("DIV");
+        p.innerHTML = html;
+        Behaviour.applySubtree(p);
+        frag.appendChild(p);
+      });
+      // Nothing is hidden again after this, so stop keeping track.
+      prunedChunks = [];
+      prunedLines = 0;
+      activeChunks = [];
+      activeLines = 0;
+
+      const scrollContainer =
+        holder.closest(".progressive-text-container") ||
+        document.scrollingElement ||
+        document.documentElement;
+      const prevScrollHeight = scrollContainer
+        ? scrollContainer.scrollHeight
+        : 0;
+      const prevScrollTop = scrollContainer ? scrollContainer.scrollTop : 0;
+
+      e.insertBefore(frag, e.firstChild);
+
+      if (scrollContainer && prevScrollTop > 0) {
+        const heightDiff = scrollContainer.scrollHeight - prevScrollHeight;
+        if (heightDiff > 0) {
+          scrollContainer.scrollTop = prevScrollTop + heightDiff;
+        }
+      }
+
+      updateBanner(e);
+    }
+
     /*
   fetches the latest update from the server
   @param e
@@ -92,6 +213,14 @@ Behaviour.specify(
             e.appendChild(p); // Needs to be first for IE
             p.innerHTML = text;
             Behaviour.applySubtree(p);
+            if (shouldPrune()) {
+              const lines = countLines(text);
+              activeChunks.push({ element: p, html: text, lines });
+              activeLines += lines;
+            }
+
+            pruneIfSticking(e);
+
             if (stickToBottom) {
               scroller.scrollToBottom();
             }
@@ -101,6 +230,7 @@ Behaviour.specify(
               fetchNext(e, href, onFinishEvent);
             }, 1000);
           } else {
+            pruneIfSticking(e);
             if (spinner !== "") {
               document.getElementById(spinner).style.display = "none";
             }
@@ -111,8 +241,17 @@ Behaviour.specify(
         });
       });
     }
-    document.getElementById(idref).fetchedBytes =
-      startOffset !== "" ? Number(startOffset) : 0;
-    fetchNext(document.getElementById(idref), href, onFinishEvent);
+    const targetElement = document.getElementById(idref);
+    if (targetElement) {
+      const scrollElement =
+        holder.closest(".progressive-text-container") || window;
+      scrollElement.addEventListener("scroll", function () {
+        pruneIfSticking(targetElement);
+      });
+      targetElement.fetchedBytes = startOffset !== "" ? Number(startOffset) : 0;
+      // Lets the copy button include the output that is not on the page.
+      targetElement.getHiddenText = getHiddenText;
+      fetchNext(targetElement, href, onFinishEvent);
+    }
   },
 );

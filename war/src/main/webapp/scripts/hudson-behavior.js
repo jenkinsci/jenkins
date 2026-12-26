@@ -2117,14 +2117,13 @@ function AutoScroller(scrollContainer) {
       var scrollDiv = this.scrollContainer;
       var currentHeight = this.getCurrentHeight();
 
-      // when used with the BODY tag, the height needs to be the viewport height, instead of
-      // the element height.
-      //var height = ((scrollDiv.style.pixelHeight) ? scrollDiv.style.pixelHeight : scrollDiv.offsetHeight);
-      var height = getViewportHeight();
-      var scrollPos = Math.max(
-        scrollDiv.scrollTop,
-        document.documentElement.scrollTop,
-      );
+      // The BODY scrolls with the window. Any other element has a height and a
+      // scroll position of its own.
+      var isBody = scrollDiv === document.body;
+      var height = isBody ? getViewportHeight() : scrollDiv.clientHeight;
+      var scrollPos = isBody
+        ? Math.max(scrollDiv.scrollTop, document.documentElement.scrollTop)
+        : scrollDiv.scrollTop;
       var diff = currentHeight - scrollPos - height;
       // window.alert("currentHeight=" + currentHeight + ",scrollTop=" + scrollDiv.scrollTop + ",height=" + height);
 
