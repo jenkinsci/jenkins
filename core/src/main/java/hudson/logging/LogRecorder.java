@@ -36,6 +36,7 @@ import hudson.XmlFile;
 import hudson.model.AbstractModelObject;
 import hudson.model.AutoCompletionCandidates;
 import hudson.model.Computer;
+import hudson.model.Failure;
 import hudson.model.Saveable;
 import hudson.model.TaskListener;
 import hudson.model.listeners.SaveableListener;
@@ -429,7 +430,10 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
      * only makes a logger more verbose, so it cannot otherwise apply a change such as {@code FINEST} to {@code INFO}.
      */
     private void updateLogLevels(List<Target> previousTargets) {
-        List<LogRecorder> recorders = getParent().getRecorders();
+        List<LogRecorder> recorders;
+        synchronized (getParent()) {
+            recorders = List.copyOf(getParent().getRecorders());
+        }
         Set<String> changedTargetNames = new LinkedHashSet<>();
         for (Target previousTarget : previousTargets) {
             Target target = getTarget(previousTarget.name, loggers);
@@ -491,24 +495,33 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
         JSONObject src = req.getSubmittedForm();
 
         String newName = src.getString("name"), redirect = ".";
-        XmlFile oldFile = null;
-        if (!name.equals(newName)) {
-            Jenkins.checkGoodName(newName);
-            oldFile = getConfigFile();
-            // rename
-            List<LogRecorder> recorders = getParent().getRecorders();
-            recorders.remove(new LogRecorder(name));
-            this.name = newName;
-            recorders.add(this);
-            redirect = "../" + Util.rawEncode(newName) + '/';
+        List<Target> previousTargets;
+        // lock the manager so concurrent renames and creations cannot claim the same name or delete each other's files
+        synchronized (getParent()) {
+            XmlFile oldFile = null;
+            if (!name.equals(newName)) {
+                Jenkins.checkGoodName(newName);
+                if (getParent().getLogRecorder(newName) != null) {
+                    throw new Failure(Messages.LogRecorderManager_AlreadyExists(newName));
+                }
+                oldFile = getConfigFile();
+                // rename
+                List<LogRecorder> recorders = getParent().getRecorders();
+                recorders.remove(new LogRecorder(name));
+                this.name = newName;
+                recorders.add(this);
+                redirect = "../" + Util.rawEncode(newName) + '/';
+            }
+
+            previousTargets = List.copyOf(loggers);
+            List<Target> newTargets = req.bindJSONToList(Target.class, src.get("loggers"));
+            setLoggers(newTargets);
+
+            writeConfig();
+            if (oldFile != null) oldFile.delete();
         }
-
-        List<Target> previousTargets = List.copyOf(loggers);
-        List<Target> newTargets = req.bindJSONToList(Target.class, src.get("loggers"));
-        setLoggers(newTargets);
-
-        save(previousTargets);
-        if (oldFile != null) oldFile.delete();
+        // contacts every agent, so must not run while holding the manager lock
+        applyConfig(previousTargets);
         FormApply.success(redirect).generateResponse(req, rsp, null);
     }
 
@@ -534,13 +547,19 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
      */
     @Override
     public synchronized void save() throws IOException {
-        save(null);
+        writeConfig();
+        applyConfig(null);
     }
 
-    private synchronized void save(List<Target> previousTargets) throws IOException {
+    private synchronized void writeConfig() throws IOException {
         if (BulkChange.contains(this))   return;
 
         getConfigFile().write(this);
+    }
+
+    private synchronized void applyConfig(List<Target> previousTargets) {
+        if (BulkChange.contains(this))   return;
+
         loggers.forEach(Target::enable);
         if (previousTargets != null) {
             updateLogLevels(previousTargets);
@@ -584,7 +603,9 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
         Jenkins.get().checkPermission(Jenkins.ADMINISTER);
 
         getConfigFile().delete();
-        getParent().getRecorders().remove(new LogRecorder(name));
+        synchronized (getParent()) {
+            getParent().getRecorders().remove(new LogRecorder(name));
+        }
         // Disable logging for all our targets,
         // then reenable all other loggers in case any also log the same targets
         loggers.forEach(Target::disable);
