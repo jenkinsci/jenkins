@@ -2,21 +2,15 @@
   Jenkinsは，このディレクトリの中にすべてのデータファイルを保存します。以下のいずれかの方法で，設定を変えることができます。
   <ol>
     <li>
-      Webコンテナの管理ツールから環境エントリ
-      <code>JENKINS_HOME</code>
-      を設定すること。
-    </li>
-
-    <li>
       Webコンテナを起動する前に，環境変数
       <code>JENKINS_HOME</code>
       を設定すること。
     </li>
 
     <li>
-      （推奨しない）
-      <code>Jenkins.war</code>
-      （または，Webコンテナで展開されたJenkinsディレクトリ）のweb.xmlを更新すること。
+      Jenkinsを起動する時に，Javaシステムプロパティ
+      <code>JENKINS_HOME</code>
+      を設定すること。
     </li>
   </ol>
 

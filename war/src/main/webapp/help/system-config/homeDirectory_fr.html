@@ -3,22 +3,15 @@
   fichiers. Vous pouvez changer cette valeur&nbsp;:
   <ol>
     <li>
-      Soit en utilisant l'outil d'administration de votre conteneur web pour
-      positionner la variable
-      <code>JENKINS_HOME</code>
-      .
-    </li>
-
-    <li>
       Soit en positionnant la variable
       <code>JENKINS_HOME</code>
       avant de lancer votre conteneur web.
     </li>
 
     <li>
-      Soit (non recommandé) en modifiant le fichier web.xml dans
-      <code>jenkins.war</code>
-      (ou sa version décompressée dans votre conteneur web).
+      Soit en positionnant la propriété système Java
+      <code>JENKINS_HOME</code>
+      au lancement de Jenkins.
     </li>
   </ol>
 

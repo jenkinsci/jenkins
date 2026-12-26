@@ -48,6 +48,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -137,7 +138,7 @@ public class InstallUtil {
         String stateOverride = System.getProperty("jenkins.install.state", System.getenv("jenkins.install.state"));
         if (stateOverride != null) {
             try {
-                return InstallState.valueOf(stateOverride.toUpperCase());
+                return InstallState.valueOf(stateOverride.toUpperCase(Locale.ROOT));
             } catch (RuntimeException e) {
                 throw new IllegalStateException("Unknown install state override specified on the commandline: '" + stateOverride + "'.", e);
             }

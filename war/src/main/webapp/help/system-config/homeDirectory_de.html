@@ -3,22 +3,15 @@
   Verzeichnis auf folgende Weise ändern:
   <ol>
     <li>
-      Setzen Sie im Administrationswerkzeug Ihres Web-Containers die
-      Umgebungsvariable
-      <code>JENKINS_HOME</code>
-      .
-    </li>
-
-    <li>
       Setzen Sie die Umgebungsvariable
       <code>JENKINS_HOME</code>
       , bevor Sie Ihren Web-Container starten.
     </li>
 
     <li>
-      (Nicht empfohlen) Editieren Sie die Datei web.xml in
-      <code>jenkins.war</code>
-      (oder dessen entpackte Entsprechung in Ihrem Web-Container).
+      Setzen Sie die Java-Systemeigenschaft
+      <code>JENKINS_HOME</code>
+      beim Start von Jenkins.
     </li>
   </ol>
 

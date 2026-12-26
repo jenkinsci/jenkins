@@ -113,6 +113,10 @@ import jenkins.model.DisplayExecutor;
 import jenkins.model.IComputer;
 import jenkins.model.IDisplayExecutor;
 import jenkins.model.Jenkins;
+import jenkins.model.Tab;
+import jenkins.model.details.Detail;
+import jenkins.model.details.DetailFactory;
+import jenkins.model.details.MonitoringDetails;
 import jenkins.search.SearchGroup;
 import jenkins.security.ExtendedReadRedaction;
 import jenkins.security.ImpersonatingExecutorService;
@@ -1129,7 +1133,9 @@ public /*transient*/ abstract class Computer extends Actionable implements Acces
 
     @Override
     public String getSearchUrl() {
-        return getUrl();
+        // Admins get /manage so the breadcrumb shows Manage Jenkins
+        String prefix = Jenkins.get().hasPermission(Jenkins.SYSTEM_READ) ? "/manage/" : "/";
+        return prefix + getUrl();
     }
 
     @Override
@@ -1519,8 +1525,14 @@ public /*transient*/ abstract class Computer extends Actionable implements Acces
             throw new FormException(Messages.ComputerSet_SlaveAlreadyExists(proposedName), "name");
         }
 
-        String nExecutors = req.getSubmittedForm().getString("numExecutors");
-        if (nExecutors == null || nExecutors.isBlank() || Integer.parseInt(nExecutors) <= 0) {
+        String nExecutors = req.getSubmittedForm().optString("numExecutors", null);
+        int executors;
+        try {
+            executors = nExecutors != null ? Integer.parseInt(nExecutors) : 0;
+        } catch (NumberFormatException e) {
+            throw new FormException(Messages.Slave_InvalidConfig_Executors(nodeName), e, "numExecutors");
+        }
+        if (executors <= 0) {
             throw new FormException(Messages.Slave_InvalidConfig_Executors(nodeName), "numExecutors");
         }
 
@@ -1759,6 +1771,14 @@ public /*transient*/ abstract class Computer extends Actionable implements Acces
         }
     }
 
+    /**
+     * Retrieves the tabs for a given job
+     */
+    @Restricted(NoExternalUse.class)
+    public List<Tab> getAgentTabs() {
+        return getActions(Tab.class).stream().filter(e -> e.getIconFileName() != null).toList();
+    }
+
     public static final PermissionGroup PERMISSIONS = new PermissionGroup(Computer.class, Messages._Computer_Permissions_Title());
     public static final Permission CONFIGURE =
             new Permission(
@@ -1819,4 +1839,18 @@ public /*transient*/ abstract class Computer extends Actionable implements Acces
             new Permission[] { EXTENDED_READ, CONNECT };
 
     private static final Logger LOGGER = Logger.getLogger(Computer.class.getName());
+
+    @Extension
+    public static final class BasicComputerDetailFactory extends DetailFactory<Computer> {
+
+        @Override
+        public Class<Computer> type() {
+            return Computer.class;
+        }
+
+        @NonNull @Override public List<? extends Detail> createFor(@NonNull Computer target) {
+            return List.of(new MonitoringDetails(target));
+        }
+    }
+
 }

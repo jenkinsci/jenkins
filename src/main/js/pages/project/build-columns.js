@@ -1,7 +1,7 @@
 const ROW_SELECTOR = ".app-build-item--columns";
 const COLUMN_CLASS = "app-build-item__column";
 const HIDDEN_COLUMN_CLASS = `${COLUMN_CLASS}--hidden`;
-const ACTIONS_SELECTOR = ".app-temporary-list__item__actions";
+const ACTIONS_SELECTOR = ".jenkins-item-list__item__actions";
 const MEASURING_CLASS = "app-build-columns--measuring";
 
 /**
@@ -42,7 +42,10 @@ export function layoutBuildColumns(container) {
   const cellsByRow = rows.map((row) =>
     Array.from(row.children).filter((e) => e.classList.contains(COLUMN_CLASS)),
   );
-  const columnCount = Math.max(...cellsByRow.map((cells) => cells.length));
+  const columnCount = cellsByRow.reduce(
+    (max, cells) => Math.max(max, cells.length),
+    0,
+  );
 
   // Reset any previous layout so each cell reports its natural width
   container.classList.add(MEASURING_CLASS);
@@ -115,7 +118,8 @@ export function layoutBuildColumns(container) {
     rows[0].clientWidth - (actions ? actions.getBoundingClientRect().width : 0);
 
   // Show columns in order for as long as they fit at their smallest
-  const [first, ...rest] = columns;
+  const first = columns[0];
+  const rest = columns.slice(1);
   first.visible = true;
   let used = first.width;
   let full = false;
@@ -245,17 +249,28 @@ export function observeBuildColumns(container) {
     });
   };
 
-  let lastWidth;
-  new ResizeObserver(([entry]) => {
-    const width = entry.contentRect.width;
-    if (width !== lastWidth) {
-      lastWidth = width;
-      layout();
-    }
-  }).observe(container);
+  if (typeof ResizeObserver !== "undefined") {
+    let lastWidth;
+    new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (width !== lastWidth) {
+        lastWidth = width;
+        layout();
+      }
+    }).observe(container);
+  }
 
-  // The layout itself only touches attributes, so this won't retrigger itself
-  new MutationObserver(layout).observe(container, {
+  // Lays out once per frame however many changes a refresh makes. The layout
+  // itself only touches attributes, so this won't retrigger itself.
+  let mutationFrame;
+  new MutationObserver(() => {
+    if (mutationFrame === undefined) {
+      mutationFrame = requestAnimationFrame(() => {
+        mutationFrame = undefined;
+        layout();
+      });
+    }
+  }).observe(container, {
     childList: true,
     characterData: true,
     subtree: true,

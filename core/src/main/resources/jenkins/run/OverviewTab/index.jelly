@@ -36,22 +36,32 @@ THE SOFTWARE.
 
     <t:editableDescription permission="${it.UPDATE}" hideButton="true" />
 
+    <l:annotations it="${it}" />
+
     <div class="app-build__grid">
       <j:forEach var="a" items="${it.runTabs}">
         <st:include page="widget.jelly" from="${a}" optional="true" it="${a}" />
       </j:forEach>
 
-      <l:card title="Legacy">
-        <table>
-          <j:forEach var="a" items="${it.allActions}">
-            <st:include page="summary.jelly" from="${a}" optional="true" it="${a}" />
-          </j:forEach>
+      <j:set var="legacySummaries">
+        <j:forEach var="a" items="${it.allActions}">
+          <st:include page="summary.jelly" from="${a}" optional="true" it="${a}" />
+        </j:forEach>
 
-          <st:include page="summary.jelly" optional="true" />
-        </table>
-
+        <st:include page="summary.jelly" optional="true" />
+      </j:set>
+      <j:set var="legacyMain">
         <st:include page="main.jelly" optional="true" />
-      </l:card>
+      </j:set>
+      <j:if test="${!h.isEmptyMarkup(legacySummaries) or !h.isEmptyMarkup(legacyMain)}">
+        <l:card title="Legacy">
+          <table>
+            <j:out value="${legacySummaries}" />
+          </table>
+
+          <j:out value="${legacyMain}" />
+        </l:card>
+      </j:if>
     </div>
   </l:run-subpage>
 </j:jelly>

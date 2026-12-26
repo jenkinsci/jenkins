@@ -73,6 +73,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
 import jenkins.model.Loadable;
+import jenkins.search.SearchGroup;
 import jenkins.security.MasterToSlaveCallable;
 import jenkins.util.MemoryReductionUtil;
 import net.sf.json.JSONObject;
@@ -403,6 +404,16 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
     @Override
     public String getSearchUrl() {
         return Util.rawEncode(name);
+    }
+
+    @Override
+    public String getSearchIcon() {
+        return "symbol-logs";
+    }
+
+    @Override
+    public SearchGroup getSearchGroup() {
+        return SearchGroup.get(SearchGroup.LogSearchGroup.class);
     }
 
     public String getName() {

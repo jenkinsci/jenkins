@@ -1,3 +1,4 @@
+@use "../abstracts/mixins";
 @use "../base/breakpoints";
 @use "../components/cards";
 @use "../components/dialogs";
@@ -125,16 +126,23 @@
     padding: 0;
     line-height: 1.75;
     font-size: var(--font-size-sm);
+    box-shadow: none;
   }
 }
 
 .app-parameters-dialog {
   display: flex;
   flex-direction: column;
-  gap: dialogs.$jenkins-dialog-padding;
+  gap: var(--section-padding);
 
   & > * {
     margin-bottom: 0;
+  }
+}
+
+@keyframes app-build-bar-content-border-on-scroll {
+  to {
+    border-bottom-color: var(--jenkins-border-color);
   }
 }
 
@@ -164,7 +172,6 @@
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 0.5rem 1.5rem;
   min-height: var(--header-height);
   background-color: color-mix(
     in oklch,
@@ -180,14 +187,18 @@
   border-top-left-radius: var(--form-input-border-radius);
   border-top-right-radius: var(--form-input-border-radius);
 
-  &::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    backdrop-filter: blur(15px);
-    border-radius: inherit;
+  @media (width >= 740px) {
+    gap: 0.5rem 1.5rem;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      backdrop-filter: blur(15px);
+      border-radius: inherit;
+    }
   }
 
   @supports (animation-timeline: scroll()) {
@@ -200,26 +211,76 @@
   }
 
   @media (width < 740px) {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: start;
-    padding-block: var(--section-padding);
-    top: 0;
+    display: contents;
   }
 
   .app-build-bar__content {
     display: inline-flex;
     align-items: center;
     justify-content: start;
-    min-height: 38px;
+    min-height: var(--control-height);
+    grid-column: 1;
+
+    @media (width < 740px) {
+      position: sticky;
+      top: var(--header-height);
+      z-index: 102;
+      display: flex;
+      min-height: calc(
+        38px + var(--section-padding) + 0.25rem + var(--jenkins-border-width)
+      );
+      margin-inline: calc(var(--section-padding) * -1);
+      padding: calc((var(--section-padding) / 2) + 0.125rem)
+        var(--section-padding);
+      background-color: color-mix(
+        in oklch,
+        transparent 25%,
+        var(--body-background-top)
+      );
+      backdrop-filter: blur(15px);
+      border-bottom: var(--jenkins-border-width) solid transparent;
+
+      @supports (animation-timeline: scroll()) {
+        animation: app-build-bar-content-border-on-scroll linear both;
+        animation-timeline: scroll(nearest block);
+        animation-range: 0 var(--header-height);
+      }
+    }
   }
 
   .app-build-bar__tabs {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    margin-block: 0.5rem;
+    grid-column: 2;
+
+    @media (width < 740px) {
+      @include mixins.overlay-surface($opacity: 75%);
+
+      margin-block: 0.5rem;
+      position: fixed;
+      z-index: 102;
+      bottom: calc(var(--section-padding) / 2);
+      left: 50%;
+      translate: -50% 0;
+      max-width: calc(100% - (var(--section-padding) * 2) + 0.25rem);
+      border-radius: 100px;
+      overflow: hidden;
+
+      .jenkins-tabs {
+        overflow-x: auto;
+        justify-content: start;
+        flex-wrap: nowrap;
+        min-width: 0;
+        max-width: 100%;
+        margin: 0;
+        padding: 0.25rem;
+      }
+
+      &:empty {
+        display: none;
+      }
+    }
   }
 
   .app-build-bar__controls {
@@ -227,10 +288,35 @@
     align-items: center;
     justify-content: end;
     flex: 1;
+    grid-column: 3;
     gap: 0.5rem;
 
-    @media (width <= 600px) {
+    .jenkins-jumplist-link {
+      flex: none;
+    }
+
+    @media (width < 740px) {
+      display: flex;
       justify-content: stretch;
+      margin: calc(0.625rem - (var(--section-padding) / 2))
+        calc(var(--section-padding) * -1) 0;
+      padding: 0 var(--section-padding)
+        calc((var(--section-padding) / 2) + 0.375rem);
+      border-bottom: var(--jenkins-border-width) solid
+        var(--app-build-bar-border-color);
+
+      & > * {
+        flex-grow: 1;
+        flex-basis: 0;
+      }
+
+      .jenkins-split-button > :first-child {
+        flex-grow: 1;
+      }
+
+      .jenkins-jumplist-link:first-child {
+        flex: 1;
+      }
     }
   }
 }
@@ -246,39 +332,43 @@
     align-items: center;
     justify-content: center;
     gap: 0.75rem;
-    margin-left: -0.25rem;
 
     svg {
-      width: 2rem;
-      height: 2rem;
+      width: 1.875rem;
+      height: 1.875rem;
       flex-shrink: 0;
+
+      @media (width >= 740px) {
+        margin-left: -0.25rem;
+      }
     }
   }
 
   h1 {
     margin-bottom: 0;
-    font-size: 1.1875rem;
+    font-size: 1.125rem;
     font-weight: 550;
+    font-variant-numeric: tabular-nums;
   }
 
   .jenkins-button {
-    border-radius: 100px;
     aspect-ratio: 1;
     padding: 0;
-    margin-inline: -1rem;
-    transition: translate var(--standard-transition);
+    width: 1.625rem;
+    height: 1.625rem;
+    min-height: 0;
+    border-radius: 100px;
 
     &:not(:hover) {
-      color: color-mix(
-        in sRGB,
-        var(--text-color-secondary) 75%,
-        transparent
-      ) !important;
+      color: var(--text-color-secondary) !important;
     }
 
-    &::before,
-    &::after {
-      inset: 7px;
+    &[disabled="true"] {
+      pointer-events: none;
+
+      svg {
+        opacity: 0.25;
+      }
     }
 
     svg {
@@ -291,17 +381,31 @@
     }
   }
 
-  .app-build__navigation-previous:hover {
-    translate: -0.0625rem 0;
-  }
+  .app-build__navigation {
+    display: flex;
+    gap: var(--jenkins-border-width);
+    margin-left: -0.25rem;
 
-  .app-build__navigation-next:hover {
-    translate: 0.0625rem 0;
+    @media (width < 740px) {
+      margin-left: auto;
+
+      .jenkins-button {
+        width: 2rem;
+        height: 2rem;
+      }
+    }
   }
 }
 
 .app-page-body__contents:has(.app-build-bar) {
   padding-top: 0;
+  min-width: 0;
+
+  @media (width < 740px) {
+    &:has(.app-build-bar__tabs:not(:empty)) {
+      padding-bottom: calc(var(--section-padding) + 3.125rem);
+    }
+  }
 }
 
 .app-build-content {
@@ -312,5 +416,124 @@
 
   .jenkins-app-bar {
     margin-block: 0.875rem;
+
+    @media (width < 740px) {
+      .jenkins-app-bar__content {
+        display: none;
+      }
+    }
+  }
+}
+
+.app-console {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--section-padding);
+  align-items: start;
+
+  @media (width >= 1000px) {
+    &:has(.app-console__side-panel:not(:empty)) {
+      grid-template-columns: minmax(0, 1fr) 20rem;
+    }
+  }
+}
+
+.app-console__output {
+  min-width: 0;
+}
+
+.app-console__side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-padding);
+  min-width: 0;
+
+  @media (width < 1000px) {
+    order: -1;
+  }
+
+  &:empty {
+    display: none;
+  }
+}
+
+.app-annotations {
+  margin-bottom: calc(var(--section-padding) / 2);
+}
+
+.app-annotations__summary {
+  width: auto;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+}
+
+.app-annotations__heading {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.app-annotations__chevron {
+  width: 1rem;
+  height: 1rem;
+  color: var(--text-color-secondary);
+  transition: rotate var(--standard-transition);
+
+  .app-annotations__details:not([open]) & {
+    rotate: -90deg;
+  }
+}
+
+.app-annotations__count {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+
+  svg {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .app-annotations__details[open] & {
+    display: none;
+  }
+}
+
+.app-annotations__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-annotations__item {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.app-annotations__icon svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.app-annotations__title {
+  font-weight: var(--font-bold-weight);
+}
+
+.app-annotations__content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+
+  p {
+    margin: 0;
   }
 }
