@@ -195,6 +195,7 @@ class DashboardUserPropertyTest {
 
     @Test
     void preferencesAreHiddenWithoutTheDashboard() throws Exception {
+        User.getById("bob", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-dashboard-page.flag", "false")));
         try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
             HtmlForm form = wc.goTo("user/bob/preferences/").getFormByName("config");
             assertThat(form.getSelectsByName("_.defaultTab"), hasSize(0));
