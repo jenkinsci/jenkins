@@ -1956,6 +1956,39 @@ function rowvgStartEachRow(recursive, f) {
       label.appendChild(spanTag);
     },
   );
+
+  /**
+   * Give checkboxes rendered by f:checkbox a real accessible name.
+   *
+   * The visible label deliberately has no id/for association (so it can be
+   * copied in <repeatable>), which leaves the checkbox unnamed. Use the
+   * rendered label text as an aria-label instead. This runs after
+   * form-fallbacks (1000) so an f:entry title copied into the label there is
+   * included. An author-supplied aria-label wins, and an empty label never
+   * produces an empty name.
+   *
+   * @param {HTMLElement} wrapper
+   */
+  Behaviour.specify(
+    "span.jenkins-checkbox",
+    "checkbox-accessible-name",
+    1001,
+    function (wrapper) {
+      var input = wrapper.querySelector("input[type='checkbox']");
+      var label = wrapper.querySelector("label");
+      if (!input || !label) {
+        return;
+      }
+      if (input.getAttribute("aria-label")) {
+        return;
+      }
+      var text = label.textContent.trim();
+      if (!text) {
+        return;
+      }
+      input.setAttribute("aria-label", text);
+    },
+  );
 })();
 
 var hudsonRules = {}; // legacy name
