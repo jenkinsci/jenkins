@@ -2661,16 +2661,17 @@ public class Functions {
             return size + " " + measure;
         }
         double number = size;
+        // Values of 1023.995 and up would be rendered as "1024.00", so they move to the next unit.
         if (number >= 1024) {
             number = number / 1024;
             measure = "KiB";
-            if (number >= 1024) {
+            if (number >= 1023.995) {
                 number = number / 1024;
                 measure = "MiB";
-                if (number >= 1024) {
+                if (number >= 1023.995) {
                     number = number / 1024;
                     measure = "GiB";
-                    if (number >= 1024) {
+                    if (number >= 1023.995) {
                         number = number / 1024;
                         measure = "TiB";
                     }
