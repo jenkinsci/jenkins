@@ -1,4 +1,4 @@
-.jenkins-healthScore {
+.jenkins-health-score {
   &--badge {
     display: flex;
     width: 2rem;
@@ -22,6 +22,6 @@
   }
 }
 
-span.jenkins-healthScore--badge {
+span.jenkins-health-score--badge {
   pointer-events: none;
 }

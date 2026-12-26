@@ -230,7 +230,7 @@ THE SOFTWARE.
                       </td>
                       <j:if test="${app.updateCenter.healthScoresAvailable}">
                         <td>
-                          <local:healthScore plugin="${p}" url="${p.wiki}"/>
+                          <local:health-score plugin="${p}" url="${p.wiki}"/>
                         </td>
                       </j:if>
                     </tr>

@@ -172,7 +172,7 @@ THE SOFTWARE.
                   <j:if test="${app.updateCenter.healthScoresAvailable}">
                     <td class="jenkins-table__cell">
                       <span>
-                        <local:healthScore plugin="${p}" url="${p.url}"/>
+                        <local:health-score plugin="${p}" url="${p.url}"/>
                       </span>
                     </td>
                   </j:if>

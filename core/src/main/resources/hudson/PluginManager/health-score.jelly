@@ -13,7 +13,7 @@
 
   <j:choose>
     <j:when test="${attrs.plugin.healthScore != null}">
-      <a href="${attrs.url}/healthScore" class="jenkins-button jenkins-healthScore--badge jenkins-healthScore--${attrs.plugin.healthScoreClass}-color" target="_blank" rel="noopener noreferrer">
+      <a href="${attrs.url}/healthScore" class="jenkins-button jenkins-health-score--badge jenkins-health-score--${attrs.plugin.healthScoreClass}-color" target="_blank" rel="noopener noreferrer">
         <st:out value="${attrs.plugin.healthScore}"/>
       </a>
     </j:when>
