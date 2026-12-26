@@ -30,11 +30,14 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.util.Iterators.CountingPredicate;
 import java.util.Iterator;
 import java.util.List;
+import java.util.NoSuchElementException;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 
@@ -83,6 +86,30 @@ class IteratorsTest {
     }
 
     public static final CountingPredicate<Integer> EVEN = (index, input) -> input % 2 == 0;
+
+    @Test
+    void limitPreservesAcceptedNulls() {
+        Iterator<Integer> it = Iterators.limit(asList(null, 1, 2).iterator(), (index, value) -> index < 2);
+        assertTrue(it.hasNext());
+        assertTrue(it.hasNext());
+        assertNull(it.next());
+        assertEquals(1, it.next());
+        assertFalse(it.hasNext());
+    }
+
+    @Test
+    void limitThrowsWhenSourceIsExhausted() {
+        Iterator<Integer> it = Iterators.limit(List.of(2).iterator(), EVEN);
+        assertEquals(2, it.next());
+        assertThrows(NoSuchElementException.class, it::next);
+    }
+
+    @Test
+    void limitStopsAtFirstRejectedElement() {
+        Iterator<Integer> it = Iterators.limit(List.of(1, 2).iterator(), EVEN);
+        assertThrows(NoSuchElementException.class, it::next);
+        assertFalse(it.hasNext());
+    }
 
     @Issue("JENKINS-51779")
     @Test
