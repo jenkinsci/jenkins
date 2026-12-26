@@ -92,7 +92,12 @@ THE SOFTWARE.
   </span>
   <j:if test="${attrs.description != null}">
     <div class="jenkins-checkbox__description">
-      <j:out value="${escapeEntryTitleAndDescription ? h.escape(attrs.description) : attrs.description}"/>
+      <j:choose>
+        <j:when test="${escapeEntryTitleAndDescription == 'false'}">
+          <j:out value="${attrs.description}"/>
+        </j:when>
+        <j:otherwise>${attrs.description}</j:otherwise>
+      </j:choose>
     </div>
   </j:if>
   <j:if test="${customizedFields != null and attrs.field != null and value != default}">
