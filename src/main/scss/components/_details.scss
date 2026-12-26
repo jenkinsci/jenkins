@@ -88,3 +88,12 @@ $icon-size: 1rem;
     }
   }
 }
+
+// The dialog of a RelatedItemsDetail, one item list per section
+.app-related-items {
+  min-width: min(450px, 80vw);
+
+  .jenkins-item-list:last-child {
+    margin-bottom: 0;
+  }
+}

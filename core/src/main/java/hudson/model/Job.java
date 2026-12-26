@@ -106,6 +106,7 @@ import jenkins.model.details.Detail;
 import jenkins.model.details.DetailFactory;
 import jenkins.model.details.DownstreamProjectsDetail;
 import jenkins.model.details.ProjectNameDetail;
+import jenkins.model.details.ProminentActionDetail;
 import jenkins.model.details.UpstreamProjectsDetail;
 import jenkins.model.lazy.LazyBuildMixIn;
 import jenkins.scm.RunWithSCM;
@@ -2086,7 +2087,11 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         }
 
         @NonNull @Override public List<? extends Detail> createFor(@NonNull Job target) {
-            return Stream.of(new UpstreamProjectsDetail(target), new DownstreamProjectsDetail(target), new ProjectNameDetail(target)).filter(e -> e.getIconClassName() != null).toList();
+            return Stream.concat(
+                            Stream.of(new UpstreamProjectsDetail(target), new DownstreamProjectsDetail(target), new ProjectNameDetail(target)),
+                            ProminentActionDetail.of(target).stream())
+                    .filter(e -> e.getIconClassName() != null)
+                    .toList();
         }
     }
 
