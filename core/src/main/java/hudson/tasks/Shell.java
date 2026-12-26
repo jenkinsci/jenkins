@@ -101,12 +101,19 @@ public class Shell extends CommandInterpreter {
             // interpreter override
             int end = command.indexOf('\n');
             if (end < 0)   end = command.length();
-            List<String> args = new ArrayList<>(Arrays.asList(Util.tokenize(command.substring(0, end).trim())));
-            args.add(script.getRemote());
-            args.set(0, args.getFirst().substring(2));   // trim off "#!"
-            return args.toArray(new String[0]);
-        } else
-            return new String[] { getDescriptor().getShellOrDefault(script.getChannel()), "-xe", script.getRemote()};
+            String shebang = command.substring(2, end).trim();
+            if (!shebang.isEmpty()) {
+                // Keep "#!" prefix during tokenization so QuotedStringTokenizer handles leading backslashes identically.
+                List<String> args = new ArrayList<>(Arrays.asList(Util.tokenize("#!" + shebang)));
+                String interpreter = args.getFirst().substring(2);   // trim off "#!"
+                if (!interpreter.isEmpty()) {
+                    args.set(0, interpreter);
+                    args.add(script.getRemote());
+                    return args.toArray(String[]::new);
+                }
+            }
+        }
+        return new String[] { getDescriptor().getShellOrDefault(script.getChannel()), "-xe", script.getRemote()};
     }
 
     @Override
