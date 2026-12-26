@@ -257,12 +257,54 @@
     }
   }
 
-  // The first column fits its content, only giving up space (and wrapping)
-  // when the row is too narrow for it
+  // The first column fits its content, only giving up space when the row is
+  // too narrow for it. It's capped so that long details, such as the cause of
+  // a build started by a deeply nested upstream job, can't push the columns
+  // after it out of view
   & > .app-build-item__column--primary {
     align-items: start;
     flex-shrink: 1;
-    max-width: none;
+    max-width: 28rem;
+
+    .app-temporary-list__item__details__text,
+    .app-temporary-list__item__description,
+    .jenkins-details {
+      min-width: 0;
+    }
+
+    .app-temporary-list__item__label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    // Keep the details on a single line, and let only the cause give up
+    // space, truncating its text with an ellipsis
+    .jenkins-details {
+      flex-wrap: nowrap;
+    }
+
+    .jenkins-details__item {
+      flex-shrink: 0;
+
+      // The cause is the only item rendered as a link
+      &:is(a) {
+        flex-shrink: 1;
+        min-width: 0;
+        justify-content: flex-start;
+
+        .jenkins-details__item__icon {
+          flex-shrink: 0;
+        }
+
+        > span {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+      }
+    }
   }
 
   & > .app-build-item__column--hidden {
