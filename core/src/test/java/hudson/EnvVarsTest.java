@@ -197,6 +197,16 @@ class EnvVarsTest {
     }
 
     @Test
+    void expandLinearSelfReference() {
+        EnvVars env = new EnvVars();
+        env.put("A", "$A/foo");
+        String expanded = env.expand("${A}");
+        assertTrue(expanded.length() <= 1_000);
+        assertTrue(expanded.startsWith("$A"));
+        assertTrue(expanded.endsWith("/foo"));
+    }
+
+    @Test
     void expandIterationCap() {
         EnvVars env = new EnvVars();
         env.put("V0", "value");
