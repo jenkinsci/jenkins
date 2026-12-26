@@ -163,4 +163,33 @@ class EnvVarsTest {
         env.putAllNonNull(map);
         assertEquals(filteredMap, env);
     }
+
+    @Test
+    void expandNested() {
+        EnvVars env = new EnvVars();
+        env.put("INNER", "Foo");
+        env.put("OUTER", "$INNER/Bar");
+        assertEquals("Foo/Bar", env.expand("${OUTER}"));
+    }
+
+    @Test
+    void expandSelfReference() {
+        EnvVars env = new EnvVars();
+        env.put("A", "$A");
+        assertEquals("$A", env.expand("${A}"));
+    }
+
+    @Test
+    void expandCycle() {
+        EnvVars env = new EnvVars();
+        env.put("A", "$B");
+        env.put("B", "$A");
+        assertEquals("$B", env.expand("${A}"));
+    }
+
+    @Test
+    void expandUndefined() {
+        EnvVars env = new EnvVars();
+        assertEquals("${UNDEFINED}", env.expand("${UNDEFINED}"));
+    }
 }

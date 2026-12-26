@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -412,7 +413,19 @@ public class EnvVars extends TreeMap<String, String> {
      * Expands the variables in the given string by using environment variables represented in 'this'.
      */
     public String expand(String s) {
-        return Util.replaceMacro(s, this);
+        if (s == null) {
+            return null;
+        }
+        String result = s;
+        Set<String> seen = new HashSet<>();
+        while (seen.add(result)) {
+            String expanded = Util.replaceMacro(result, this);
+            if (expanded.equals(result)) {
+                return expanded;
+            }
+            result = expanded;
+        }
+        return result;
     }
 
     /**
