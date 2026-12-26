@@ -53,6 +53,7 @@ import java.io.IOException;
 import java.io.Serializable;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -188,25 +189,48 @@ public class Fingerprinter extends Recorder implements Serializable, DependencyD
                 if (build instanceof AbstractBuild) { // no expansion for pipelines
                     expandedTargets = environment.expand(expandedTargets);
                 }
-                record(build, workspace, listener, record, expandedTargets);
+                record(build, workspace, record, expandedTargets);
             }
 
-            FingerprintAction fingerprintAction = build.getAction(FingerprintAction.class);
-            if (fingerprintAction != null) {
-                fingerprintAction.add(record);
-            } else {
-                build.addAction(new FingerprintAction(build, record));
-            }
-
-            if (enableFingerprintsInDependencyGraph) {
-                Jenkins.get().rebuildDependencyGraphAsync();
-            }
+            addFingerprintAction(build, record);
         } catch (IOException e) {
             Functions.printStackTrace(e, listener.error(Messages.Fingerprinter_Failed()));
             build.setResult(Result.FAILURE);
         }
 
         // failing to record fingerprints is an error but not fatal
+    }
+
+    /**
+     * Records fingerprints of the given files instead of scanning {@link #targets}.
+     */
+    void fingerprint(Run<?, ?> build, FilePath workspace, TaskListener listener, Collection<String> files) throws InterruptedException {
+        try {
+            listener.getLogger().println(Messages.Fingerprinter_Recording());
+
+            Map<String, String> record = new HashMap<>();
+            if (!files.isEmpty()) {
+                addRecords(build, record, workspace.act(new FindRecordsOfFiles(files, build.getTimeInMillis())));
+            }
+
+            addFingerprintAction(build, record);
+        } catch (IOException e) {
+            Functions.printStackTrace(e, listener.error(Messages.Fingerprinter_Failed()));
+            build.setResult(Result.FAILURE);
+        }
+    }
+
+    private void addFingerprintAction(Run<?, ?> build, Map<String, String> record) {
+        FingerprintAction fingerprintAction = build.getAction(FingerprintAction.class);
+        if (fingerprintAction != null) {
+            fingerprintAction.add(record);
+        } else {
+            build.addAction(new FingerprintAction(build, record));
+        }
+
+        if (enableFingerprintsInDependencyGraph) {
+            Jenkins.get().rebuildDependencyGraphAsync();
+        }
     }
 
     @Override
@@ -302,20 +326,7 @@ public class Fingerprinter extends Recorder implements Serializable, DependencyD
 
             DirectoryScanner ds = src.getDirectoryScanner();
             for (String f : ds.getIncludedFiles()) {
-                File file = new File(baseDir, f);
-
-                // consider the file to be produced by this build only if the timestamp
-                // is newer than when the build has started.
-                // 2000ms is an error margin since since VFAT only retains timestamp at 2sec precision
-                boolean produced = buildTimestamp <= file.lastModified() + 2000;
-
-                try {
-                    results.add(new Record(produced, f, file.getName(), new FilePath(file).digest()));
-                } catch (IOException e) {
-                    throw new IOException(Messages.Fingerprinter_DigestFailed(file), e);
-                } catch (InterruptedException e) {
-                    throw new IOException(Messages.Fingerprinter_Aborted(), e);
-                }
+                results.add(createRecord(baseDir, f, buildTimestamp));
             }
 
             return results;
@@ -323,8 +334,49 @@ public class Fingerprinter extends Recorder implements Serializable, DependencyD
 
     }
 
-    private void record(Run<?, ?> build, FilePath ws, TaskListener listener, Map<String, String> record, final String targets) throws IOException, InterruptedException {
-        for (Record r : ws.act(new FindRecords(targets, excludes, defaultExcludes, caseSensitive, build.getTimeInMillis()))) {
+    private static final class FindRecordsOfFiles extends MasterToSlaveFileCallable<List<Record>> {
+
+        private final List<String> files;
+        private final long buildTimestamp;
+
+        FindRecordsOfFiles(Collection<String> files, long buildTimestamp) {
+            this.files = new ArrayList<>(files);
+            this.buildTimestamp = buildTimestamp;
+        }
+
+        @Override
+        public List<Record> invoke(File baseDir, VirtualChannel channel) throws IOException {
+            List<Record> results = new ArrayList<>();
+            for (String f : files) {
+                results.add(createRecord(baseDir, f, buildTimestamp));
+            }
+            return results;
+        }
+    }
+
+    private static Record createRecord(File baseDir, String relativePath, long buildTimestamp) throws IOException {
+        File file = new File(baseDir, relativePath);
+
+        // consider the file to be produced by this build only if the timestamp
+        // is newer than when the build has started.
+        // 2000ms is an error margin since since VFAT only retains timestamp at 2sec precision
+        boolean produced = buildTimestamp <= file.lastModified() + 2000;
+
+        try {
+            return new Record(produced, relativePath, file.getName(), new FilePath(file).digest());
+        } catch (IOException e) {
+            throw new IOException(Messages.Fingerprinter_DigestFailed(file), e);
+        } catch (InterruptedException e) {
+            throw new IOException(Messages.Fingerprinter_Aborted(), e);
+        }
+    }
+
+    private void record(Run<?, ?> build, FilePath ws, Map<String, String> record, final String targets) throws IOException, InterruptedException {
+        addRecords(build, record, ws.act(new FindRecords(targets, excludes, defaultExcludes, caseSensitive, build.getTimeInMillis())));
+    }
+
+    private static void addRecords(Run<?, ?> build, Map<String, String> record, List<Record> records) throws IOException {
+        for (Record r : records) {
             Fingerprint fp = r.addRecord(build);
             fp.addFor(build);
             record.put(r.relativePath, fp.getHashString());

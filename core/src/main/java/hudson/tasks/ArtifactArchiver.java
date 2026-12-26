@@ -35,6 +35,7 @@ import hudson.Launcher;
 import hudson.Util;
 import hudson.model.AbstractBuild;
 import hudson.model.AbstractProject;
+import hudson.model.InvisibleAction;
 import hudson.model.Result;
 import hudson.model.Run;
 import hudson.model.TaskListener;
@@ -44,7 +45,11 @@ import hudson.util.FormValidation;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.logging.Level;
@@ -119,6 +124,25 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
      */
     @NonNull
     private Boolean followSymlinks = true;
+
+    /**
+     * Keep archiving even if some files cannot be archived: report them on the build status page,
+     * instead of leaving that information in the build log only. The step still fails by default.
+     */
+    private boolean handleUnarchivableArtifacts;
+
+    /**
+     * Archive the files that can be archived and skip the others, instead of failing the whole step
+     * as soon as one file cannot be archived (e.g. because it is locked by another process).
+     * Only effective when {@link #handleUnarchivableArtifacts} is set.
+     */
+    private boolean doNotFailOnUnarchivableArtifacts;
+
+    /**
+     * Do not report the files that cannot be archived on the build status page.
+     * Only effective when {@link #handleUnarchivableArtifacts} is set.
+     */
+    private boolean doNotWarnOnUnarchivableArtifacts;
 
     @DataBoundConstructor public ArtifactArchiver(String artifacts) {
         this.artifacts = artifacts.trim();
@@ -235,6 +259,30 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
         this.followSymlinks = followSymlinks;
     }
 
+    public boolean isHandleUnarchivableArtifacts() {
+        return handleUnarchivableArtifacts;
+    }
+
+    @DataBoundSetter public final void setHandleUnarchivableArtifacts(boolean handleUnarchivableArtifacts) {
+        this.handleUnarchivableArtifacts = handleUnarchivableArtifacts;
+    }
+
+    public boolean isDoNotFailOnUnarchivableArtifacts() {
+        return doNotFailOnUnarchivableArtifacts;
+    }
+
+    @DataBoundSetter public final void setDoNotFailOnUnarchivableArtifacts(boolean doNotFailOnUnarchivableArtifacts) {
+        this.doNotFailOnUnarchivableArtifacts = doNotFailOnUnarchivableArtifacts;
+    }
+
+    public boolean isDoNotWarnOnUnarchivableArtifacts() {
+        return doNotWarnOnUnarchivableArtifacts;
+    }
+
+    @DataBoundSetter public final void setDoNotWarnOnUnarchivableArtifacts(boolean doNotWarnOnUnarchivableArtifacts) {
+        this.doNotWarnOnUnarchivableArtifacts = doNotWarnOnUnarchivableArtifacts;
+    }
+
     @Override
     public void perform(Run<?, ?> build, FilePath ws, EnvVars environment, Launcher launcher, TaskListener listener) throws IOException, InterruptedException {
         if (artifacts.isEmpty()) {
@@ -256,13 +304,19 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
 
             Set<String> files = ws.act(new ListFiles(artifacts, excludes, defaultExcludes, caseSensitive, followSymlinks));
             if (!files.isEmpty()) {
-                build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), files.stream().collect(Collectors.toMap(f -> f, f -> f)));
+                List<String> unarchived = archive(build, ws, launcher, listener, files);
                 if (fingerprint) {
                     Fingerprinter f = new Fingerprinter(artifacts);
                     f.setExcludes(excludes);
                     f.setDefaultExcludes(defaultExcludes);
                     f.setCaseSensitive(caseSensitive);
-                    f.perform(build, ws, environment, launcher, listener);
+                    if (unarchived.isEmpty()) {
+                        f.perform(build, ws, environment, launcher, listener);
+                    } else {
+                        Set<String> archived = new HashSet<>(files);
+                        archived.removeAll(unarchived);
+                        f.fingerprint(build, ws, listener, archived);
+                    }
                 }
             } else {
                 result = build.getResult();
@@ -296,6 +350,88 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
             LOG.log(Level.FINE, message, e);
             throw new AbortException(message);
         }
+    }
+
+    /**
+     * Archives the given files.
+     * <p>When {@link #isHandleUnarchivableArtifacts()} is set, files that cannot be archived are reported
+     * on the build status page and skipped, and the remaining files are archived. The step still fails,
+     * unless {@link #isDoNotFailOnUnarchivableArtifacts()} is also set.
+     * @return the files that could not be archived and were skipped
+     */
+    private List<String> archive(Run<?, ?> build, FilePath ws, Launcher launcher, TaskListener listener, Set<String> files) throws IOException, InterruptedException {
+        Map<String, String> artifacts = files.stream().collect(Collectors.toMap(f -> f, f -> f));
+        if (!handleUnarchivableArtifacts) {
+            build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), artifacts);
+            return Collections.emptyList();
+        }
+        try {
+            build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), artifacts);
+            return Collections.emptyList();
+        } catch (IOException e) {
+            // The transfer cannot skip an individual file, so redo it one file at a time to archive
+            // everything that is readable and to report only the files that actually failed.
+            LOG.log(Level.FINE, "Failed to archive " + files.size() + " files at once, retrying file by file", e);
+            List<String> failed = new ArrayList<>();
+            for (String file : files) {
+                try {
+                    build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), Collections.singletonMap(file, file));
+                } catch (IOException e2) {
+                    LOG.log(Level.FINE, "Failed to archive " + file, e2);
+                    failed.add(file);
+                    listener.getLogger().println(Messages.ArtifactArchiver_ArchiveFailedSkipping(file, describe(e2, ws)));
+                }
+            }
+            if (!failed.isEmpty()) {
+                addWarning(build, failed, null);
+            } else if (!doNotFailOnUnarchivableArtifacts) {
+                addWarning(build, Collections.emptyList(), describe(e, ws));
+            }
+            if (!doNotFailOnUnarchivableArtifacts) {
+                throw e;
+            }
+            return failed;
+        }
+    }
+
+    private void addWarning(Run<?, ?> build, List<String> files, String reason) {
+        if (doNotWarnOnUnarchivableArtifacts) {
+            return;
+        }
+        build.addAction(new UnarchivableArtifactsAction(files, reason));
+    }
+
+    /**
+     * Shows the files that could not be archived on the build status page, so that they are not
+     * only listed in the build log.
+     */
+    public static class UnarchivableArtifactsAction extends InvisibleAction {
+
+        private final List<String> files;
+        private final String reason;
+
+        UnarchivableArtifactsAction(@NonNull List<String> files, @CheckForNull String reason) {
+            this.files = files;
+            this.reason = reason;
+        }
+
+        /** Escaped text shown by {@code summary.jelly}. */
+        @NonNull
+        public String getSummaryHtml() {
+            return Util.escape(reason != null
+                    ? Messages.ArtifactArchiver_UnarchivableArtifacts(reason)
+                    : Messages.ArtifactArchiver_UnarchivableArtifactsSkipped(String.join(", ", files)));
+        }
+    }
+
+    private static String describe(IOException e, FilePath ws) {
+        if (e instanceof AccessDeniedException denied) {
+            String deniedPath = denied.getFile() != null
+                    ? denied.getFile()
+                    : Objects.toString(denied.getMessage(), denied.getClass().getName());
+            return Messages.ArtifactArchiver_AccessDenied(deniedPath, ws.getRemote());
+        }
+        return Objects.toString(e.getMessage(), e.getClass().getName());
     }
 
     private static final class ListFiles extends MasterToSlaveFileCallable<Set<String>> {
