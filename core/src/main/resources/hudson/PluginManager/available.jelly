@@ -76,7 +76,7 @@ THE SOFTWARE.
             <tr>
               <l:isAdmin>
                 <th data-sort-disable="true">
-                  ${%Install}
+                  <span class="jenkins-visually-hidden">${%Install}</span>
                 </th>
               </l:isAdmin>
               <th initialSortDir="down">${%Name}</th>
