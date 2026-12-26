@@ -915,7 +915,11 @@ class FilePathTest {
         final FilePath dst = new FilePath(targetDir);
 
         IOException ex = assertThrows(IOException.class, () -> src.moveAllChildrenTo(dst));
-        assertNotNull(ex.getMessage());
+
+        assertThat(ex.getMessage(), containsString("Failed to list children"));
+        assertTrue(sourceFile.exists(), "Original source file should be restored");
+        assertFalse(new File(sourceFile.getAbsolutePath() + ".__rename").exists(),
+                "Temporary renamed file should not remain");
     }
 
     @Issue("JENKINS-10629")
