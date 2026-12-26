@@ -46,12 +46,18 @@ import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.jar.Attributes;
@@ -160,8 +166,7 @@ public class ClassicPluginStrategy implements PluginStrategy {
             if (archive.isDirectory()) { // already expanded
                 expandDir = archive;
             } else {
-                File f = pluginManager.getWorkDir();
-                expandDir =  new File(f == null ? archive.getParentFile() : f, getBaseName(archive.getName()));
+                expandDir = getExpandDir(archive);
                 explode(archive, expandDir);
             }
 
@@ -462,16 +467,152 @@ public class ClassicPluginStrategy implements PluginStrategy {
         }
     }
 
+    private File getExpandDir(File archive) {
+        File workDir = pluginManager.getWorkDir();
+        return new File(workDir == null ? archive.getParentFile() : workDir, getBaseName(archive.getName()));
+    }
+
+    /**
+     * Selects the archives that {@link #expandAhead} can expand at the same time as each other and before
+     * any plugin is inspected: archives whose expansion directory does not overlap a listed plugin or the
+     * expansion directory of another archive, and that are not expanded already.
+     * Paths are compared where they really are, ignoring case. An archive may be a symbolic link to a regular file,
+     * which is compared too.
+     * No archive is selected if a linked plugin or a plugin directory is listed, as when developing a plugin:
+     * those can refer to files anywhere. Nor is any selected if a path is invalid, contains {@code .} or {@code ..},
+     * or cannot be resolved, if an archive links to another link rather than straight to a regular file, if a {@code .disabled} marker is a link,
+     * or if an expansion directory is a link or a junction.
+     */
+    List<File> getArchivesToExpandAhead(Collection<File> archives) {
+        List<String> listed = new ArrayList<>();
+        Map<File, String> expandDirs = new LinkedHashMap<>();
+        try {
+            for (File archive : archives) {
+                if (archive.isDirectory() || isLinked(archive)) {
+                    return List.of();
+                }
+                Path location = location(archive);
+                listed.add(comparable(location));
+                Path parent = location.getParent();
+                if (parent != null && Files.isSymbolicLink(location)) {
+                    Path target = location.toRealPath();
+                    // every link the link passes through is in use, as is the file it ends at,
+                    // which must not be another link
+                    Path linked = Files.readSymbolicLink(location);
+                    Path root = linked.getRoot();
+                    Path entry = root == null ? parent : root;
+                    for (Path name : linked) {
+                        entry = realPath(entry).resolve(name);
+                        if (isLink(entry)) {
+                            listed.add(comparable(entry));
+                        }
+                    }
+                    listed.add(comparable(entry));
+                    if (!Files.isRegularFile(target) || !comparable(entry).equals(comparable(target))) {
+                        throw new IOException(archive + " does not link straight to a regular file");
+                    }
+                } else if (isLink(location)) {
+                    throw new IOException(archive + " is a link");
+                }
+                if (isLink(location(new File(archive.getPath() + ".disabled")))) {
+                    throw new IOException("The disabled marker of " + archive + " is a link");
+                }
+                Path expandDir = location(getExpandDir(archive));
+                if (isLink(expandDir)) {
+                    throw new IOException("The expansion directory of " + archive + " is a link");
+                }
+                expandDirs.put(archive, comparable(expandDir));
+            }
+        } catch (IOException | InvalidPathException e) {
+            LOGGER.log(Level.FINE, "Not expanding plugin archives ahead of loading them", e);
+            return List.of();
+        }
+        List<File> result = new ArrayList<>();
+        for (Map.Entry<File, String> entry : expandDirs.entrySet()) {
+            String expandDir = entry.getValue();
+            boolean overlaps = listed.stream().anyMatch(path -> overlap(path, expandDir))
+                    || expandDirs.entrySet().stream().anyMatch(other -> other != entry && overlap(other.getValue(), expandDir));
+            // an archive expanded already needs no task
+            if (!overlaps && !isExpanded(entry.getKey(), getExpandDir(entry.getKey()))) {
+                result.add(entry.getKey());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Where a file really is: the real path of its parent, followed by its name.
+     */
+    private static Path location(File file) throws IOException {
+        Path path = Util.fileToPath(file).toAbsolutePath();
+        if (!path.equals(path.normalize())) {
+            throw new IOException(file + " contains . or ..");
+        }
+        Path parent = path.getParent();
+        return parent == null ? path : realPath(parent).resolve(path.getFileName());
+    }
+
+    /**
+     * The real path of a file, or for a file that does not exist, the real path of its closest existing ancestor
+     * followed by the rest of the path. A dangling link cannot be resolved.
+     */
+    private static Path realPath(Path path) throws IOException {
+        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+            return path.toRealPath();
+        }
+        Path parent = path.getParent();
+        return parent == null ? path : realPath(parent).resolve(path.getFileName());
+    }
+
+    /**
+     * Whether a file, given where it really is, is a symbolic link, a junction or another link.
+     */
+    private static boolean isLink(Path location) throws IOException {
+        return Files.isSymbolicLink(location)
+                || Files.exists(location, LinkOption.NOFOLLOW_LINKS) && !location.toRealPath().equals(location);
+    }
+
+    /**
+     * In lower case, so that paths differing only in case are taken as the same, as they are on some file systems.
+     */
+    private static String comparable(Path path) {
+        return path.toString().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean overlap(String path, String other) {
+        return path.equals(other) || path.startsWith(other + File.separator) || other.startsWith(path + File.separator);
+    }
+
+    /**
+     * Expands an archive before {@link #createPluginWrapper} needs it, so that archives can be expanded in parallel.
+     * A failure is left for {@link #createPluginWrapper} to report, as it tries again.
+     */
+    void expandAhead(File archive) {
+        try {
+            explode(archive, getExpandDir(archive));
+        } catch (IOException | RuntimeException e) {
+            LOGGER.log(Level.FINE, e, () -> "Failed to expand " + archive + " ahead of loading it");
+        }
+    }
+
+    /**
+     * Whether the archive was expanded into the directory since it last changed.
+     */
+    private static boolean isExpanded(File archive, File destDir) {
+        File explodeTime = new File(destDir, ".timestamp2");
+        return explodeTime.exists() && explodeTime.lastModified() == archive.lastModified();
+    }
+
     /**
      * Explodes the plugin into a directory, if necessary.
      */
     private static void explode(File archive, File destDir) throws IOException {
         Util.createDirectories(Util.fileToPath(destDir));
 
-        // timestamp check
+        if (isExpanded(archive, destDir)) {
+            return;
+        }
         File explodeTime = new File(destDir, ".timestamp2");
-        if (explodeTime.exists() && explodeTime.lastModified() == archive.lastModified())
-            return; // no need to expand
 
         // delete the contents so that old files won't interfere with new files
         Util.deleteRecursive(destDir);
