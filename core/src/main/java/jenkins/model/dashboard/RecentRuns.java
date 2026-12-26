@@ -99,6 +99,11 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
             .thenComparingInt(Ref::number);
 
     /**
+     * Orders completed runs like {@link #getCompleted(int, String)}.
+     */
+    static final Comparator<Run<?, ?>> NEWEST_RUN_FIRST = Comparator.comparing(Ref::of, NEWEST_FIRST);
+
+    /**
      * Keyed by job full name, in name order, so that the jobs inside an item group are next to each other. Changes to
      * it and {@link #newestFirst} are made together, holding {@link #lock}.
      */
