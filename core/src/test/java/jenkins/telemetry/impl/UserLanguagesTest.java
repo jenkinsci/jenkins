@@ -88,7 +88,8 @@ class UserLanguagesTest {
         AtomicBoolean writersDone = new AtomicBoolean(false);
         Map<String, AtomicLong> drainedTotals = new ConcurrentHashMap<>();
 
-        try (ExecutorService executor = Executors.newFixedThreadPool(writerThreads + 1)) {
+        ExecutorService executor = Executors.newFixedThreadPool(writerThreads + 1);
+        try {
             List<Future<?>> futures = new ArrayList<>();
             for (int t = 0; t < writerThreads; t++) {
                 futures.add(executor.submit(() -> {
@@ -119,6 +120,8 @@ class UserLanguagesTest {
                 writersDone.set(true);
             }
             drainer.get(30, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
         }
 
         accumulateContent(userLanguages.createContent(), drainedTotals);
