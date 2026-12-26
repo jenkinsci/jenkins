@@ -369,7 +369,6 @@ public abstract class Cloud extends Actionable implements ExtensionPoint, Descri
             throw new Descriptor.FormException(jenkins.agents.Messages.CloudSet_CloudAlreadyExists(proposedName), "name");
         }
         j.clouds.replace(this, result);
-        j.save();
         // take the user back to the cloud top page.
         return FormApply.success("../" + result.name + '/');
 
