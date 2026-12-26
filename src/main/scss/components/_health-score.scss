@@ -1,13 +1,11 @@
 .jenkins-health-score {
-  &--badge {
-    display: flex;
-    width: 2rem;
-    min-height: 0;
-    aspect-ratio: 1;
-    padding: 0;
-    border-radius: 100px;
-    font-size: var(--font-size-xs);
-  }
+  display: flex;
+  width: 2rem;
+  min-height: 0;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 100px;
+  font-size: var(--font-size-xs);
 
   &--top-color {
     --color: var(--success-color);
@@ -22,6 +20,6 @@
   }
 }
 
-span.jenkins-health-score--badge {
+span.jenkins-health-score {
   pointer-events: none;
 }
