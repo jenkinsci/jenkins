@@ -213,18 +213,35 @@ function formatPluginList(title, names) {
         }
         markAllDependentsDisabled(pluginTRs[i]);
         markHasDisabledDependencies(pluginTRs[i]);
-        updateEnableTooltip(pluginTRs[i]);
+        updateEnableToggle(pluginTRs[i]);
       }
+    }
+
+    function isBlockedByDependents(pluginTR) {
+      return (
+        pluginTR.jenkinsPluginMetadata.enableInput.checked &&
+        pluginTR.classList.contains("has-dependents") &&
+        !pluginTR.classList.contains("all-dependents-disabled")
+      );
+    }
+
+    function isBlockedByDependencies(pluginTR) {
+      return (
+        !pluginTR.jenkinsPluginMetadata.enableInput.checked &&
+        pluginTR.classList.contains("has-disabled-dependency")
+      );
     }
 
     function getEnableTooltip(pluginTR) {
       const metadata = pluginTR.jenkinsPluginMetadata;
 
-      if (pluginTR.classList.contains("has-disabled-dependency")) {
-        const names = Array.from(metadata.dependencies)
-          .filter((span) => !isPluginEnabled(span.dataset.pluginId))
-          .map((span) => span.textContent);
-        return formatPluginList(i18n("requires-disabled"), names);
+      if (isBlockedByDependencies(pluginTR)) {
+        return formatPluginList(
+          i18n("requires-disabled"),
+          Array.from(metadata.dependencies)
+            .filter((span) => !isPluginEnabled(span.dataset.pluginId))
+            .map((span) => span.textContent),
+        );
       }
 
       const enabledDependents = Array.from(metadata.dependents || [])
@@ -235,10 +252,7 @@ function formatPluginList(title, names) {
         )
         .map((span) => span.textContent);
 
-      if (
-        pluginTR.classList.contains("has-dependents") &&
-        !pluginTR.classList.contains("all-dependents-disabled")
-      ) {
+      if (isBlockedByDependents(pluginTR)) {
         return formatPluginList(i18n("required-by"), enabledDependents);
       }
 
@@ -263,12 +277,18 @@ function formatPluginList(title, names) {
       );
     }
 
-    function updateEnableTooltip(pluginTR) {
-      const toggle = select(".enable .jenkins-toggle-switch", pluginTR);
-      if (!toggle) {
+    function updateEnableToggle(pluginTR) {
+      const metadata = pluginTR.jenkinsPluginMetadata;
+      if (!metadata.enableInput) {
         return;
       }
 
+      metadata.enableInput.disabled =
+        metadata.readOnly ||
+        isBlockedByDependents(pluginTR) ||
+        isBlockedByDependencies(pluginTR);
+
+      const toggle = metadata.enableInput.parentNode;
       const tooltip = getEnableTooltip(pluginTR);
       if (tooltip === toggle.getAttribute("tooltip")) {
         return;
@@ -294,6 +314,7 @@ function formatPluginList(title, names) {
 
       pluginTR.jenkinsPluginMetadata = {
         enableInput: enableInput,
+        readOnly: enableInput !== undefined && enableInput.disabled,
         dependenciesDiv: dependenciesDiv,
         dependentsDiv: dependentsDiv,
       };
