@@ -49,25 +49,32 @@ Behaviour.specify(
   "_table",
   0,
   function (element) {
-    const maxNames = 10;
     const row = document.querySelector(
       "tr.plugin[data-plugin-id='" + element.dataset.pluginId + "']",
     );
     const names = Array.from(row.jenkinsPluginMetadata.dependents || [])
       .filter((span) => !span.dataset.implied)
-      .map((span) => span.textContent)
-      .sort((a, b) => a.localeCompare(b));
+      .map((span) => span.textContent);
     if (names.length === 0) {
       return;
     }
 
-    const lines = [i18n("required-by")].concat(names.slice(0, maxNames));
-    if (names.length > maxNames) {
-      lines.push("...");
-    }
-    element.setAttribute("tooltip", lines.join("\n"));
+    element.setAttribute(
+      "tooltip",
+      formatPluginList(i18n("required-by"), names),
+    );
   },
 );
+
+function formatPluginList(title, names) {
+  const maxNames = 10;
+  const sortedNames = names.slice().sort((a, b) => a.localeCompare(b));
+  const lines = [title].concat(sortedNames.slice(0, maxNames));
+  if (names.length > maxNames) {
+    lines.push("...");
+  }
+  return lines.join("\n");
+}
 
 /**
  * Code for handling the enable/disable behavior based on plugin
@@ -206,136 +213,84 @@ Behaviour.specify(
         }
         markAllDependentsDisabled(pluginTRs[i]);
         markHasDisabledDependencies(pluginTRs[i]);
+        updateEnableTooltip(pluginTRs[i]);
       }
     }
 
-    function addDependencyInfoRow(pluginTR, infoTR) {
-      infoTR.classList.add("plugin-dependency-info");
-      pluginTR.parentNode.insertBefore(infoTR, pluginTR.nextElementSibling);
-    }
-    function removeDependencyInfoRow(pluginTR) {
-      var nextRow = pluginTR.nextElementSibling;
-      if (nextRow && nextRow.classList.contains("plugin-dependency-info")) {
-        nextRow.remove();
-      }
-    }
-
-    function populateEnableDisableInfo(pluginTR, infoContainer) {
-      var pluginMetadata = pluginTR.jenkinsPluginMetadata;
-
-      // Remove all existing class info
-      infoContainer.removeAttribute("class");
-      infoContainer.classList.add("enable-state-info");
+    function getEnableTooltip(pluginTR) {
+      const metadata = pluginTR.jenkinsPluginMetadata;
 
       if (pluginTR.classList.contains("has-disabled-dependency")) {
-        var dependenciesDiv = pluginMetadata.dependenciesDiv;
-        var dependencySpans = pluginMetadata.dependencies;
-
-        infoContainer.innerHTML =
-          '<div class="title">' +
-          i18n("cannot-enable") +
-          '</div><div class="subtitle">' +
-          i18n("disabled-dependencies") +
-          ".</div>";
-
-        // Go through each dependency <span> element. Show the spans where the dependency is
-        // disabled. Hide the others.
-        for (var i = 0; i < dependencySpans.length; i++) {
-          var dependencySpan = dependencySpans[i];
-          var pluginId = dependencySpan.getAttribute("data-plugin-id");
-          var depPluginTR = getPluginTR(pluginId);
-          var enabled = false;
-          if (depPluginTR) {
-            var depPluginMetadata = depPluginTR.jenkinsPluginMetadata;
-            enabled = depPluginMetadata.enableInput.checked;
-          }
-          if (enabled) {
-            // It's enabled ... hide the span
-            dependencySpan.style.display = "none";
-          } else {
-            // It's disabled ... show the span
-            dependencySpan.style.display = "inline-block";
-          }
-        }
-
-        dependenciesDiv.style.display = "inherit";
-        infoContainer.appendChild(dependenciesDiv);
-
-        return true;
+        const names = Array.from(metadata.dependencies)
+          .filter((span) => !isPluginEnabled(span.dataset.pluginId))
+          .map((span) => span.textContent);
+        return formatPluginList(i18n("requires-disabled"), names);
       }
-      if (pluginTR.classList.contains("has-dependents")) {
-        if (!pluginTR.classList.contains("all-dependents-disabled")) {
-          var dependentIds = pluginMetadata.dependentIds;
 
-          // If the only dependent is jenkins-core (it's a bundle plugin), then lets
-          // treat it like all its dependents are disabled. We're really only interested in
-          // dependent plugins in this case.
-          // Note: This does not cover "implied" dependencies ala detached plugins. See https://goo.gl/lQHrUh
-          if (dependentIds.length === 1 && dependentIds[0] === "jenkins-core") {
-            pluginTR.classList.add("all-dependents-disabled");
-            return false;
-          }
+      const enabledDependents = Array.from(metadata.dependents || [])
+        .filter(
+          (span) =>
+            span.dataset.pluginId === "jenkins-core" ||
+            isPluginEnabled(span.dataset.pluginId),
+        )
+        .map((span) => span.textContent);
 
-          infoContainer.innerHTML =
-            '<div class="title">' +
-            i18n("cannot-disable") +
-            '</div><div class="subtitle">' +
-            i18n("enabled-dependents") +
-            ".</div>";
-          infoContainer.appendChild(getDependentsDiv(pluginTR));
-          return true;
-        }
+      if (
+        pluginTR.classList.contains("has-dependents") &&
+        !pluginTR.classList.contains("all-dependents-disabled")
+      ) {
+        return formatPluginList(i18n("required-by"), enabledDependents);
       }
 
       if (pluginTR.classList.contains("possibly-has-implied-dependents")) {
-        infoContainer.innerHTML =
-          '<div class="title">' +
-          i18n("detached-disable") +
-          '</div><div class="subtitle">' +
-          i18n("detached-possible-dependents") +
-          "</div>";
-        infoContainer.appendChild(getDependentsDiv(pluginTR));
-        return true;
+        const manyDependents = select("p", metadata.dependentsDiv);
+        return formatPluginList(
+          [i18n("detached-disable"), i18n("detached-possible-dependents")]
+            .concat(manyDependents ? manyDependents.textContent.trim() : [])
+            .join("\n"),
+          enabledDependents,
+        );
       }
 
-      return false;
+      return null;
     }
 
-    function getDependentsDiv(pluginTR) {
-      var pluginMetadata = pluginTR.jenkinsPluginMetadata;
-      var dependentsDiv = pluginMetadata.dependentsDiv;
-      var dependentSpans = pluginMetadata.dependents;
+    function isPluginEnabled(pluginId) {
+      const pluginTR = getPluginTR(pluginId);
+      return (
+        pluginTR !== undefined &&
+        pluginTR.jenkinsPluginMetadata.enableInput.checked
+      );
+    }
 
-      // Go through each dependent <span> element. Show the spans where the dependent is
-      // enabled. Hide the others.
-      for (var i = 0; i < dependentSpans.length; i++) {
-        var dependentSpan = dependentSpans[i];
-        var dependentId = dependentSpan.getAttribute("data-plugin-id");
-
-        if (dependentId === "jenkins-core") {
-          dependentSpan.style.display = "inline-block";
-        } else {
-          var depPluginTR = getPluginTR(dependentId);
-          var depPluginMetadata = depPluginTR.jenkinsPluginMetadata;
-          if (depPluginMetadata.enableInput.checked) {
-            // It's enabled ... show the span
-            dependentSpan.style.display = "inline-block";
-          } else {
-            // It's disabled ... hide the span
-            dependentSpan.style.display = "none";
-          }
-        }
+    function updateEnableTooltip(pluginTR) {
+      const toggle = select(".enable .jenkins-toggle-switch", pluginTR);
+      if (!toggle) {
+        return;
       }
 
-      dependentsDiv.style.display = "inherit";
-      return dependentsDiv;
+      const tooltip = getEnableTooltip(pluginTR);
+      if (tooltip === toggle.getAttribute("tooltip")) {
+        return;
+      }
+
+      if (tooltip === null) {
+        if (toggle._tippy) {
+          toggle._tippy.destroy();
+        }
+        toggle.removeAttribute("tooltip");
+        toggle.removeAttribute("title");
+        return;
+      }
+
+      toggle.setAttribute("tooltip", tooltip);
+      Behaviour.applySubtree(toggle, true);
     }
 
     function initPluginRowHandling(pluginTR) {
       var enableInput = select(".enable input", pluginTR);
       var dependenciesDiv = select(".dependency-list", pluginTR);
       var dependentsDiv = select(".dependent-list", pluginTR);
-      var enableTD = select("td.enable", pluginTR);
 
       pluginTR.jenkinsPluginMetadata = {
         enableInput: enableInput,
@@ -368,43 +323,6 @@ Behaviour.specify(
         // change of visibility on the same checkbox on other plugins.
         enableInput.addEventListener("click", function () {
           setEnableWidgetStates();
-        });
-      }
-
-      //
-      var infoTR = document.createElement("tr");
-      var infoTD = document.createElement("td");
-      var infoDiv = document.createElement("div");
-      infoTR.appendChild(infoTD);
-      infoTD.appendChild(infoDiv);
-      infoTD.setAttribute("colspan", "6"); // This is the cell that all info will be added to.
-      infoDiv.style.display = "inherit";
-
-      // We don't want the info row to appear immediately. We wait for e.g. 1 second and if the mouse
-      // is still in there (hasn't left the cell) then we show. The following code is for clearing the
-      // show timeout where the mouse has left before the timeout has fired.
-      var showInfoTimeout = undefined;
-      function clearShowInfoTimeout() {
-        if (showInfoTimeout) {
-          clearTimeout(showInfoTimeout);
-        }
-        showInfoTimeout = undefined;
-      }
-
-      // Handle mouse in/out of the enable/disable cell (left most cell).
-      if (enableTD) {
-        enableTD.addEventListener("mouseenter", function () {
-          showInfoTimeout = setTimeout(function () {
-            showInfoTimeout = undefined;
-            infoDiv.textContent = "";
-            if (populateEnableDisableInfo(pluginTR, infoDiv)) {
-              addDependencyInfoRow(pluginTR, infoTR);
-            }
-          }, 1000);
-        });
-        enableTD.addEventListener("mouseleave", function () {
-          clearShowInfoTimeout();
-          removeDependencyInfoRow(pluginTR);
         });
       }
     }

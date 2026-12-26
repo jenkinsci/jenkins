@@ -10,7 +10,9 @@ function loadTable() {
   let filterBehaviour;
   globalThis.Behaviour = {
     specify: (selector, id, priority, callback) => {
-      filterBehaviour = callback;
+      if (selector === "#filter-box") {
+        filterBehaviour = callback;
+      }
     },
   };
   globalThis.layoutUpdateCallback = { call: () => {} };

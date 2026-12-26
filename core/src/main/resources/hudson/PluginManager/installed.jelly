@@ -58,11 +58,8 @@ THE SOFTWARE.
       </j:if>
 
       <template id="i18n"
-                data-cannot-enable="${%This plugin cannot be enabled}"
-                data-cannot-disable="${%This plugin cannot be disabled}"
-                data-disabled-dependencies="${%It has one or more unsatisfied dependencies}"
-                data-enabled-dependents="${%It has one or more enabled dependents}"
                 data-required-by="${%required-by}"
+                data-requires-disabled="${%requires-disabled}"
                 data-detached-disable="${%detached-disable}"
                 data-detached-possible-dependents="${%detached-possible-dependents}" />
 
@@ -175,7 +172,7 @@ THE SOFTWARE.
                   <j:set var="state" value="${p.enabled?'true':null}"/>
                   <td class="jenkins-table__cell--tight enable" data="${state}">
                     <div class="jenkins-table__cell__button-wrapper">
-                      <span class="jenkins-toggle-switch">
+                      <span class="jenkins-toggle-switch" data-tooltip-placement="left">
                         <input type="checkbox" checked="${state}"
                                class="plugin-manager-toggle-switch"
                                url="plugin/${p.shortName}"
