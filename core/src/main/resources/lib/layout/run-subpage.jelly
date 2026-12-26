@@ -34,7 +34,7 @@ THE SOFTWARE.
 
     <j:choose>
       <j:when test="${newBuildPage}">
-        <l:main-panel>
+        <l:main-panel skipShutdownBanner="true">
           <j:set var="buildUrl" value="${h.decompose(request2)}" />
 
           <div class="app-build-bar" data-actions-url="${rootURL}/${it.object.url}app-bar-actions">
@@ -78,6 +78,7 @@ THE SOFTWARE.
           <script src="${resURL}/jsbundles/pages/shared/build-scheduled.js" type="text/javascript" defer="true" />
 
           <div class="app-build-content">
+            <l:shutdown-banner />
             <d:invokeBody />
           </div>
         </l:main-panel>
