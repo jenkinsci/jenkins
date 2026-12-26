@@ -251,6 +251,20 @@ public abstract class Cloud extends Actionable implements ExtensionPoint, Descri
         return canProvision(state.getLabel());
     }
 
+    /**
+     * Tells Jenkins that the labels this cloud can provision may have changed, so that {@link Label#getClouds()} is
+     * recomputed.
+     * Call it after changing what {@link #canProvision(CloudState)} answers without replacing the cloud in
+     * {@link Jenkins#clouds}, for example after changing its agent templates.
+     * Otherwise Jenkins only notices the change when it next refreshes its labels, which it does every 5 minutes.
+     * It does not save the cloud.
+     *
+     * @since TODO
+     */
+    public void refreshLabels() {
+        Jenkins.get().trimLabels();
+    }
+
     @Override
     public Descriptor<Cloud> getDescriptor() {
         return Jenkins.get().getDescriptorOrDie(getClass());
