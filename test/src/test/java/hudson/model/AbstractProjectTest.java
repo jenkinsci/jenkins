@@ -371,8 +371,8 @@ class AbstractProjectTest {
         WebResponse rsp2 = wc.getPage(wc.addCrumb(new WebRequest(new URL(j.getURL(), p.getUrl() +
                 "build?delay=0"),
                 HttpMethod.POST))).getWebResponse();
-        assertEquals(HttpURLConnection.HTTP_CREATED, rsp2.getStatusCode());
-        assertEquals(rsp.getResponseHeaderValue("Location"), rsp2.getResponseHeaderValue("Location"));
+        assertEquals(HttpURLConnection.HTTP_OK, rsp2.getStatusCode());
+        assertEquals(new URL(rsp.getWebRequest().getUrl(), rsp.getResponseHeaderValue("Location")), rsp2.getWebRequest().getUrl());
 
         p.makeDisabled(true);
 

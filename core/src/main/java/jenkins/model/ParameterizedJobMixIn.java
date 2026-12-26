@@ -27,6 +27,7 @@ package jenkins.model;
 import static jakarta.servlet.http.HttpServletResponse.SC_BAD_REQUEST;
 import static jakarta.servlet.http.HttpServletResponse.SC_CONFLICT;
 import static jakarta.servlet.http.HttpServletResponse.SC_CREATED;
+import static jakarta.servlet.http.HttpServletResponse.SC_SEE_OTHER;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -51,6 +52,7 @@ import hudson.model.Queue;
 import hudson.model.Run;
 import hudson.model.listeners.ItemListener;
 import hudson.model.queue.QueueTaskFuture;
+import hudson.model.queue.ScheduleResult;
 import hudson.search.SearchIndexBuilder;
 import hudson.triggers.Trigger;
 import hudson.util.AlternativeUiTextProvider;
@@ -228,10 +230,10 @@ public abstract class ParameterizedJobMixIn<JobT extends Job<JobT, RunT> & Param
         }
 
 
-        Queue.Item item = Jenkins.get().getQueue().schedule2(asJob(), delay.getTimeInSeconds(), getBuildCause(asJob(), req)).getItem();
+        ScheduleResult scheduleResult = Jenkins.get().getQueue().schedule2(asJob(), delay.getTimeInSeconds(), getBuildCause(asJob(), req));
+        Queue.Item item = scheduleResult.getItem();
         if (item != null) {
-            // TODO JENKINS-66105 use SC_SEE_OTHER if !ScheduleResult.created
-            rsp.sendRedirect(SC_CREATED, req.getContextPath() + '/' + item.getUrl());
+            rsp.sendRedirect(scheduleResult.isCreated() ? SC_CREATED : SC_SEE_OTHER, req.getContextPath() + '/' + item.getUrl());
         } else {
             rsp.sendRedirect(".");
         }
