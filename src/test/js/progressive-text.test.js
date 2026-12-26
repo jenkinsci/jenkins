@@ -119,7 +119,7 @@ describe("progressive-text", () => {
   });
 });
 
-describe("progressive-text chunk bounding", () => {
+describe("progressive-text output limit", () => {
   let behaviorCallback;
   let isStickingValue;
   let scrollToBottomMock;
@@ -158,7 +158,7 @@ describe("progressive-text chunk bounding", () => {
   });
 
   function createFixture({
-    maxChunks = "3",
+    maxLines = "3",
     startOffset = "0",
     href = "logText/progressiveHtml",
   } = {}) {
@@ -175,10 +175,10 @@ describe("progressive-text chunk bounding", () => {
     holder.setAttribute("data-idref", "out");
     holder.setAttribute("data-spinner", "");
     holder.setAttribute("data-start-offset", startOffset);
-    holder.setAttribute("data-max-chunks", maxChunks);
+    holder.setAttribute("data-max-lines", maxLines);
     holder.setAttribute(
-      "data-hidden-chunks-message",
-      "Earlier output hidden ({0} chunk(s)).",
+      "data-hidden-lines-message",
+      "Earlier output hidden ({0} line(s)).",
     );
     holder.setAttribute("data-show-earlier-text", "Show all");
     holder.setAttribute("data-error-message", "Error loading log");
@@ -223,8 +223,8 @@ describe("progressive-text chunk bounding", () => {
     );
   });
 
-  it("bounds DOM nodes and displays expansion banner when exceeding maxChunks", async () => {
-    const { pre, holder, container } = createFixture({ maxChunks: "2" });
+  it("bounds DOM nodes and displays expansion banner when exceeding maxLines", async () => {
+    const { pre, holder, container } = createFixture({ maxLines: "2" });
 
     const chunks = ["First chunk", "Second chunk", "Third chunk"];
     let callIdx = 0;
@@ -253,7 +253,7 @@ describe("progressive-text chunk bounding", () => {
     expect(pre.children[0].innerHTML).toBe("First chunk");
     expect(pre.children[1].innerHTML).toBe("Second chunk");
 
-    // Advance timer for Chunk 3 (exceeds maxChunks=2, so Chunk 1 pruned)
+    // Advance timer for Chunk 3 (exceeds maxLines=2, so Chunk 1 pruned)
     await vi.advanceTimersByTimeAsync(1000);
     expect(pre.children.length).toBe(2);
     expect(pre.children[0].innerHTML).toBe("Second chunk");
@@ -263,7 +263,7 @@ describe("progressive-text chunk bounding", () => {
     const banner = container.querySelector(".progressive-text-expand-button");
     expect(banner).not.toBeNull();
     expect(banner.style.display).toBe("");
-    expect(banner.textContent).toContain("Earlier output hidden (1 chunk(s))");
+    expect(banner.textContent).toContain("Earlier output hidden (1 line(s))");
 
     // Clicking banner restores the first chunk
     banner.click();
@@ -277,7 +277,7 @@ describe("progressive-text chunk bounding", () => {
 
   it("does not prune chunks when user is scrolled up (not sticking to bottom)", async () => {
     isStickingValue = false; // user is scrolled up reading
-    const { pre, holder, container } = createFixture({ maxChunks: "2" });
+    const { pre, holder, container } = createFixture({ maxLines: "2" });
 
     const chunks = ["Line A", "Line B", "Line C"];
     let callIdx = 0;
@@ -314,8 +314,8 @@ describe("progressive-text chunk bounding", () => {
     expect(banner).toBeNull();
   });
 
-  it("disables pruning when maxChunks is 0", async () => {
-    const { pre, holder } = createFixture({ maxChunks: "0" });
+  it("disables pruning when maxLines is 0", async () => {
+    const { pre, holder } = createFixture({ maxLines: "0" });
 
     const chunks = ["Alpha", "Beta", "Gamma"];
     let callIdx = 0;
@@ -344,7 +344,7 @@ describe("progressive-text chunk bounding", () => {
   });
 
   it("handles HTTP error response by displaying errorMessage and hiding spinner", async () => {
-    const { pre, holder, container } = createFixture({ maxChunks: "2" });
+    const { pre, holder, container } = createFixture({ maxLines: "2" });
     const spinner = document.createElement("div");
     spinner.id = "spinner";
     spinner.style.display = "block";
@@ -370,7 +370,7 @@ describe("progressive-text chunk bounding", () => {
 
   it("prunes accumulated chunks when scrolling back to bottom", async () => {
     isStickingValue = false; // user is scrolled up
-    const { pre, holder, container } = createFixture({ maxChunks: "2" });
+    const { pre, holder, container } = createFixture({ maxLines: "2" });
 
     const chunks = ["Chunk 1", "Chunk 2", "Chunk 3", "Chunk 4"];
     let callIdx = 0;
@@ -406,12 +406,12 @@ describe("progressive-text chunk bounding", () => {
     const banner = container.querySelector(".progressive-text-expand-button");
     expect(banner).not.toBeNull();
     expect(banner.style.display).toBe("");
-    expect(banner.textContent).toContain("Earlier output hidden (2 chunk(s))");
+    expect(banner.textContent).toContain("Earlier output hidden (2 line(s))");
   });
 
   it("enforces pruning on log completion when sticking to bottom", async () => {
     isStickingValue = false; // user was scrolled up during fetches
-    const { pre, holder } = createFixture({ maxChunks: "2" });
+    const { pre, holder } = createFixture({ maxLines: "2" });
 
     let callIdx = 0;
     globalThis.fetch = vi.fn(() => {
@@ -457,5 +457,84 @@ describe("progressive-text chunk bounding", () => {
     expect(pre.children.length).toBe(2);
     expect(pre.children[0].innerHTML).toBe("Second");
     expect(pre.children[1].innerHTML).toBe("Third");
+  });
+
+  /** Answers the polls with the given texts, one per second. */
+  async function receive(holder, texts) {
+    let callIdx = 0;
+    globalThis.fetch = vi.fn(() => {
+      const text = texts[callIdx] || "";
+      callIdx++;
+      return mockTextResponse({
+        text,
+        end: String(callIdx * 100),
+        completed: callIdx >= texts.length,
+      });
+    });
+    behaviorCallback(holder);
+    for (let i = 0; i < texts.length; i++) {
+      await vi.advanceTimersByTimeAsync(i === 0 ? 0 : 1000);
+    }
+  }
+
+  it("counts lines, so that a few large responses are bounded too", async () => {
+    const { pre, holder, container } = createFixture({ maxLines: "1000" });
+    const large = "<span>line</span>\n".repeat(1000);
+
+    await receive(holder, [large, large, large, large, large]);
+
+    expect(pre.querySelectorAll("span").length).toBe(1000);
+    const banner = container.querySelector(".progressive-text-expand-button");
+    expect(banner.textContent).toContain(
+      "Earlier output hidden (4000 line(s))",
+    );
+
+    banner.click();
+    expect(pre.querySelectorAll("span").length).toBe(5000);
+  });
+
+  it("never keeps fewer lines than the limit", async () => {
+    const { pre, holder, container } = createFixture({ maxLines: "5" });
+
+    // Hiding the first response would leave only a single line.
+    await receive(holder, ["line\n".repeat(10), "last line\n"]);
+
+    expect(pre.children.length).toBe(2);
+    expect(
+      container.querySelector(".progressive-text-expand-button"),
+    ).toBeNull();
+  });
+
+  it("applies behaviours to restored output only once", async () => {
+    // Like the jump list behaviour, which appends a chevron to every model link.
+    globalThis.Behaviour.applySubtree = (node) =>
+      node.querySelectorAll("a.model-link").forEach((link) => {
+        link.appendChild(document.createElement("button"));
+      });
+    const { pre, holder, container } = createFixture({ maxLines: "1" });
+
+    await receive(holder, [
+      '<a class="model-link" href="/job/a/">a</a>\n',
+      '<a class="model-link" href="/job/b/">b</a>\n',
+    ]);
+    container.querySelector(".progressive-text-expand-button").click();
+
+    const chevrons = [...pre.querySelectorAll("a.model-link")].map(
+      (link) => link.querySelectorAll("button").length,
+    );
+    expect(chevrons).toEqual([1, 1]);
+  });
+
+  it("exposes the hidden output as text until it is restored", async () => {
+    const { pre, holder, container } = createFixture({ maxLines: "1" });
+
+    await receive(holder, ["<b>one</b> &lt;1&gt;\n", "two\n", "three\n"]);
+
+    expect(pre.textContent).toBe("three\n");
+    expect(pre.getHiddenText()).toBe("one <1>\ntwo\n");
+
+    container.querySelector(".progressive-text-expand-button").click();
+    expect(pre.getHiddenText()).toBe("");
+    expect(pre.textContent).toBe("one <1>\ntwo\nthree\n");
   });
 });

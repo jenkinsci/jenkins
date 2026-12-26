@@ -9,25 +9,38 @@ Behaviour.specify(
     let startOffset = holder.getAttribute("data-start-offset");
     let onFinishEvent = holder.getAttribute("data-on-finish-event");
     let errorMessage = holder.getAttribute("data-error-message");
-    let maxChunksAttr = holder.getAttribute("data-max-chunks");
-    let maxChunks =
-      maxChunksAttr !== null && maxChunksAttr !== ""
-        ? Number(maxChunksAttr)
-        : 1000;
+    let maxLinesAttr = holder.getAttribute("data-max-lines");
+    let maxLines =
+      maxLinesAttr !== null && maxLinesAttr !== ""
+        ? Number(maxLinesAttr)
+        : 10000;
     let showEarlierText =
       holder.getAttribute("data-show-earlier-text") || "Load earlier output";
-    let hiddenChunksMessage =
-      holder.getAttribute("data-hidden-chunks-message") ||
-      "Earlier output hidden to prevent browser lag ({0} chunk(s)).";
+    let hiddenLinesMessage =
+      holder.getAttribute("data-hidden-lines-message") ||
+      "Earlier output hidden to prevent browser lag ({0} line(s)).";
 
     var scroller = new AutoScroller(
       holder.closest(".progressive-text-container") || document.body,
     );
 
+    // Each chunk is one response from the server. Its markup is kept as it was
+    // received, because behaviours modify the elements created from it.
     let activeChunks = [];
-    const prunedChunks = [];
+    let activeLines = 0;
+    let prunedChunks = [];
+    let prunedLines = 0;
     let banner = null;
     let userRestored = false;
+
+    function countLines(html) {
+      const newlines = html.split("\n").length - 1;
+      return html.endsWith("\n") ? newlines : newlines + 1;
+    }
+
+    function shouldPrune() {
+      return maxLines > 0 && !userRestored;
+    }
 
     function updateBanner(e) {
       if (prunedChunks.length === 0) {
@@ -51,25 +64,35 @@ Behaviour.specify(
         }
       }
       banner.style.display = "";
-      const count = prunedChunks.length;
       banner.textContent =
-        hiddenChunksMessage.replace("{0}", count) + " " + showEarlierText;
+        hiddenLinesMessage.replace("{0}", prunedLines) + " " + showEarlierText;
     }
 
+    // Hides the oldest chunks for as long as at least maxLines lines remain. A
+    // chunk is never split, so up to one more response can stay on the page.
     function pruneIfSticking(e) {
-      if (userRestored) {
-        return;
-      }
-      if (maxChunks > 0 && scroller.isSticking()) {
-        while (activeChunks.length > maxChunks) {
+      if (shouldPrune() && scroller.isSticking()) {
+        while (
+          activeChunks.length > 0 &&
+          activeLines - activeChunks[0].lines >= maxLines
+        ) {
           const oldest = activeChunks.shift();
-          if (oldest.parentNode === e) {
-            e.removeChild(oldest);
+          if (oldest.element.parentNode === e) {
+            e.removeChild(oldest.element);
           }
-          prunedChunks.push(oldest.innerHTML);
+          activeLines -= oldest.lines;
+          prunedLines += oldest.lines;
+          prunedChunks.push(oldest.html);
         }
         updateBanner(e);
       }
+    }
+
+    function getHiddenText() {
+      // The content of a template is inert, so this does not load anything.
+      const template = document.createElement("template");
+      template.innerHTML = prunedChunks.join("");
+      return template.content.textContent;
     }
 
     function restoreEarlierChunks(e) {
@@ -78,16 +101,17 @@ Behaviour.specify(
       }
       userRestored = true;
       const frag = document.createDocumentFragment();
-      const restored = new Array(prunedChunks.length);
-      for (let i = 0; i < prunedChunks.length; i++) {
+      prunedChunks.forEach((html) => {
         const p = document.createElement("DIV");
-        p.innerHTML = prunedChunks[i];
+        p.innerHTML = html;
         Behaviour.applySubtree(p);
         frag.appendChild(p);
-        restored[i] = p;
-      }
-      prunedChunks.length = 0;
-      activeChunks = restored.concat(activeChunks);
+      });
+      // Nothing is hidden again after this, so stop keeping track.
+      prunedChunks = [];
+      prunedLines = 0;
+      activeChunks = [];
+      activeLines = 0;
 
       const scrollContainer =
         holder.closest(".progressive-text-container") ||
@@ -189,7 +213,11 @@ Behaviour.specify(
             e.appendChild(p); // Needs to be first for IE
             p.innerHTML = text;
             Behaviour.applySubtree(p);
-            activeChunks.push(p);
+            if (shouldPrune()) {
+              const lines = countLines(text);
+              activeChunks.push({ element: p, html: text, lines });
+              activeLines += lines;
+            }
 
             pruneIfSticking(e);
 
@@ -221,6 +249,8 @@ Behaviour.specify(
         pruneIfSticking(targetElement);
       });
       targetElement.fetchedBytes = startOffset !== "" ? Number(startOffset) : 0;
+      // Lets the copy button include the output that is not on the page.
+      targetElement.getHiddenText = getHiddenText;
       fetchNext(targetElement, href, onFinishEvent);
     }
   },
