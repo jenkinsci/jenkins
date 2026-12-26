@@ -87,6 +87,18 @@ document.addEventListener("DOMContentLoaded", function () {
     filterInput.parentElement.classList.add("jenkins-search--loading");
   });
 
+  document.getElementById("plugins").addEventListener("click", function (e) {
+    const category = e.target.closest(".app-plugin-manager__categories a");
+    if (!category || e.ctrlKey || e.metaKey || e.shiftKey) {
+      return;
+    }
+
+    e.preventDefault();
+    filterInput.value = category.textContent.trim();
+    filterInput.dispatchEvent(new Event("input"));
+    window.scrollTo(0, 0);
+  });
+
   applyFilter(filterInput.value);
 
   setTimeout(function () {
