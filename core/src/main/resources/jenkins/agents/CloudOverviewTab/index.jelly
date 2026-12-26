@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
+  <l:cloud-subpage cloud="${it.object}">
+    <!-- as on an agent's page, a heading for the tab's content -->
+    <l:app-bar title="${it.displayName}" headingLevel="h2" />
+    <j:set var="it" value="${it.object}" />
+    <div class="app-agent-overview__content">
+      <st:include page="top.jelly" optional="true"/>
+
+      <j:forEach var="action" items="${it.allActions}">
+        <st:include page="summary.jelly" from="${action}" optional="true" it="${action}" />
+      </j:forEach>
+
+      <j:set var="legacy">
+        <st:include page="main.jelly" optional="true"/>
+      </j:set>
+      <j:if test="${!h.isEmptyMarkup(legacy)}">
+        <l:card title="${%Legacy}">
+          <j:out value="${legacy}" />
+        </l:card>
+      </j:if>
+    </div>
+  </l:cloud-subpage>
+</j:jelly>

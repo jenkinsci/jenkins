@@ -100,6 +100,32 @@ function registerTabs(tabs) {
     moveTo(selectedTab(tabs), true);
   });
 
+  tabs.addEventListener("focusin", (event) => {
+    const tab = event.target.closest(".jenkins-tabs__tab");
+    moveTo(tab, true);
+    if (!tab || !tab.matches(":focus-visible")) {
+      return;
+    }
+    pill.animate(
+      [
+        { boxShadow: "var(--focus-ring--hidden)" },
+        { boxShadow: "var(--focus-ring--keyboard)" },
+      ],
+      {
+        duration: 200,
+        easing: "ease",
+        pseudoElement: "::after",
+      },
+    );
+  });
+
+  tabs.addEventListener("focusout", (event) => {
+    if (tabs.contains(event.relatedTarget)) {
+      return;
+    }
+    moveTo(selectedTab(tabs), true);
+  });
+
   const resizeObserver = new ResizeObserver(() => moveTo(currentTab, true));
   resizeObserver.observe(tabs);
   tabsOf(tabs).forEach((tab) => resizeObserver.observe(tab));
