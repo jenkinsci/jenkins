@@ -5,6 +5,10 @@
   position: relative;
   display: inline-block;
 
+  &:has(input:disabled) {
+    cursor: not-allowed;
+  }
+
   &--invert-label {
     label {
       flex-direction: row-reverse;
@@ -89,10 +93,10 @@
     }
   }
 
-  &:disabled {
-    & + label {
-      cursor: not-allowed;
-    }
+  &:disabled + label {
+    opacity: 0.35;
+    filter: saturate(0.7);
+    pointer-events: none;
   }
 }
 

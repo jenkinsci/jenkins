@@ -213,9 +213,13 @@ $dropdown-padding: 0.375rem;
     }
 
     &:disabled {
-      pointer-events: none;
       opacity: 0.5;
       filter: saturate(0.6);
+      cursor: not-allowed;
+
+      &::before {
+        border-color: transparent !important;
+      }
     }
 
     &[class*="color"] {
