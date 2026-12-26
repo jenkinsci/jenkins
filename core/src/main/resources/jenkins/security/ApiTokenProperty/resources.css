@@ -96,20 +96,15 @@
 }
 
 .token-controls {
-  --token-controls-inset: 0.375rem;
-
-  align-items: stretch;
-  gap: var(--token-controls-inset);
   margin-left: auto;
-  padding: var(--token-controls-inset);
+  padding-right: 1rem;
+  margin-right: -0.25rem;
 }
 
 .token-controls button {
   padding: 0;
-  width: 3rem;
-  border-radius: calc(
-    var(--form-input-border-radius) - var(--token-controls-inset)
-  );
+  height: 2.5rem;
+  width: 2.5rem;
 }
 
 .api-token-new-form-row {
