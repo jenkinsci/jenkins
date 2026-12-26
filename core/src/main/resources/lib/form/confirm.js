@@ -6,6 +6,13 @@
     needToConfirm = true;
   }
 
+  // A select that a script changed, such as one filled after the page loaded, was not edited by the user.
+  function confirmUserSelection(event) {
+    if (event.isTrusted !== false) {
+      confirm();
+    }
+  }
+
   function clearConfirm() {
     needToConfirm = false;
   }
@@ -103,7 +110,7 @@
     for (let i = 0; i < inputs.length; i++) {
       let input = inputs[i];
       if (!isIgnoringConfirm(input)) {
-        input.addEventListener("change", confirm);
+        input.addEventListener("change", confirmUserSelection);
       }
     }
 
