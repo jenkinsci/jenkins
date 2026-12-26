@@ -902,6 +902,7 @@ class FilePathTest {
             // test conflict subdir
             src.moveAllChildrenTo(dst);
     }
+
     @Test
     void moveAllChildrenToRegularFileThrowsIOException() throws IOException, InterruptedException {
         File tmp = temp;
