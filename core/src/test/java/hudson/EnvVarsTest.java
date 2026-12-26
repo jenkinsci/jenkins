@@ -163,4 +163,72 @@ class EnvVarsTest {
         env.putAllNonNull(map);
         assertEquals(filteredMap, env);
     }
+
+    @Test
+    void expandNested() {
+        EnvVars env = new EnvVars();
+        env.put("INNER", "Foo");
+        env.put("OUTER", "$INNER/Bar");
+        assertEquals("Foo/Bar", env.expand("${OUTER}"));
+    }
+
+    @Test
+    void expandSelfReference() {
+        EnvVars env = new EnvVars();
+        env.put("A", "$A");
+        assertEquals("$A", env.expand("${A}"));
+    }
+
+    @Test
+    void expandCycle() {
+        EnvVars env = new EnvVars();
+        env.put("A", "$B");
+        env.put("B", "$A");
+        assertEquals("$B", env.expand("${A}"));
+    }
+
+    @Test
+    void expandExponentialSelfReference() {
+        EnvVars env = new EnvVars();
+        env.put("A", "$A$A");
+        String expanded = env.expand("${A}");
+        assertTrue(expanded.length() <= 1_000_000);
+        assertTrue(expanded.startsWith("$A"));
+    }
+
+    @Test
+    void expandLinearSelfReference() {
+        EnvVars env = new EnvVars();
+        env.put("A", "$A/foo");
+        String expanded = env.expand("${A}");
+        assertTrue(expanded.length() <= 1_000);
+        assertTrue(expanded.startsWith("$A"));
+        assertTrue(expanded.endsWith("/foo"));
+    }
+
+    @Test
+    void expandIterationCap() {
+        EnvVars env = new EnvVars();
+        env.put("V0", "value");
+        for (int i = 1; i <= 150; i++) {
+            env.put("V" + i, "$V" + (i - 1));
+        }
+        assertEquals("$V50", env.expand("${V150}"));
+    }
+
+    @Test
+    void expandLengthCapOnlyLimitsRepeatedExpansion() {
+        EnvVars env = new EnvVars();
+        String longValue = "x".repeat(1_000_001);
+        env.put("A", "$B");
+        env.put("B", longValue);
+        assertEquals(longValue, env.expand("${B}"));
+        assertEquals("$B", env.expand("${A}"));
+    }
+
+    @Test
+    void expandUndefined() {
+        EnvVars env = new EnvVars();
+        assertEquals("${UNDEFINED}", env.expand("${UNDEFINED}"));
+    }
 }
