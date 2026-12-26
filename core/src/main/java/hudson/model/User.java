@@ -77,21 +77,27 @@ import jenkins.model.Loadable;
 import jenkins.model.ModelObjectWithContextMenu;
 import jenkins.scm.RunWithSCM;
 import jenkins.search.SearchGroup;
+import jenkins.security.ApiTokenProperty;
 import jenkins.security.HMACConfidentialKey;
 import jenkins.security.ImpersonatingUserDetailsService2;
 import jenkins.security.LastGrantedAuthoritiesProperty;
 import jenkins.security.UserDetailsCache;
+import jenkins.security.apitoken.ApiTokenStats;
 import jenkins.util.SystemProperties;
+import jenkins.widgets.BuildListTable;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerProxy;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.export.Exported;
 import org.kohsuke.stapler.export.ExportedBean;
 import org.kohsuke.stapler.interceptor.RequirePOST;
+import org.kohsuke.stapler.verb.GET;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -782,8 +788,21 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
     @SuppressWarnings("unchecked")
     @WithBridgeMethods(List.class)
     public @NonNull RunList getBuilds() {
-        return RunList.fromJobs((Iterable) Jenkins.get().
-                allItems(Job.class)).filter((Predicate<Run<?, ?>>) this::relatedTo);
+        return allBuilds().filter((Predicate<Run<?, ?>>) this::relatedTo);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static RunList<Run<?, ?>> allBuilds() {
+        return RunList.fromJobs((Iterable) Jenkins.get().allItems(Job.class));
+    }
+
+    /**
+     * Serves a page of {@link #getBuilds()} as JSON for {@code buildListTable.jelly}.
+     */
+    @GET
+    @Restricted(NoExternalUse.class)
+    public HttpResponse doBuildList(@QueryParameter String olderThan, @QueryParameter String limit) {
+        return new BuildListTable().serve(allBuilds(), this::relatedTo, olderThan, limit);
     }
 
     /**
@@ -909,6 +928,12 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
     public void delete() throws IOException {
         String idKey = idStrategy().keyFor(id);
         AllUsers.remove(id);
+        ApiTokenProperty apiTokenProperty = getProperty(ApiTokenProperty.class);
+        ApiTokenStats apiTokenStats = apiTokenProperty == null ? null : apiTokenProperty.getTokenStats();
+        if (apiTokenStats != null) {
+            // so that token uses, now or still to come, do not create the folder again
+            apiTokenStats.retire();
+        }
         Util.deleteRecursive(getUserFolderFor(id));
         UserDetailsCache.get().invalidate(idKey);
     }

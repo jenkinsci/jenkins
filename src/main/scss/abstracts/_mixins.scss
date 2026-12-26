@@ -134,7 +134,7 @@
   position: relative;
   background-color: color-mix(
     in sRGB,
-    var(--overlay-surface-background) $opacity,
+    var(--elevation-3-background) $opacity,
     transparent
   );
   box-shadow: var(--elevation-3-box-shadow);
@@ -151,7 +151,8 @@
     inset: 0;
 
     // Display a subtle border to elevate the dialog from its backdrop
-    border: 1px solid color-mix(in sRGB, var(--white) 10%, transparent);
+    border: var(--jenkins-border-width) solid
+      color-mix(in sRGB, var(--white) 10%, transparent);
     border-radius: inherit;
 
     // One layer above bottom app bar's z-index

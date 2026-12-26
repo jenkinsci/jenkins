@@ -111,14 +111,10 @@ class UtilTest {
 
     @Test
     void testTimeSpanString() {
-        // Check that amounts less than 365 days are not rounded up to a whole year.
-        // In the previous implementation there were 360 days in a year.
-        // We're still working on the assumption that a month is 30 days, so there will
-        // be 5 days at the end of the year that will be "12 months" but not "1 year".
-        // First check 359 days.
+        // 359 days should still be displayed as 11 months.
         assertEquals(Messages.Util_month(11), Util.getTimeSpanString(31017600000L));
-        // And 362 days.
-        assertEquals(Messages.Util_month(12), Util.getTimeSpanString(31276800000L));
+        // 362 days would be 12 months, so it should be rounded up to 1 year.
+        assertEquals(Messages.Util_year(1), Util.getTimeSpanString(31276800000L));
 
         // 11.25 years - Check that if the first unit has 2 or more digits, a second unit isn't used.
         assertEquals(Messages.Util_year(11), Util.getTimeSpanString(354780000000L));
@@ -149,6 +145,15 @@ class UtilTest {
         finally { Locale.setDefault(saveLocale); }
     }
 
+    @Test
+    void testTimeSpanStringTwelveMonthsRoundsUp() {
+        long oneDay = 24 * 60 * 60 * 1000L;
+
+        for (int i = 360; i <= 364; i++) {
+            long time = (5 * 365L + i) * oneDay;
+            assertEquals(Messages.Util_year(6), Util.getTimeSpanString(time));
+        }
+    }
 
     /**
      * Test that Strings that contain spaces are correctly URL encoded.
@@ -303,6 +308,60 @@ class UtilTest {
         } finally {
             Util.deleteRecursive(d);
         }
+    }
+
+    @Test
+    @Issue("SECURITY-4248")
+    void createSymlinkStrictRefusesToReplaceExistingDirectory() throws Exception {
+        assumeFalse(Functions.isWindows());
+        var d = tmp;
+        var subdir = new File(d, "subdir");
+        assertTrue(subdir.mkdir());
+
+        assertThrows(IOException.class, () -> Util.createSymlinkStrict(d, "/tmp/evil", "subdir", TaskListener.NULL));
+
+        assertFalse(Util.isSymlink(subdir));
+        assertTrue(subdir.isDirectory());
+    }
+
+    @Test
+    @Issue("SECURITY-4248")
+    void createSymlinkStrictRefusesToReplaceExistingFile() throws Exception {
+        assumeFalse(Functions.isWindows());
+        var d = tmp;
+        var file = new File(d, "existing");
+        Files.writeString(file.toPath(), "original");
+
+        assertThrows(IOException.class, () -> Util.createSymlinkStrict(d, "/tmp/evil", "existing", TaskListener.NULL));
+
+        assertFalse(Util.isSymlink(file));
+        assertEquals("original", Files.readString(file.toPath()));
+    }
+
+    @Test
+    @Issue("SECURITY-4248")
+    void createSymlinkStrictSkipsIdenticalSymlink() throws Exception {
+        assumeFalse(Functions.isWindows());
+        var d = tmp;
+        Util.createSymlinkStrict(d, "target", "link", TaskListener.NULL);
+        assertEquals("target", Util.resolveSymlink(new File(d, "link")));
+
+        Util.createSymlinkStrict(d, "target", "link", TaskListener.NULL);
+
+        assertEquals("target", Util.resolveSymlink(new File(d, "link")));
+    }
+
+    @Test
+    @Issue("SECURITY-4248")
+    void createSymlinkStrictRefusesToReplaceDifferentSymlink() throws Exception {
+        assumeFalse(Functions.isWindows());
+        var d = tmp;
+        Util.createSymlinkStrict(d, "old-target", "link", TaskListener.NULL);
+        assertEquals("old-target", Util.resolveSymlink(new File(d, "link")));
+
+        assertThrows(IOException.class, () -> Util.createSymlinkStrict(d, "new-target", "link", TaskListener.NULL));
+
+        assertEquals("old-target", Util.resolveSymlink(new File(d, "link")));
     }
 
     @Test

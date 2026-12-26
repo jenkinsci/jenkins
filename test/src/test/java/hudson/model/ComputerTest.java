@@ -53,17 +53,20 @@ import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import jenkins.model.Jenkins;
 import jenkins.widgets.ExecutorsWidget;
 import jenkins.widgets.HasWidgetHelper;
+import net.sf.json.JSONObject;
 import org.htmlunit.FailingHttpStatusCodeException;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
 import org.htmlunit.html.HtmlForm;
+import org.htmlunit.util.NameValuePair;
 import org.htmlunit.xml.XmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -125,6 +128,42 @@ class ComputerTest {
         assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, page.getWebResponse().getStatusCode(), NOTE);
         assertThat(NOTE, page.getWebResponse().getContentAsString(),
                 containsString("Agent called ‘nodeA’ already exists"));
+    }
+
+    @Test
+    void invalidNumExecutorsConfigSubmitReturnsBadRequest() throws Exception {
+        DumbSlave agent = j.createSlave("agent", null, null);
+        Computer computer = agent.toComputer();
+        int initialExecutors = agent.getNumExecutors();
+
+        try (WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false)) {
+            for (String invalidValue : List.of("abc", "999999999999", "0", "-1", "")) {
+                assertInvalidNumExecutorsRejected(
+                        wc,
+                        computer,
+                        agent.getNodeName(),
+                        new JSONObject().element("name", agent.getNodeName()).element("numExecutors", invalidValue),
+                        invalidValue);
+            }
+            assertInvalidNumExecutorsRejected(
+                    wc,
+                    computer,
+                    agent.getNodeName(),
+                    new JSONObject().element("name", agent.getNodeName()),
+                    "missing numExecutors");
+        }
+
+        assertEquals(initialExecutors, agent.getNumExecutors());
+    }
+
+    private static void assertInvalidNumExecutorsRejected(
+            WebClient wc, Computer computer, String nodeName, JSONObject payload, String caseDescription) throws Exception {
+        WebRequest req = new WebRequest(wc.createCrumbedUrl(computer.getUrl() + "configSubmit"), HttpMethod.POST);
+        req.setRequestParameters(List.of(new NameValuePair("json", payload.toString())));
+        Page page = wc.getPage(req);
+        assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, page.getWebResponse().getStatusCode(), caseDescription);
+        assertThat(caseDescription, page.getWebResponse().getContentAsString(),
+                containsString(Messages.Slave_InvalidConfig_Executors(nodeName)));
     }
 
     @Test

@@ -8,6 +8,10 @@ import StopButtonLink from "@/components/stop-button-link";
 import ConfirmationLink from "@/components/confirmation-link";
 import Dialogs from "@/components/dialogs";
 import Defer from "@/components/defer";
+import RelativeTime from "@/components/relative-time";
+import SidePanel from "@/components/side-panel";
+import BuildProgress from "@/components/build-progress";
+import Tabs from "@/components/tabs";
 
 AppBar.init();
 Dropdowns.init();
@@ -19,3 +23,7 @@ Tooltips.init();
 StopButtonLink.init();
 ConfirmationLink.init();
 Dialogs.init();
+RelativeTime.init();
+SidePanel.init();
+BuildProgress.init();
+Tabs.init();

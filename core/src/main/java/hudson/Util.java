@@ -738,6 +738,11 @@ public class Util {
         duration %= ONE_YEAR_MS;
         long months = duration / ONE_MONTH_MS;
         duration %= ONE_MONTH_MS;
+        // If the remaining days make up 12 months, count them as another year.
+        if (months == 12) {
+            years++;
+            months = 0;
+        }
         long days = duration / ONE_DAY_MS;
         duration %= ONE_DAY_MS;
         long hours = duration / ONE_HOUR_MS;
@@ -748,8 +753,12 @@ public class Util {
         duration %= ONE_SECOND_MS;
         long millisecs = duration;
 
-        if (years > 0)
+        if (years > 0) {
+            if (months == 0) {
+                return Messages.Util_year(years);
+            }
             return makeTimeSpanString(years, Messages.Util_year(years), months, Messages.Util_month(months));
+        }
         else if (months > 0)
             return makeTimeSpanString(months, Messages.Util_month(months), days, Messages.Util_day(days));
         else if (days > 0)
@@ -1335,9 +1344,42 @@ public class Util {
     }
 
     /**
+     * Creates a symlink to targetPath at baseDir+symlinkPath; throws {@link IOException} on failure.
+     * No-op if an identical symlink already exists.
+     * <p>
+     *
+     * @param baseDir
+     *      Base directory to resolve the 'symlinkPath' parameter.
+     * @param targetPath
+     *      The file that the symlink should point to. Usually relative to the directory of the symlink but may instead be an absolute path.
+     * @param symlinkPath
+     *      Where to create a symlink in (relative to {@code baseDir})
+     */
+    @Restricted(NoExternalUse.class)
+    static void createSymlinkStrict(@NonNull File baseDir, @NonNull String targetPath,
+            @NonNull String symlinkPath, @NonNull TaskListener listener) throws IOException {
+        File fileForSymlink = new File(baseDir, symlinkPath);
+        Path pathForSymlink = fileToPath(fileForSymlink);
+        Path target = Paths.get(targetPath, MemoryReductionUtil.EMPTY_STRING_ARRAY);
+
+        if (Files.isSymbolicLink(pathForSymlink) && Files.readSymbolicLink(pathForSymlink).equals(target)) {
+            return;
+        }
+
+        try {
+            Files.createSymbolicLink(pathForSymlink, target);
+        } catch (IOException e) {
+            listener.error("Failed to create symlink " + pathForSymlink + " -> " + target);
+            throw e;
+        }
+    }
+
+    /**
      * Creates a symlink to targetPath at baseDir+symlinkPath.
      * <p>
      * If there's a prior symlink at baseDir+symlinkPath, it will be overwritten.
+     * <p>
+     * Prefer {@link #createSymlinkStrict(File, String, String, TaskListener)} for new call sites.
      *
      * @param baseDir
      *      Base directory to resolve the 'symlinkPath' parameter.

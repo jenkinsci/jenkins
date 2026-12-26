@@ -27,6 +27,7 @@ package hudson.model;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.isA;
@@ -66,7 +67,11 @@ import jenkins.model.ArtifactManagerFactory;
 import jenkins.model.ArtifactManagerFactoryDescriptor;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
+import jenkins.model.details.KeptForeverDetail;
+import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import jenkins.util.VirtualFile;
+import net.sf.json.JSONArray;
+import net.sf.json.JSONObject;
 import org.htmlunit.ScriptResult;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
@@ -124,9 +129,8 @@ class RunTest  {
         assertEquals(0, b.getBadgeActions().size());
         assertTrue(b.canToggleLogKeep());
         b.keepLog();
-        List<BuildBadgeAction> badgeActions = b.getBadgeActions();
-        assertEquals(1, badgeActions.size());
-        assertEquals(Run.KeepLogBuildBadge.class, badgeActions.getFirst().getClass());
+        assertEquals(0, b.getBadgeActions().size());
+        assertEquals("symbol-lock-closed", new KeptForeverDetail(b).getIconClassName());
     }
 
     @Issue("JENKINS-51819")
@@ -210,9 +214,13 @@ class RunTest  {
     private void ensureXssIsPrevented(FreeStyleProject upProject, String validationPart, String dangerousPart) throws Exception {
         JenkinsRule.WebClient wc = j.createWebClient();
         HtmlPage htmlPage = wc.goTo(upProject.getUrl());
+        String tooltipIcon = "#jenkins-build-history .jenkins-item-list__item__description svg[tooltip]";
+        for (int i = 0; i < 50 && htmlPage.querySelector(tooltipIcon) == null; i++) {
+            wc.waitForBackgroundJavaScript(200);
+        }
 
         // trigger the tooltip display
-        htmlPage.executeJavaScript("document.querySelector('#jenkins-build-history .app-builds-container__item__inner__controls svg')._tippy.show()");
+        htmlPage.executeJavaScript("document.querySelector('" + tooltipIcon + "')._tippy.show()");
         wc.waitForBackgroundJavaScript(500);
         ScriptResult result = htmlPage.executeJavaScript("document.querySelector('.tippy-content').innerHTML;");
         Object jsResult = result.getJavaScriptResult();
@@ -359,6 +367,39 @@ class RunTest  {
 
         assertThat(response, hasSize(1));
         assertThat(response.getFirst().getDisplayName(), equalTo("Test"));
+    }
+
+    @Test
+    void searchScopeSuggestsRunTabs() throws Exception {
+        var project = j.createFreeStyleProject("my project");
+        j.buildAndAssertSuccess(project);
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "true")));
+        JenkinsRule.WebClient wc = j.createWebClient().login("alice");
+
+        assertEquals(List.of("Overview"), names(scopedSearch(j.createWebClient(), "")));
+
+        JSONArray all = scopedSearch(wc, "");
+        assertThat(names(all), hasItems("Overview", "Console"));
+        assertEquals("/job/my%20project/1/", findByName(all, "Overview").getString("url"));
+
+        JSONArray filtered = scopedSearch(wc, "cons");
+        assertEquals(List.of("Console"), names(filtered));
+        String url = filtered.getJSONObject(0).getString("url");
+        assertEquals("/job/my%20project/1/console", url);
+        j.assertGoodStatus(wc.goTo(url.substring(1)));
+    }
+
+    private static JSONArray scopedSearch(JenkinsRule.WebClient wc, String query) throws Exception {
+        return wc.getJSON("job/my%20project/1/search/suggest?scoped=true&query=" + query).getJSONObject().getJSONArray("suggestions");
+    }
+
+    private static List<String> names(JSONArray suggestions) {
+        return suggestions.stream().map(o -> ((JSONObject) o).getString("name")).toList();
+    }
+
+    private static JSONObject findByName(JSONArray suggestions, String name) {
+        return suggestions.stream().map(JSONObject.class::cast).filter(o -> name.equals(o.getString("name"))).findFirst().orElseThrow();
     }
 
     public static final class SlowMgr extends ArtifactManager {

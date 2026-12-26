@@ -26,6 +26,7 @@ package hudson.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
@@ -70,7 +71,6 @@ import jenkins.model.Jenkins;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
 import org.apache.commons.io.IOUtils;
-import org.htmlunit.ElementNotFoundException;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
@@ -85,6 +85,7 @@ import org.jenkinsci.plugins.matrixauth.AuthorizationType;
 import org.jenkinsci.plugins.matrixauth.PermissionEntry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.Actions;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
@@ -169,9 +170,9 @@ class AbstractProjectTest {
         JenkinsRule.WebClient webClient = j.createWebClient();
         HtmlPage page = webClient.getPage(j.jenkins.getItem("test0"));
 
-        HtmlPage workspace = page.getAnchorByText("Workspace").click();
+        HtmlPage workspace = Actions.clickAction(page, "Workspace");
         String wipeOutLabel = ResourceBundle.getBundle("hudson/model/AbstractProject/sidepanel").getString("Wipe Out Workspace");
-        assertThrows(ElementNotFoundException.class, () -> workspace.getAnchorByText(wipeOutLabel), "shouldn't find a link");
+        assertFalse(Actions.hasAction(workspace, wipeOutLabel), "shouldn't find a link");
     }
 
     /**
@@ -667,17 +668,10 @@ class AbstractProjectTest {
     private void testAutoCompleteResponse(JSONObject responseBody, String... projects) {
         assertThat(responseBody.containsKey("suggestions"), is(true));
         JSONArray suggestions = responseBody.getJSONArray("suggestions");
-        assertThat(suggestions.size(), is(projects.length));
-        List<JSONObject> expected = new ArrayList<>();
-        for (String p : projects) {
-            JSONObject o = new JSONObject();
-            o.put("name", p);
-            o.put("url", JSONObject.fromObject(null));
-            o.put("icon", JSONObject.fromObject(null));
-            o.put("type", "symbol");
-            o.put("group", JSONObject.fromObject(null));
-            expected.add(o);
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < suggestions.size(); i++) {
+            names.add(suggestions.getJSONObject(i).getString("name"));
         }
-        assertThat(suggestions.containsAll(expected), is(true));
+        assertThat(names, containsInAnyOrder(projects));
     }
 }
