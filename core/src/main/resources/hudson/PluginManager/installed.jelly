@@ -176,7 +176,8 @@ THE SOFTWARE.
                         <input type="checkbox" checked="${state}"
                                class="plugin-manager-toggle-switch"
                                url="plugin/${p.shortName}"
-                               disabled="${readOnlyMode ? 'true' : null}"
+                               data-read-only="${readOnlyMode}"
+                               disabled="${readOnlyMode or (p.enabled and p.hasMandatoryDependents()) ? 'true' : null}"
                                original="${p.active?'true':'false'}"/>
                         <label class="attach-previous"></label>
                       </span>

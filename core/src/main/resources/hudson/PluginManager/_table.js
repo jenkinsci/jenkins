@@ -284,7 +284,7 @@ function formatPluginList(title, names) {
       }
 
       metadata.enableInput.disabled =
-        metadata.readOnly ||
+        metadata.enableInput.dataset.readOnly === "true" ||
         isBlockedByDependents(pluginTR) ||
         isBlockedByDependencies(pluginTR);
 
@@ -314,7 +314,6 @@ function formatPluginList(title, names) {
 
       pluginTR.jenkinsPluginMetadata = {
         enableInput: enableInput,
-        readOnly: enableInput !== undefined && enableInput.disabled,
         dependenciesDiv: dependenciesDiv,
         dependentsDiv: dependentsDiv,
       };
