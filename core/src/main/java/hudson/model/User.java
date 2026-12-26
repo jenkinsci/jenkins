@@ -590,7 +590,10 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
         User u = AllUsers.get(id);
         if (u == null && create) {
             u = new User(id, fullName);
-            AllUsers.put(id, u);
+            User existing = AllUsers.putIfAbsent(id, u);
+            if (existing != null) {
+                return existing;
+            }
             if (!id.equals(fullName)) {
                 try {
                     u.save();
@@ -1219,8 +1222,8 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
             return getInstance().byName.get(idStrategy().keyFor(id));
         }
 
-        private static void put(String id, User user) {
-            getInstance().byName.putIfAbsent(idStrategy().keyFor(id), user);
+        private static @CheckForNull User putIfAbsent(String id, User user) {
+            return getInstance().byName.putIfAbsent(idStrategy().keyFor(id), user);
         }
 
         private static Collection<User> values() {
