@@ -26,7 +26,7 @@ THE SOFTWARE.
   Installed plugins
 -->
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:s="/lib/form">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:s="/lib/form" xmlns:local="/hudson/PluginManager">
   <l:settings-subpage permission="${app.SYSTEM_READ}" header="${null}" includeSidepanel="true" width="wide">
     <j:set var="readOnlyMode" value="${!app.hasPermission(app.ADMINISTER)}"/>
 
@@ -172,16 +172,7 @@ THE SOFTWARE.
                   <j:if test="${app.updateCenter.healthScoresAvailable}">
                     <td class="jenkins-table__cell">
                       <span>
-                        <j:choose>
-                          <j:when test="${p.healthScore != null}">
-                            <a href="${p.url}/healthScore" class="jenkins-button jenkins-healthScore--badge jenkins-healthScore--${p.healthScoreClass}-color" target="_blank" rel="noopener noreferrer">
-                              <st:out value="${p.healthScore}"/>
-                            </a>
-                          </j:when>
-                          <j:otherwise>
-                            <l:icon src="symbol-status-aborted" class="icon-lg" tooltip="${%No health score available}"/>
-                          </j:otherwise>
-                        </j:choose>
+                        <local:healthScore plugin="${p}" url="${p.url}"/>
                       </span>
                     </td>
                   </j:if>

@@ -23,7 +23,7 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:f="/lib/form">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:f="/lib/form" xmlns:local="/hudson/PluginManager">
   <l:settings-subpage permission="${app.SYSTEM_READ}" header="${null}" includeSidepanel="true" width="wide">
     <j:set var="list" value="${app.updateCenter.updates}" />
       <script src="${resURL}/jsbundles/components/row-selection-controller.js" type="text/javascript" defer="true" />
@@ -230,16 +230,7 @@ THE SOFTWARE.
                       </td>
                       <j:if test="${app.updateCenter.healthScoresAvailable}">
                         <td>
-                          <j:choose>
-                            <j:when test="${p.healthScore != null}">
-                              <a href="${p.wiki}/healthScore" class="jenkins-button jenkins-healthScore--badge jenkins-healthScore--${p.healthScoreClass}-color" target="_blank" rel="noopener noreferrer">
-                                <st:out value="${p.healthScore}"/>
-                              </a>
-                            </j:when>
-                            <j:otherwise>
-                              <l:icon src="symbol-status-aborted" class="icon-lg" tooltip="${%No health score available}"/>
-                            </j:otherwise>
-                          </j:choose>
+                          <local:healthScore plugin="${p}" url="${p.wiki}"/>
                         </td>
                       </j:if>
                     </tr>
