@@ -32,7 +32,6 @@ import hudson.model.UpdateSite.Data;
 import hudson.util.EditDistance;
 import hudson.util.VersionNumber;
 import java.io.File;
-import java.io.InputStream;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.file.Files;
@@ -45,6 +44,7 @@ import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 import jenkins.model.Jenkins;
 import org.apache.commons.io.FileUtils;
+import org.apache.commons.io.function.IOConsumer;
 import org.kohsuke.args4j.Argument;
 import org.kohsuke.args4j.Option;
 
@@ -94,7 +94,7 @@ public class InstallPluginCommand extends CLICommand {
         for (String source : sources) {
             if (source.equals("=")) {
                 stdout.println(Messages.InstallPluginCommand_InstallingPluginFromStdin());
-                File f = copyToFinalLocation(stdin);
+                File f = downloadToFinalLocation(tmpFile -> FileUtils.copyInputStreamToFile(stdin, tmpFile));
                 if (dynamicLoad) {
                     pm.dynamicLoad(f);
                 }
@@ -105,10 +105,7 @@ public class InstallPluginCommand extends CLICommand {
             try {
                 URL u = new URL(source);
                 stdout.println(Messages.InstallPluginCommand_InstallingPluginFromUrl(u));
-                File f;
-                try (InputStream in = u.openStream()) { // TODO JENKINS-58248 proxy
-                    f = copyToFinalLocation(in);
-                }
+                File f = downloadToFinalLocation(tmpFile -> FileUtils.copyURLToFile(u, tmpFile)); // TODO JENKINS-58248 proxy
                 if (dynamicLoad) {
                     pm.dynamicLoad(f);
                 }
@@ -172,10 +169,10 @@ public class InstallPluginCommand extends CLICommand {
         return File.createTempFile("download", ".jpi.tmp", Jenkins.get().getPluginManager().rootDir);
     }
 
-    private static File copyToFinalLocation(InputStream in) throws Exception {
+    private static File downloadToFinalLocation(IOConsumer<File> download) throws Exception {
         File tmpFile = getTmpFile();
         try {
-            FileUtils.copyInputStreamToFile(in, tmpFile);
+            download.accept(tmpFile);
             return moveToFinalLocation(tmpFile);
         } finally {
             // Already moved away on success; otherwise do not leave a broken file in the plugins directory.
