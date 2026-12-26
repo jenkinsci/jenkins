@@ -75,7 +75,15 @@ function breadcrumbsBarOverflows() {
   if (!breadcrumbsBar) {
     return false;
   }
-  return breadcrumbsBar.scrollWidth > breadcrumbsBar.offsetWidth;
+  const breadcrumbs = breadcrumbsBar.querySelector("#breadcrumbs");
+  // scrollWidth and offsetWidth round to integers, which can hide a
+  // fractional overflow and leave the last breadcrumb clipped.
+  return (
+    breadcrumbsBar.scrollWidth > breadcrumbsBar.offsetWidth ||
+    (breadcrumbs &&
+      breadcrumbs.getBoundingClientRect().width >
+        breadcrumbsBar.getBoundingClientRect().width)
+  );
 }
 
 function generateOverflowButton() {
