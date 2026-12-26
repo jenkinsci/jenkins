@@ -46,29 +46,36 @@ class AsyncPeriodicWorkConcurrencyTest {
         };
 
         CyclicBarrier barrier = new CyclicBarrier(2);
-        Thread t1 = new Thread(() -> {
+        List<Throwable> callerFailures = new CopyOnWriteArrayList<>();
+        Thread t1 = startCallerThread(callerFailures, () -> {
             awaitBarrier(barrier);
             work.doRun();
         });
-        Thread t2 = new Thread(() -> {
+        Thread t2 = startCallerThread(callerFailures, () -> {
             awaitBarrier(barrier);
             work.doRun();
         });
-        t1.start();
-        t2.start();
-        t1.join(5000);
-        t2.join(5000);
-        assertFalse(t1.isAlive());
-        assertFalse(t2.isAlive());
+        try {
+            t1.join(5000);
+            t2.join(5000);
+            assertFalse(t1.isAlive());
+            assertFalse(t2.isAlive());
+            assertNoUnexpectedFailures(callerFailures);
 
-        assertTrue(entered.await(5, TimeUnit.SECONDS));
-        release.countDown();
-        assertTrue(finished.await(5, TimeUnit.SECONDS));
-        work.joinAllWorkers();
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            release.countDown();
+            assertTrue(finished.await(5, TimeUnit.SECONDS));
+            work.joinAllWorkers();
 
-        assertEquals(1, work.workerCreationCount());
-        assertEquals(1, maxActive.get());
-        assertEquals(1, executions.get());
+            assertEquals(1, work.workerCreationCount());
+            assertEquals(1, maxActive.get());
+            assertEquals(1, executions.get());
+        } finally {
+            release.countDown();
+            t1.join(5000);
+            t2.join(5000);
+            work.cleanupWorkers();
+        }
     }
 
     @Test
@@ -186,7 +193,6 @@ class AsyncPeriodicWorkConcurrencyTest {
         TestAsyncAperiodicWork work = new TestAsyncAperiodicWork() {
             @Override
             protected void execute(TaskListener listener) throws InterruptedException {
-                recordCurrentWorker();
                 int current = active.incrementAndGet();
                 maxActive.accumulateAndGet(current, Math::max);
                 executions.incrementAndGet();
@@ -201,28 +207,36 @@ class AsyncPeriodicWorkConcurrencyTest {
         };
 
         CyclicBarrier barrier = new CyclicBarrier(2);
-        Thread t1 = new Thread(() -> {
+        List<Throwable> callerFailures = new CopyOnWriteArrayList<>();
+        Thread t1 = startCallerThread(callerFailures, () -> {
             awaitBarrier(barrier);
             work.doAperiodicRun();
         });
-        Thread t2 = new Thread(() -> {
+        Thread t2 = startCallerThread(callerFailures, () -> {
             awaitBarrier(barrier);
             work.doAperiodicRun();
         });
-        t1.start();
-        t2.start();
-        t1.join(5000);
-        t2.join(5000);
-        assertFalse(t1.isAlive());
-        assertFalse(t2.isAlive());
+        try {
+            t1.join(5000);
+            t2.join(5000);
+            assertFalse(t1.isAlive());
+            assertFalse(t2.isAlive());
+            assertNoUnexpectedFailures(callerFailures);
 
-        assertTrue(entered.await(5, TimeUnit.SECONDS));
-        release.countDown();
-        assertTrue(finished.await(5, TimeUnit.SECONDS));
-        work.joinAllWorkers();
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            release.countDown();
+            assertTrue(finished.await(5, TimeUnit.SECONDS));
+            work.joinAllWorkers();
 
-        assertEquals(1, maxActive.get());
-        assertEquals(1, executions.get());
+            assertEquals(1, work.workerCreationCount());
+            assertEquals(1, maxActive.get());
+            assertEquals(1, executions.get());
+        } finally {
+            release.countDown();
+            t1.join(5000);
+            t2.join(5000);
+            work.cleanupWorkers();
+        }
     }
 
     @Test
@@ -232,13 +246,19 @@ class AsyncPeriodicWorkConcurrencyTest {
         AtomicInteger executions = new AtomicInteger();
         AtomicReference<Thread> firstWorker = new AtomicReference<>();
 
+        AssertionError simulatedPeriodicError = new AssertionError("simulated periodic error");
         TestAsyncPeriodicWork periodicWork = new TestAsyncPeriodicWork(false) {
+            @Override
+            protected boolean isExpectedWorkerFailure(Throwable t) {
+                return t == simulatedPeriodicError;
+            }
+
             @Override
             protected void execute(TaskListener listener) {
                 if (executions.incrementAndGet() == 1) {
                     firstWorker.set(Thread.currentThread());
                     firstEntered.countDown();
-                    throw new AssertionError("simulated periodic error");
+                    throw simulatedPeriodicError;
                 }
                 secondCompleted.countDown();
             }
@@ -260,14 +280,19 @@ class AsyncPeriodicWorkConcurrencyTest {
         AtomicInteger aperiodicExecutions = new AtomicInteger();
         AtomicReference<Thread> aperiodicFirstWorker = new AtomicReference<>();
 
+        AssertionError simulatedAperiodicError = new AssertionError("simulated aperiodic error");
         TestAsyncAperiodicWork aperiodicWork = new TestAsyncAperiodicWork() {
             @Override
+            protected boolean isExpectedWorkerFailure(Throwable t) {
+                return t == simulatedAperiodicError;
+            }
+
+            @Override
             protected void execute(TaskListener listener) {
-                recordCurrentWorker();
                 if (aperiodicExecutions.incrementAndGet() == 1) {
                     aperiodicFirstWorker.set(Thread.currentThread());
                     aperiodicFirstEntered.countDown();
-                    throw new AssertionError("simulated aperiodic error");
+                    throw simulatedAperiodicError;
                 }
                 aperiodicSecondCompleted.countDown();
             }
@@ -281,6 +306,7 @@ class AsyncPeriodicWorkConcurrencyTest {
         aperiodicWork.doAperiodicRun();
         assertTrue(aperiodicSecondCompleted.await(5, TimeUnit.SECONDS));
         aperiodicWork.joinAllWorkers();
+        assertEquals(2, aperiodicWork.workerCreationCount());
         assertEquals(2, aperiodicExecutions.get());
     }
 
@@ -358,7 +384,7 @@ class AsyncPeriodicWorkConcurrencyTest {
             assertEquals(1, maxActive.get());
         } finally {
             releaseFirst.countDown();
-            work.joinAllWorkers();
+            work.cleanupWorkers();
         }
     }
 
@@ -383,14 +409,14 @@ class AsyncPeriodicWorkConcurrencyTest {
             Thread createWorkerThread(Runnable target) {
                 if (nextWorkerCreationNumber() == 2) {
                     // Fail startup of the pending handoff worker
-                    return recordWorkerThread(new Thread(target, "failing-worker") {
+                    return recordWorkerThread(new Thread(guardTarget(target), "failing-worker") {
                         @Override
                         public synchronized void start() {
                             throw new IllegalStateException("simulated worker startup failure");
                         }
                     });
                 }
-                return recordWorkerThread(new Thread(target, name + " thread"));
+                return recordWorkerThread(new Thread(guardTarget(target), name + " thread"));
             }
 
             @Override
@@ -399,9 +425,14 @@ class AsyncPeriodicWorkConcurrencyTest {
                     // Start replacement Worker C after startWorker() released the reservation
                     doRun();
                     try {
-                        assertTrue(replacementEntered.await(5, TimeUnit.SECONDS));
+                        if (!replacementEntered.await(5, TimeUnit.SECONDS)) {
+                            AssertionError err = new AssertionError("Timed out waiting for replacement worker");
+                            recordUnexpectedFailure(err);
+                            throw err;
+                        }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
+                        recordUnexpectedFailure(e);
                         throw new AssertionError(e);
                     }
                 }
@@ -466,7 +497,7 @@ class AsyncPeriodicWorkConcurrencyTest {
         } finally {
             releaseFirst.countDown();
             releaseReplacement.countDown();
-            work.joinAllWorkers();
+            work.cleanupWorkers();
         }
     }
 
@@ -490,9 +521,14 @@ class AsyncPeriodicWorkConcurrencyTest {
                         worker.join(5000);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
+                        recordUnexpectedFailure(e);
                         throw new AssertionError(e);
                     }
-                    assertFalse(worker.isAlive());
+                    if (worker.isAlive()) {
+                        AssertionError err = new AssertionError("First worker did not terminate within timeout");
+                        recordUnexpectedFailure(err);
+                        throw err;
+                    }
                 }
                 return true;
             }
@@ -515,14 +551,15 @@ class AsyncPeriodicWorkConcurrencyTest {
             }
         };
 
-        Thread caller2 = new Thread(work::doRun);
+        List<Throwable> callerFailures = new CopyOnWriteArrayList<>();
+        Thread caller2 = startCallerThread(callerFailures, work::doRun);
         try {
             work.doRun();
             assertTrue(firstEntered.await(5, TimeUnit.SECONDS));
 
-            caller2.start();
             caller2.join(5000);
             assertFalse(caller2.isAlive());
+            assertNoUnexpectedFailures(callerFailures);
 
             assertTrue(secondCompleted.await(5, TimeUnit.SECONDS));
             work.joinAllWorkers();
@@ -532,7 +569,7 @@ class AsyncPeriodicWorkConcurrencyTest {
         } finally {
             releaseFirst.countDown();
             caller2.join(5000);
-            work.joinAllWorkers();
+            work.cleanupWorkers();
         }
     }
 
@@ -553,14 +590,19 @@ class AsyncPeriodicWorkConcurrencyTest {
                 if (creation == 1) {
                     creatingFirstWorker.countDown();
                     try {
-                        assertTrue(allowFirstCreationToFail.await(5, TimeUnit.SECONDS));
+                        if (!allowFirstCreationToFail.await(5, TimeUnit.SECONDS)) {
+                            AssertionError err = new AssertionError("Timed out waiting to fail first worker creation");
+                            recordUnexpectedFailure(err);
+                            throw err;
+                        }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
+                        recordUnexpectedFailure(e);
                         throw new AssertionError(e);
                     }
                     throw new IllegalStateException("simulated initial worker creation failure");
                 }
-                return recordWorkerThread(new Thread(target, name + " thread"));
+                return recordWorkerThread(new Thread(guardTarget(target), name + " thread"));
             }
 
             @Override
@@ -579,9 +621,9 @@ class AsyncPeriodicWorkConcurrencyTest {
             }
         };
 
-        Thread caller1 = new Thread(work::doRun);
+        List<Throwable> callerFailures = new CopyOnWriteArrayList<>();
+        Thread caller1 = startCallerThread(callerFailures, work::doRun);
         try {
-            caller1.start();
             assertTrue(creatingFirstWorker.await(5, TimeUnit.SECONDS));
 
             // Queue a concurrent request while the first worker is failing startup
@@ -590,6 +632,7 @@ class AsyncPeriodicWorkConcurrencyTest {
 
             caller1.join(5000);
             assertFalse(caller1.isAlive());
+            assertNoUnexpectedFailures(callerFailures);
             assertTrue(retryCompleted.await(5, TimeUnit.SECONDS));
             work.joinAllWorkers();
 
@@ -607,7 +650,98 @@ class AsyncPeriodicWorkConcurrencyTest {
         } finally {
             allowFirstCreationToFail.countDown();
             caller1.join(5000);
+            work.cleanupWorkers();
+        }
+    }
+
+    @Test
+    void startupFailureLoggingSameThrowableDoesNotInterruptRetry() throws Exception {
+        CountDownLatch creatingFirstWorker = new CountDownLatch(1);
+        CountDownLatch allowFirstCreationToFail = new CountDownLatch(1);
+        CountDownLatch retryCompleted = new CountDownLatch(1);
+        CountDownLatch followUpCompleted = new CountDownLatch(1);
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maxActive = new AtomicInteger();
+        AtomicInteger executions = new AtomicInteger();
+        IllegalStateException sharedFailure = new IllegalStateException("simulated startup and logging failure");
+        AtomicBoolean failErrorLogWithSameThrowable = new AtomicBoolean(true);
+
+        TestAsyncPeriodicWork work = new TestAsyncPeriodicWork(true) {
+            @Override
+            Thread createWorkerThread(Runnable target) {
+                int creation = nextWorkerCreationNumber();
+                if (creation == 1) {
+                    creatingFirstWorker.countDown();
+                    try {
+                        if (!allowFirstCreationToFail.await(5, TimeUnit.SECONDS)) {
+                            AssertionError err = new AssertionError("Timed out waiting to fail first worker creation");
+                            recordUnexpectedFailure(err);
+                            throw err;
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        recordUnexpectedFailure(e);
+                        throw new AssertionError(e);
+                    }
+                    throw sharedFailure;
+                }
+                return recordWorkerThread(new Thread(guardTarget(target), name + " thread"));
+            }
+
+            @Override
+            protected Level getErrorLoggingLevel() {
+                if (failErrorLogWithSameThrowable.compareAndSet(true, false)) {
+                    throw sharedFailure;
+                }
+                return super.getErrorLoggingLevel();
+            }
+
+            @Override
+            protected void execute(TaskListener listener) {
+                int current = active.incrementAndGet();
+                maxActive.accumulateAndGet(current, Math::max);
+                try {
+                    if (executions.incrementAndGet() == 1) {
+                        retryCompleted.countDown();
+                    } else {
+                        followUpCompleted.countDown();
+                    }
+                } finally {
+                    active.decrementAndGet();
+                }
+            }
+        };
+
+        List<Throwable> callerFailures = new CopyOnWriteArrayList<>();
+        Thread caller1 = startCallerThread(callerFailures, work::doRun);
+        try {
+            assertTrue(creatingFirstWorker.await(5, TimeUnit.SECONDS));
+
+            // Queue a concurrent request while the first worker is failing startup
+            work.doRun();
+            allowFirstCreationToFail.countDown();
+
+            caller1.join(5000);
+            assertFalse(caller1.isAlive());
+            assertNoUnexpectedFailures(callerFailures);
+            assertTrue(retryCompleted.await(5, TimeUnit.SECONDS));
             work.joinAllWorkers();
+
+            assertEquals(2, work.workerCreationCount());
+            assertEquals(1, executions.get());
+            assertEquals(1, maxActive.get());
+
+            // Subsequent independent invocation also runs cleanly
+            work.doRun();
+            assertTrue(followUpCompleted.await(5, TimeUnit.SECONDS));
+            work.joinAllWorkers();
+            assertEquals(3, work.workerCreationCount());
+            assertEquals(2, executions.get());
+            assertEquals(1, maxActive.get());
+        } finally {
+            allowFirstCreationToFail.countDown();
+            caller1.join(5000);
+            work.cleanupWorkers();
         }
     }
 
@@ -629,14 +763,19 @@ class AsyncPeriodicWorkConcurrencyTest {
                 if (creation == 2) {
                     creatingSecondWorker.countDown();
                     try {
-                        assertTrue(allowSecondCreationToFail.await(5, TimeUnit.SECONDS));
+                        if (!allowSecondCreationToFail.await(5, TimeUnit.SECONDS)) {
+                            AssertionError err = new AssertionError("Timed out waiting to fail second worker creation");
+                            recordUnexpectedFailure(err);
+                            throw err;
+                        }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
+                        recordUnexpectedFailure(e);
                         throw new AssertionError(e);
                     }
                     throw new IllegalStateException("simulated handoff worker creation failure");
                 }
-                return recordWorkerThread(new Thread(target, name + " thread"));
+                return recordWorkerThread(new Thread(guardTarget(target), name + " thread"));
             }
 
             @Override
@@ -678,7 +817,49 @@ class AsyncPeriodicWorkConcurrencyTest {
         } finally {
             releaseFirst.countDown();
             allowSecondCreationToFail.countDown();
+            work.cleanupWorkers();
+        }
+    }
+
+    @Test
+    void aperiodicStartupFailureCleansUpRunningState() throws Exception {
+        CountDownLatch secondCompleted = new CountDownLatch(1);
+        AtomicInteger executions = new AtomicInteger();
+
+        TestAsyncAperiodicWork work = new TestAsyncAperiodicWork() {
+            @Override
+            Thread createWorkerThread(Runnable target) {
+                if (nextWorkerCreationNumber() == 1) {
+                    return recordWorkerThread(new Thread(guardTarget(target), "failing-aperiodic-worker") {
+                        @Override
+                        public synchronized void start() {
+                            throw new IllegalStateException("simulated aperiodic startup failure");
+                        }
+                    });
+                }
+                return recordWorkerThread(new Thread(guardTarget(target), name + " thread"));
+            }
+
+            @Override
+            protected void execute(TaskListener listener) {
+                executions.incrementAndGet();
+                secondCompleted.countDown();
+            }
+        };
+
+        try {
+            work.doAperiodicRun();
+            assertEquals(1, work.workerCreationCount());
+            assertEquals(0, executions.get());
+
+            work.doAperiodicRun();
+            assertTrue(secondCompleted.await(5, TimeUnit.SECONDS));
             work.joinAllWorkers();
+
+            assertEquals(2, work.workerCreationCount());
+            assertEquals(1, executions.get());
+        } finally {
+            work.cleanupWorkers();
         }
     }
 
@@ -690,10 +871,36 @@ class AsyncPeriodicWorkConcurrencyTest {
         }
     }
 
+    private static Thread startCallerThread(List<Throwable> failures, Runnable action) {
+        Thread caller = new Thread(() -> {
+            try {
+                action.run();
+            } catch (Throwable t) {
+                failures.add(t);
+            }
+        });
+        caller.start();
+        return caller;
+    }
+
+    private static void assertNoUnexpectedFailures(List<Throwable> failures) {
+        if (!failures.isEmpty()) {
+            AssertionError error = new AssertionError("Unexpected background failure(s): " + failures.get(0), failures.get(0));
+            for (int i = 1; i < failures.size(); i++) {
+                Throwable extra = failures.get(i);
+                if (extra != failures.get(0)) {
+                    error.addSuppressed(extra);
+                }
+            }
+            throw error;
+        }
+    }
+
     private abstract static class TestAsyncPeriodicWork extends AsyncPeriodicWork {
         private final boolean queue;
         private final AtomicInteger workerCreations = new AtomicInteger();
         private final List<Thread> createdWorkers = new CopyOnWriteArrayList<>();
+        private final List<Throwable> unexpectedFailures = new CopyOnWriteArrayList<>();
 
         TestAsyncPeriodicWork(boolean queue) {
             super("TestAsyncPeriodicWork");
@@ -703,18 +910,37 @@ class AsyncPeriodicWorkConcurrencyTest {
         @Override
         Thread createWorkerThread(Runnable target) {
             workerCreations.incrementAndGet();
-            Thread worker = super.createWorkerThread(target);
-            createdWorkers.add(worker);
-            return worker;
+            return recordWorkerThread(new Thread(guardTarget(target), name + " thread"));
         }
 
         protected final int nextWorkerCreationNumber() {
             return workerCreations.incrementAndGet();
         }
 
+        protected final Runnable guardTarget(Runnable target) {
+            return () -> {
+                try {
+                    target.run();
+                } catch (Throwable t) {
+                    if (!isExpectedWorkerFailure(t)) {
+                        unexpectedFailures.add(t);
+                    }
+                    throw t;
+                }
+            };
+        }
+
         protected final Thread recordWorkerThread(Thread worker) {
             createdWorkers.add(worker);
             return worker;
+        }
+
+        protected boolean isExpectedWorkerFailure(Throwable t) {
+            return false;
+        }
+
+        protected final void recordUnexpectedFailure(Throwable t) {
+            unexpectedFailures.add(t);
         }
 
         final int workerCreationCount() {
@@ -725,6 +951,13 @@ class AsyncPeriodicWorkConcurrencyTest {
             for (Thread worker : createdWorkers) {
                 worker.join(5000);
                 assertFalse(worker.isAlive());
+            }
+            assertNoUnexpectedFailures(unexpectedFailures);
+        }
+
+        final void cleanupWorkers() throws InterruptedException {
+            for (Thread worker : createdWorkers) {
+                worker.join(5000);
             }
         }
 
@@ -745,20 +978,61 @@ class AsyncPeriodicWorkConcurrencyTest {
     }
 
     private abstract static class TestAsyncAperiodicWork extends AsyncAperiodicWork {
-        private final List<Thread> workers = new CopyOnWriteArrayList<>();
+        private final AtomicInteger workerCreations = new AtomicInteger();
+        private final List<Thread> createdWorkers = new CopyOnWriteArrayList<>();
+        private final List<Throwable> unexpectedFailures = new CopyOnWriteArrayList<>();
 
         TestAsyncAperiodicWork() {
             super("TestAsyncAperiodicWork");
         }
 
-        protected final void recordCurrentWorker() {
-            workers.add(Thread.currentThread());
+        @Override
+        Thread createWorkerThread(Runnable target) {
+            workerCreations.incrementAndGet();
+            return recordWorkerThread(new Thread(guardTarget(target), name + " thread"));
+        }
+
+        protected final int nextWorkerCreationNumber() {
+            return workerCreations.incrementAndGet();
+        }
+
+        protected final Runnable guardTarget(Runnable target) {
+            return () -> {
+                try {
+                    target.run();
+                } catch (Throwable t) {
+                    if (!isExpectedWorkerFailure(t)) {
+                        unexpectedFailures.add(t);
+                    }
+                    throw t;
+                }
+            };
+        }
+
+        protected final Thread recordWorkerThread(Thread worker) {
+            createdWorkers.add(worker);
+            return worker;
+        }
+
+        protected boolean isExpectedWorkerFailure(Throwable t) {
+            return false;
+        }
+
+        final int workerCreationCount() {
+            return workerCreations.get();
         }
 
         final void joinAllWorkers() throws InterruptedException {
-            for (Thread worker : workers) {
+            for (Thread worker : createdWorkers) {
                 worker.join(5000);
                 assertFalse(worker.isAlive());
+            }
+            assertNoUnexpectedFailures(unexpectedFailures);
+        }
+
+        final void cleanupWorkers() throws InterruptedException {
+            for (Thread worker : createdWorkers) {
+                worker.join(5000);
             }
         }
 

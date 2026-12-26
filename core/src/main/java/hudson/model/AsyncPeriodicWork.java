@@ -206,7 +206,9 @@ public abstract class AsyncPeriodicWork extends PeriodicWork {
                     lr.setParameters(new Object[]{name});
                     logger.log(lr);
                 } catch (Throwable logFailure) {
-                    t.addSuppressed(logFailure);
+                    if (logFailure != t) {
+                        t.addSuppressed(logFailure);
+                    }
                 }
             }
         }

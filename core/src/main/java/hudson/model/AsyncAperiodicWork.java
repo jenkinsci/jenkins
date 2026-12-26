@@ -40,7 +40,8 @@ import jenkins.util.SystemProperties;
  * {@link AperiodicWork} that takes a long time to run. Similar to {@link AsyncPeriodicWork}, see {@link AsyncPeriodicWork} for
  * details and {@link AperiodicWork} for differences between {@link AperiodicWork} and {@link PeriodicWork}.
  *
- * <p>Concurrent executions are prevented for the same instance of this class.
+ * <p>Concurrent executions are prevented for the same instance of this class; separate instances returned by
+ * {@link AperiodicWork#getNewInstance()} are not coordinated.
  *
  * @author vjuranek
  * @since 1.410
@@ -104,6 +105,13 @@ public abstract class AsyncAperiodicWork extends AperiodicWork {
     }
 
     /**
+     * Creates the worker thread for a scheduled execution.
+     */
+    Thread createWorkerThread(Runnable target) {
+        return new Thread(target, name + " thread");
+    }
+
+    /**
      * Schedules this periodic work now in a new thread, if one isn't already running.
      */
     @Override
@@ -121,7 +129,7 @@ public abstract class AsyncAperiodicWork extends AperiodicWork {
                 return;
             }
             try {
-                Thread worker = new Thread(() -> {
+                Thread worker = createWorkerThread(() -> {
                     try {
                         logger.log(Level.FINE, "Started {0}", name);
                         long startTime = System.currentTimeMillis();
@@ -146,7 +154,7 @@ public abstract class AsyncAperiodicWork extends AperiodicWork {
                             running = false;
                         }
                     }
-                }, name + " thread");
+                });
                 worker.start();
             } catch (Throwable t) {
                 synchronized (lock) {
