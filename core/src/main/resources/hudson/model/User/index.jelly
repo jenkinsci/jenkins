@@ -29,7 +29,7 @@ THE SOFTWARE.
     <l:main-panel width="narrow">
       <div class="jenkins-app-bar jenkins-app-bar--with-icon">
         <div class="jenkins-app-bar__content">
-          <img src="${h.getUserAvatar(it, '96x96')}" class="jenkins-avatar jenkins-mobile-show" />
+          <l:icon src="${h.getUserAvatar(it, '96x96')}" class="jenkins-avatar jenkins-mobile-show" />
           <h1 class="jenkins-mobile-show">
             ${it.fullName}
           </h1>
