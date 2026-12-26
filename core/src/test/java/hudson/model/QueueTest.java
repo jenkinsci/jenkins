@@ -59,6 +59,20 @@ class QueueTest {
         verify(resp).setStatus(HttpServletResponse.SC_NOT_FOUND);
     }
 
+    @Issue("JENKINS-63845")
+    @Test
+    void cancelItemOnAnItemThatLeftTheQueueShouldReturnA404() throws IOException, ServletException {
+        when(task.hasAbortPermission()).thenReturn(true);
+        Queue queue = new Queue(LoadBalancer.CONSISTENT_HASH);
+        long id = queue.schedule(task, 6000).getId();
+        queue.doCancelItem(id);
+
+        HttpResponse httpResponse = queue.doCancelItem(id);
+        httpResponse.generateResponse(null, resp, null);
+
+        verify(resp).setStatus(HttpServletResponse.SC_NOT_FOUND);
+    }
+
     @Issue("JENKINS-21311")
     @Test
     void cancelItemOnANonCancellableItemShouldReturnA422()  throws IOException, ServletException {
