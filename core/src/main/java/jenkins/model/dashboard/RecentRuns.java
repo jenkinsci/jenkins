@@ -167,6 +167,9 @@ public final class RecentRuns extends RunListener<Run<?, ?>> {
             if (existing != null && existing.number() > ref.number()) {
                 return;
             }
+            if (existing != null && existing.equals(ref)) {
+                return;
+            }
             if (existing != null) {
                 newestFirst.remove(existing);
             }

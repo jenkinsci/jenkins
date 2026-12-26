@@ -84,7 +84,9 @@ import java.io.PrintWriter;
 import java.io.RandomAccessFile;
 import java.io.Reader;
 import java.io.Serializable;
+import java.lang.ref.WeakReference;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -92,6 +94,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.time.Instant;
@@ -111,6 +114,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.UnaryOperator;
 import java.util.logging.Level;
@@ -139,6 +144,7 @@ import jenkins.model.details.KeptForeverDetail;
 import jenkins.model.details.TimestampDetail;
 import jenkins.model.experimentalflags.NewBuildPageUserExperimentalFlag;
 import jenkins.model.experimentalflags.NewJobPageUserExperimentalFlag;
+import jenkins.model.lazy.AbstractLazyLoadRunMap;
 import jenkins.model.lazy.BuildReference;
 import jenkins.model.lazy.LazyBuildMixIn;
 import jenkins.run.ArtifactsTab;
@@ -336,16 +342,47 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
     private transient boolean isRootDirRemoved;
 
     /**
+     * True when {@code rootDir} has been removed or moved aside, but post-move cleanup failed
+     * or was aborted before completing. Kept distinct from an active or completed deletion so
+     * {@link #save()} reports an {@link IOException} instead of silently succeeding.
+     */
+    @XStreamNotDeserializable
+    private transient boolean isPostMoveCleanupIncomplete;
+
+    /**
+     * True once deletion has completed (filesystem cleanup succeeded and the run was removed from its parent).
+     */
+    @XStreamNotDeserializable
+    private transient boolean isDeleteCompleted;
+
+    /**
      * True once {@link RunListener#fireDeleted(Run)} has been invoked for this {@link Run} instance.
-     * Not reset on failure so pre-deletion listeners fire at most once across retries.
+     * Not reset on failure so pre-deletion listeners fire at most once across retries on the same
+     * in-memory instance. This flag is transient and is <strong>not</strong> persisted across Jenkins
+     * restarts or build reloads after a pre-move failure.
      */
     @XStreamNotDeserializable
     private transient boolean runDeleteListenersFired;
 
+    private static final int ORPHAN_CLEANUP_OWNER = -1;
+    private static final Object ACTIVE_TEMP_DIRS_LOCK = new Object();
     private static final ConcurrentHashMap<Path, Integer> ACTIVE_TEMP_DIRS = new ConcurrentHashMap<>();
+    /**
+     * Weakly keyed per-{@link Jenkins} guards indicating that an in-memory {@link Run} owns
+     * an incomplete post-move deletion retry for {@code (buildsDir, buildNumber)}.
+     *
+     * <p>Values hold only {@link Path}, {@link Integer}, and {@link WeakReference} to {@link Run}
+     * so there is never a strong reference path back to the {@link Jenkins} key. Strong {@link Run}
+     * ownership lives on {@link AbstractLazyLoadRunMap} itself.
+     */
+    private static final WeakHashMap<Jenkins, ConcurrentHashMap<Path, ConcurrentHashMap<Integer, WeakReference<Run<?, ?>>>>> INCOMPLETE_DELETION_GUARDS =
+            new WeakHashMap<>();
 
     @Restricted(NoExternalUse.class)
     static final String TEMP_DELETE_MARKER_SUFFIX = ".deleting";
+
+    @Restricted(NoExternalUse.class)
+    static final String TEMP_DELETE_MARKER_PREFIX = "jenkins-run-delete-v1:";
 
     enum TempDirOwnership {
         OWNED,
@@ -353,9 +390,174 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         INVALID_MARKER
     }
 
+    private static void beginRunTempDelete(@NonNull Path normalizedTmpPath) {
+        synchronized (ACTIVE_TEMP_DIRS_LOCK) {
+            boolean interrupted = false;
+            while (Integer.valueOf(ORPHAN_CLEANUP_OWNER).equals(ACTIVE_TEMP_DIRS.get(normalizedTmpPath))) {
+                try {
+                    ACTIVE_TEMP_DIRS_LOCK.wait();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            ACTIVE_TEMP_DIRS.merge(normalizedTmpPath, 1, Integer::sum);
+        }
+    }
+
+    private static void endRunTempDelete(@NonNull Path normalizedTmpPath) {
+        synchronized (ACTIVE_TEMP_DIRS_LOCK) {
+            Integer current = ACTIVE_TEMP_DIRS.get(normalizedTmpPath);
+            if (current != null && current > 0) {
+                if (current == 1) {
+                    ACTIVE_TEMP_DIRS.remove(normalizedTmpPath);
+                } else {
+                    ACTIVE_TEMP_DIRS.put(normalizedTmpPath, current - 1);
+                }
+            }
+            ACTIVE_TEMP_DIRS_LOCK.notifyAll();
+        }
+    }
+
+    @Restricted(NoExternalUse.class)
+    static boolean tryBeginOrphanTempCleanup(@NonNull Path path) {
+        Path normalized = path.toAbsolutePath().normalize();
+        synchronized (ACTIVE_TEMP_DIRS_LOCK) {
+            if (ACTIVE_TEMP_DIRS.containsKey(normalized)) {
+                return false;
+            }
+            ACTIVE_TEMP_DIRS.put(normalized, ORPHAN_CLEANUP_OWNER);
+            return true;
+        }
+    }
+
+    @Restricted(NoExternalUse.class)
+    static void endOrphanTempCleanup(@NonNull Path path) {
+        Path normalized = path.toAbsolutePath().normalize();
+        synchronized (ACTIVE_TEMP_DIRS_LOCK) {
+            ACTIVE_TEMP_DIRS.remove(normalized, ORPHAN_CLEANUP_OWNER);
+            ACTIVE_TEMP_DIRS_LOCK.notifyAll();
+        }
+    }
+
     @Restricted(NoExternalUse.class)
     static boolean isTempDeleteInProgress(@NonNull Path path) {
         return ACTIVE_TEMP_DIRS.containsKey(path.toAbsolutePath().normalize());
+    }
+
+    private static @CheckForNull ConcurrentHashMap<Path, ConcurrentHashMap<Integer, WeakReference<Run<?, ?>>>> incompleteDeletionGuardsForCurrentJenkins(boolean create) {
+        Jenkins jenkins = Jenkins.getInstanceOrNull();
+        if (jenkins == null) {
+            return null;
+        }
+        synchronized (INCOMPLETE_DELETION_GUARDS) {
+            return create
+                    ? INCOMPLETE_DELETION_GUARDS.computeIfAbsent(jenkins, k -> new ConcurrentHashMap<>())
+                    : INCOMPLETE_DELETION_GUARDS.get(jenkins);
+        }
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void registerIncompleteDeletion(@NonNull Run<?, ?> run, @NonNull Path rootDirPath) {
+        SortedMap<Integer, ?> runs = run.getParent()._getRuns();
+        if (runs instanceof AbstractLazyLoadRunMap runMap) {
+            runMap.recordIncompleteDeletion(run.getNumber(), run);
+        }
+        ConcurrentHashMap<Path, ConcurrentHashMap<Integer, WeakReference<Run<?, ?>>>> byDir =
+                incompleteDeletionGuardsForCurrentJenkins(true);
+        Path parent = rootDirPath.toAbsolutePath().normalize().getParent();
+        if (byDir == null || parent == null) {
+            return;
+        }
+        byDir.compute(parent, (k, existing) -> {
+            ConcurrentHashMap<Integer, WeakReference<Run<?, ?>>> map = existing != null ? existing : new ConcurrentHashMap<>();
+            map.put(run.getNumber(), new WeakReference<>(run));
+            return map;
+        });
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void removeIncompleteDeletion(@NonNull Run<?, ?> run, @NonNull Path rootDirPath) {
+        SortedMap<Integer, ?> runs = run.getParent()._getRuns();
+        if (runs instanceof AbstractLazyLoadRunMap runMap) {
+            runMap.clearIncompleteDeletion(run.getNumber(), run);
+        }
+        ConcurrentHashMap<Path, ConcurrentHashMap<Integer, WeakReference<Run<?, ?>>>> byDir =
+                incompleteDeletionGuardsForCurrentJenkins(false);
+        Path parent = rootDirPath.toAbsolutePath().normalize().getParent();
+        if (byDir == null || parent == null) {
+            return;
+        }
+        byDir.computeIfPresent(parent, (k, map) -> {
+            WeakReference<Run<?, ?>> current = map.get(run.getNumber());
+            if (current != null && (current.get() == null || current.get() == run)) {
+                map.remove(run.getNumber(), current);
+            }
+            return map.isEmpty() ? null : map;
+        });
+    }
+
+    @Restricted(NoExternalUse.class)
+    static boolean hasIncompleteDeletion(@NonNull Path buildsDir, int buildNumber) {
+        ConcurrentHashMap<Path, ConcurrentHashMap<Integer, WeakReference<Run<?, ?>>>> byDir =
+                incompleteDeletionGuardsForCurrentJenkins(false);
+        if (byDir == null) {
+            return false;
+        }
+        Path normalizedBuildsDir = buildsDir.toAbsolutePath().normalize();
+        ConcurrentHashMap<Integer, WeakReference<Run<?, ?>>> map = byDir.get(normalizedBuildsDir);
+        if (map == null) {
+            return false;
+        }
+        WeakReference<Run<?, ?>> ref = map.get(buildNumber);
+        if (ref == null) {
+            return false;
+        }
+        Run<?, ?> run = ref.get();
+        if (run == null) {
+            byDir.computeIfPresent(normalizedBuildsDir, (k, existing) -> {
+                existing.remove(buildNumber, ref);
+                return existing.isEmpty() ? null : existing;
+            });
+            return false;
+        }
+        Path currentBuildsDir = run.getRootDir().toPath().toAbsolutePath().normalize().getParent();
+        return normalizedBuildsDir.equals(currentBuildsDir);
+    }
+
+    @Restricted(NoExternalUse.class)
+    static void clearIncompleteDeletionsForBuildsDir(@NonNull Path buildsDir) {
+        ConcurrentHashMap<Path, ConcurrentHashMap<Integer, WeakReference<Run<?, ?>>>> byDir =
+                incompleteDeletionGuardsForCurrentJenkins(false);
+        if (byDir != null) {
+            byDir.remove(buildsDir.toAbsolutePath().normalize());
+        }
+    }
+
+    @Restricted(NoExternalUse.class)
+    static void relocateIncompleteDeletions(@NonNull Path oldBuildsDir, @NonNull Path newBuildsDir) {
+        ConcurrentHashMap<Path, ConcurrentHashMap<Integer, WeakReference<Run<?, ?>>>> byDir =
+                incompleteDeletionGuardsForCurrentJenkins(false);
+        if (byDir == null) {
+            return;
+        }
+        Path normalizedOld = oldBuildsDir.toAbsolutePath().normalize();
+        Path normalizedNew = newBuildsDir.toAbsolutePath().normalize();
+        if (normalizedOld.equals(normalizedNew)) {
+            return;
+        }
+        ConcurrentHashMap<Integer, WeakReference<Run<?, ?>>> moved = byDir.remove(normalizedOld);
+        if (moved != null && !moved.isEmpty()) {
+            byDir.compute(normalizedNew, (k, existing) -> {
+                if (existing == null) {
+                    return moved;
+                }
+                existing.putAll(moved);
+                return existing;
+            });
+        }
     }
 
     @Restricted(NoExternalUse.class)
@@ -363,8 +565,85 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         return tmpDir.resolveSibling(tmpDir.getFileName().toString() + TEMP_DELETE_MARKER_SUFFIX);
     }
 
+    static @CheckForNull String expectedTempDeleteMarkerContent(@NonNull Path marker) {
+        Path fileName = marker.getFileName();
+        if (fileName == null) {
+            return null;
+        }
+        String name = fileName.toString();
+        if (name.length() <= 1 + TEMP_DELETE_MARKER_SUFFIX.length()
+                || name.charAt(0) != '.'
+                || !name.endsWith(TEMP_DELETE_MARKER_SUFFIX)) {
+            return null;
+        }
+        String numPart = name.substring(1, name.length() - TEMP_DELETE_MARKER_SUFFIX.length());
+        if (numPart.isEmpty() || numPart.charAt(0) == '0') {
+            return null;
+        }
+        try {
+            if (Integer.parseInt(numPart) <= 0) {
+                return null;
+            }
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        return TEMP_DELETE_MARKER_PREFIX + numPart + "\n";
+    }
+
+    private enum MarkerState {
+        VALID,
+        MISSING,
+        NOT_REGULAR_FILE,
+        INVALID_CONTENT
+    }
+
+    private static @NonNull MarkerState inspectTempDeleteMarker(@NonNull Path marker) {
+        String expected = expectedTempDeleteMarkerContent(marker);
+        if (expected == null) {
+            return MarkerState.INVALID_CONTENT;
+        }
+        if (Util.isSymlink(marker)) {
+            return MarkerState.NOT_REGULAR_FILE;
+        }
+        BasicFileAttributes attrs;
+        try {
+            attrs = Files.readAttributes(marker, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException | RuntimeException e) {
+            if (!Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) {
+                return MarkerState.MISSING;
+            }
+            return MarkerState.NOT_REGULAR_FILE;
+        }
+        if (!attrs.isRegularFile() || attrs.isSymbolicLink()) {
+            return MarkerState.NOT_REGULAR_FILE;
+        }
+        byte[] expectedBytes = expected.getBytes(StandardCharsets.UTF_8);
+        if (attrs.size() != expectedBytes.length) {
+            return MarkerState.INVALID_CONTENT;
+        }
+        try (InputStream in = Files.newInputStream(marker, LinkOption.NOFOLLOW_LINKS)) {
+            byte[] actual = in.readNBytes(expectedBytes.length + 1);
+            return Arrays.equals(expectedBytes, actual) ? MarkerState.VALID : MarkerState.INVALID_CONTENT;
+        } catch (IOException | RuntimeException e) {
+            return MarkerState.INVALID_CONTENT;
+        }
+    }
+
     static boolean isValidTempDeleteMarker(@NonNull Path marker) {
-        return Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) && !Util.isSymlink(marker);
+        return inspectTempDeleteMarker(marker) == MarkerState.VALID;
+    }
+
+    private static void validateTempDeleteMarker(@NonNull Path marker) throws IOException {
+        MarkerState state = inspectTempDeleteMarker(marker);
+        if (state == MarkerState.NOT_REGULAR_FILE) {
+            throw new IOException("Temporary build deletion marker is not a regular file: " + marker);
+        }
+        if (state == MarkerState.INVALID_CONTENT) {
+            throw new IOException("Temporary build deletion marker is invalid: " + marker);
+        }
+        if (state != MarkerState.VALID) {
+            throw new IOException("Temporary build deletion marker does not exist: " + marker);
+        }
     }
 
     static boolean isValidBuildXml(@NonNull Path tempDir) {
@@ -382,25 +661,48 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         return isValidBuildXml(tempDir) ? TempDirOwnership.OWNED : TempDirOwnership.UNRECOGNIZED;
     }
 
-    static void ensureDeleteMarker(@NonNull Path marker) throws IOException {
+    /**
+     * Ensures a valid regular sidecar deletion marker exists at {@code marker}.
+     *
+     * @return {@code true} if this call created a new marker file, {@code false} if a valid marker already existed.
+     * @throws IOException if the existing marker is invalid or creation fails.
+     */
+    static boolean ensureDeleteMarker(@NonNull Path marker) throws IOException {
+        String expected = expectedTempDeleteMarkerContent(marker);
+        if (expected == null) {
+            throw new IOException("Temporary build deletion marker path is invalid: " + marker);
+        }
+        boolean created = false;
         if (!Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) {
+            byte[] bytes = expected.getBytes(StandardCharsets.UTF_8);
             try {
-                Files.createFile(marker);
+                // Atomically create and write the marker through a single CREATE_NEW operation.
+                Files.write(marker, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                created = true;
             } catch (FileAlreadyExistsException ignored) {
-                // Created concurrently or already present; verify below.
+                // Created concurrently or already present; validate below.
+            } catch (IOException | RuntimeException | Error ex) {
+                if (Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) && !Util.isSymlink(marker)) {
+                    try {
+                        Files.deleteIfExists(marker);
+                    } catch (IOException | RuntimeException cleanupEx) {
+                        ex.addSuppressed(cleanupEx);
+                    }
+                }
+                throw ex;
             }
         }
-        if (Util.isSymlink(marker) || !Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("Temporary build deletion marker is not a regular file: " + marker);
-        }
+        validateTempDeleteMarker(marker);
+        return created;
     }
 
     static void deleteDeleteMarker(@NonNull Path marker) {
-        if (!Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) {
+        MarkerState state = inspectTempDeleteMarker(marker);
+        if (state == MarkerState.MISSING) {
             return;
         }
-        if (Util.isSymlink(marker) || !Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) {
-            LOGGER.log(WARNING, "Refusing to remove non-regular temporary build deletion marker {0}", marker);
+        if (state != MarkerState.VALID) {
+            LOGGER.log(WARNING, "Refusing to remove invalid temporary build deletion marker {0}", marker);
             return;
         }
         try {
@@ -415,12 +717,13 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
             @NonNull Path activeTmpPath,
             @NonNull Path markerPath,
             boolean deleteOnExitIfRemaining,
-            boolean allowMarkedSymlink)
+            boolean allowMarkedSymlink,
+            boolean deleteMarkerOnSuccess)
             throws IOException {
         if (Util.isSymlink(activeTmpPath)) {
             if (allowMarkedSymlink && isValidTempDeleteMarker(markerPath)) {
                 Files.deleteIfExists(activeTmpPath);
-                if (!Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
+                if (deleteMarkerOnSuccess && !Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
                     deleteDeleteMarker(markerPath);
                 }
                 return;
@@ -430,8 +733,7 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         if (!Files.isDirectory(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Temporary build directory is not a regular directory: " + tmp);
         }
-        // Sidecar marker sits outside tmp and is mandatory before recursive deletion begins
-        ensureDeleteMarker(markerPath);
+        validateTempDeleteMarker(markerPath);
         Util.deleteRecursive(tmp);
         if (Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
             if (deleteOnExitIfRemaining) {
@@ -439,7 +741,7 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                 // so just to make sure we've really deleted it, schedule the deletion on VM exit, too.
                 tmp.deleteOnExit();
             }
-        } else {
+        } else if (deleteMarkerOnSuccess) {
             deleteDeleteMarker(markerPath);
         }
     }
@@ -1794,18 +2096,22 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
 
         boolean fsDeleted = false;
         boolean pendingReset = false;
+        boolean createdMarker = false;
+        boolean rootDirMoved = false;
         Path activeTmpPath = null;
+        Path rootDirPath = null;
+        Path markerPath = null;
         try {
             if (firePreDelete) {
                 // Preserve pre-deletion RunListener contract while firing at most once across retries.
                 RunListener.fireDeleted(this);
             }
             File rootDir = getRootDir();
-            Path rootDirPath = Util.fileToPath(rootDir);
+            rootDirPath = Util.fileToPath(rootDir);
             File tmp = new File(rootDir.getParentFile(), '.' + rootDir.getName());
             Path tmpPath = Util.fileToPath(tmp).toAbsolutePath().normalize();
-            Path markerPath = tempDeleteMarkerFor(tmpPath);
-            ACTIVE_TEMP_DIRS.merge(tmpPath, 1, Integer::sum);
+            markerPath = tempDeleteMarkerFor(tmpPath);
+            beginRunTempDelete(tmpPath);
             activeTmpPath = tmpPath;
 
             if (Util.isSymlink(rootDirPath)) {
@@ -1817,6 +2123,7 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                     try {
                         Files.deleteIfExists(rootDirPath);
                         isRootDirRemoved = true;
+                        isPostMoveCleanupIncomplete = false;
                     } catch (IOException | RuntimeException | Error ex) {
                         isPendingDelete = false;
                         pendingReset = true;
@@ -1836,10 +2143,23 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                     if (Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
                         TempDirOwnership ownership = classifyTempDir(activeTmpPath, markerPath);
                         if (ownership == TempDirOwnership.INVALID_MARKER) {
-                            throw new IOException("Temporary build deletion marker is not a regular file: " + markerPath);
+                            synchronized (this) {
+                                isPostMoveCleanupIncomplete = true;
+                            }
+                            registerIncompleteDeletion(this, rootDirPath);
+                            validateTempDeleteMarker(markerPath);
                         }
                         if (ownership == TempDirOwnership.OWNED) {
-                            cleanupTempDir(tmp, activeTmpPath, markerPath, true, true);
+                            try {
+                                createdMarker = ensureDeleteMarker(markerPath);
+                                cleanupTempDir(tmp, activeTmpPath, markerPath, true, true, true);
+                            } catch (IOException | RuntimeException | Error ex) {
+                                synchronized (this) {
+                                    isPostMoveCleanupIncomplete = true;
+                                }
+                                registerIncompleteDeletion(this, rootDirPath);
+                                throw ex;
+                            }
                             LOGGER.log(FINE, "{0}: {1} successfully deleted", new Object[] {this, rootDir});
                         } else {
                             LOGGER.log(WARNING, "{0}: leaving unrecognized temporary build directory {1} intact", new Object[] {this, tmp});
@@ -1854,15 +2174,22 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                         deleteDeleteMarker(markerPath);
                     }
                 } else {
-                    if (Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
+                    boolean staleTmpExisted = Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS);
+                    if (staleTmpExisted) {
                         TempDirOwnership ownership = classifyTempDir(activeTmpPath, markerPath);
                         if (ownership == TempDirOwnership.INVALID_MARKER) {
-                            throw new IOException("Temporary build deletion marker is not a regular file: " + markerPath);
+                            validateTempDeleteMarker(markerPath);
                         }
                         if (ownership == TempDirOwnership.UNRECOGNIZED) {
                             throw new IOException("Refusing to remove unrecognized temporary build directory: " + tmp);
                         }
-                        cleanupTempDir(tmp, activeTmpPath, markerPath, false, true);
+                    }
+
+                    // Establish and validate deletion-marker ownership before any destructive operation.
+                    createdMarker = ensureDeleteMarker(markerPath);
+
+                    if (staleTmpExisted) {
+                        cleanupTempDir(tmp, activeTmpPath, markerPath, false, true, false);
                     }
 
                     if (artifactManager != null) {
@@ -1885,17 +2212,34 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                             pendingReset = true;
                             throw ex;
                         }
+                        rootDirMoved = true;
                         isRootDirRemoved = true;
                     }
                     // Recursive cleanup runs outside the Run monitor while isPendingDelete & isRootDirRemoved block saves/retries.
-                    cleanupTempDir(tmp, activeTmpPath, markerPath, true, false);
+                    try {
+                        cleanupTempDir(tmp, activeTmpPath, markerPath, true, false, true);
+                    } catch (IOException | RuntimeException | Error ex) {
+                        synchronized (this) {
+                            isPostMoveCleanupIncomplete = true;
+                        }
+                        registerIncompleteDeletion(this, rootDirPath);
+                        throw ex;
+                    }
                     LOGGER.log(FINE, "{0}: {1} successfully deleted", new Object[] {this, rootDir});
                 }
             }
             fsDeleted = true;
+            synchronized (this) {
+                isPostMoveCleanupIncomplete = false;
+            }
+            removeIncompleteDeletion(this, rootDirPath);
         } finally {
             if (activeTmpPath != null) {
-                ACTIVE_TEMP_DIRS.computeIfPresent(activeTmpPath, (k, v) -> v > 1 ? v - 1 : null);
+                if (!fsDeleted && createdMarker && !rootDirMoved && markerPath != null
+                        && !Files.exists(activeTmpPath, LinkOption.NOFOLLOW_LINKS)) {
+                    deleteDeleteMarker(markerPath);
+                }
+                endRunTempDelete(activeTmpPath);
             }
             if (!fsDeleted && !pendingReset) {
                 synchronized (this) {
@@ -1908,6 +2252,7 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         synchronized (this) {
             try {
                 removeRunFromParent();
+                isDeleteCompleted = true;
                 deleted = true;
             } finally {
                 if (!deleted) {
@@ -2294,11 +2639,26 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
      */
     @Override
     public synchronized void save() throws IOException {
-        if (BulkChange.contains(this) || isRootDirRemoved) {
+        if (BulkChange.contains(this)) {
+            return;
+        }
+        if (isRootDirRemoved) {
+            if (isPostMoveCleanupIncomplete || (!isPendingDelete && !isDeleteCompleted)) {
+                throw new IOException("Cannot save " + this + " because its build directory " + getRootDir()
+                        + " was removed by an incomplete deletion; retry deletion to finish cleanup");
+            }
             return;
         }
         getDataFile().write(this);
         SaveableListener.fireOnChange(this, getDataFile());
+    }
+
+    private void ensureCanPersistChange() throws IOException {
+        if (!BulkChange.contains(this) && isRootDirRemoved
+                && (isPostMoveCleanupIncomplete || (!isPendingDelete && !isDeleteCompleted))) {
+            throw new IOException("Cannot save " + this + " because its build directory " + getRootDir()
+                    + " was removed by an incomplete deletion; retry deletion to finish cleanup");
+        }
     }
 
     private @NonNull XmlFile getDataFile() {
@@ -2589,8 +2949,17 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
 
     public void keepLog(boolean newValue) throws IOException {
         checkPermission(newValue ? UPDATE : DELETE);
-        keepLog = newValue;
-        save();
+        synchronized (this) {
+            ensureCanPersistChange();
+            boolean oldValue = keepLog;
+            keepLog = newValue;
+            try {
+                save();
+            } catch (IOException | RuntimeException e) {
+                keepLog = oldValue;
+                throw e;
+            }
+        }
     }
 
     /**
@@ -2650,8 +3019,17 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
 
     public void setDescription(String description) throws IOException {
         checkPermission(UPDATE);
-        this.description = description;
-        save();
+        synchronized (this) {
+            ensureCanPersistChange();
+            String oldDescription = this.description;
+            this.description = description;
+            try {
+                save();
+            } catch (IOException | RuntimeException e) {
+                this.description = oldDescription;
+                throw e;
+            }
+        }
     }
 
     /**

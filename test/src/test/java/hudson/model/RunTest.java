@@ -41,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.BulkChange;
 import hudson.ExtensionList;
 import hudson.FilePath;
 import hudson.Functions;
@@ -404,9 +405,10 @@ class RunTest  {
 
         IOException ex = assertThrows(IOException.class, b::delete);
         assertThat(ex.getMessage(), containsString("not a regular file"));
-        assertFalse(rootDir.exists());
-        assertTrue(tmpDir.isDirectory());
-        assertTrue(new File(tmpDir, "build.xml").isFile());
+        // Marker validation failure must happen before moving rootDir so the build remains intact and accessible
+        assertTrue(rootDir.isDirectory());
+        assertTrue(new File(rootDir, "build.xml").isFile());
+        assertFalse(tmpDir.exists());
         assertTrue(markerDir.isDirectory());
         assertNotNull(p.getBuildByNumber(b.getNumber()));
         assertEquals(1, CountingRunListener.calls.get());
@@ -415,12 +417,154 @@ class RunTest  {
         // Removing the invalid marker allows retry to succeed cleanly
         Util.deleteRecursive(markerDir);
         b.delete();
+        assertFalse(rootDir.exists());
         assertFalse(tmpDir.exists());
         assertFalse(markerDir.exists());
         assertNull(p.getBuildByNumber(b.getNumber()));
         assertEquals(1, CountingRunListener.calls.get());
         assertEquals(1, CountingSaveableListener.calls.get());
         assertFalse(CountingSaveableListener.fileExisted.get());
+    }
+
+    @Test
+    void deleteAbortsBeforeMoveWhenMarkerIsInvalidFileOrSymlink() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b1 = j.buildAndAssertSuccess(p);
+        File rootDir1 = b1.getRootDir();
+        File tmpDir1 = new File(rootDir1.getParentFile(), "." + rootDir1.getName());
+        File marker1 = new File(rootDir1.getParentFile(), "." + rootDir1.getName() + Run.TEMP_DELETE_MARKER_SUFFIX);
+        Files.writeString(marker1.toPath(), "corrupt-marker", StandardCharsets.UTF_8);
+
+        IOException invalidContentEx = assertThrows(IOException.class, b1::delete);
+        assertThat(invalidContentEx.getMessage(), containsString("invalid"));
+        assertTrue(rootDir1.isDirectory());
+        assertTrue(new File(rootDir1, "build.xml").isFile());
+        assertFalse(tmpDir1.exists());
+        assertTrue(marker1.isFile());
+
+        Files.deleteIfExists(marker1.toPath());
+        b1.delete();
+        assertFalse(rootDir1.exists());
+        assertNull(p.getBuildByNumber(b1.getNumber()));
+
+        FreeStyleBuild b2 = j.buildAndAssertSuccess(p);
+        File rootDir2 = b2.getRootDir();
+        File tmpDir2 = new File(rootDir2.getParentFile(), "." + rootDir2.getName());
+        Path marker2 = new File(rootDir2.getParentFile(), "." + rootDir2.getName() + Run.TEMP_DELETE_MARKER_SUFFIX).toPath();
+        Path externalTarget = Files.createTempFile(j.jenkins.getRootDir().toPath(), "marker-target-", ".tmp");
+        Files.writeString(externalTarget, Run.TEMP_DELETE_MARKER_PREFIX + b2.getNumber() + "\n", StandardCharsets.UTF_8);
+        try {
+            Files.createSymbolicLink(marker2, externalTarget);
+        } catch (UnsupportedOperationException | IOException e) {
+            Assumptions.assumeTrue(false, "Filesystem does not permit creating symlinks in this environment: " + e.getMessage());
+        }
+
+        IOException symlinkEx = assertThrows(IOException.class, b2::delete);
+        assertThat(symlinkEx.getMessage(), containsString("not a regular file"));
+        assertTrue(rootDir2.isDirectory());
+        assertTrue(new File(rootDir2, "build.xml").isFile());
+        assertFalse(tmpDir2.exists());
+        assertTrue(Files.isSymbolicLink(marker2));
+    }
+
+    @Test
+    void deleteAbortsBeforeMoveWhenMarkerCreationFails() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+        Path markerPath = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX).toPath();
+
+        try (MockedStatic<Files> files = Mockito.mockStatic(Files.class, invocation -> {
+            if ("write".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length >= 1
+                    && markerPath.equals(invocation.getArgument(0))) {
+                throw new IOException("Simulated marker creation failure");
+            }
+            return invocation.callRealMethod();
+        })) {
+            assertThrows(IOException.class, b::delete);
+        }
+
+        assertTrue(rootDir.isDirectory());
+        assertTrue(new File(rootDir, "build.xml").isFile());
+        assertFalse(tmpDir.exists());
+        assertFalse(Files.exists(markerPath));
+        assertNotNull(p.getBuildByNumber(b.getNumber()));
+        // Save must still work because rootDir was never moved
+        b.setDescription("after-marker-create-failure");
+        assertEquals("after-marker-create-failure", b.getDescription());
+    }
+
+    @Test
+    void deleteRemovesNewlyCreatedMarkerOnPreMoveFailureButPreservesExistingMarker() throws Exception {
+        FailOnceMgr.failNextDelete.set(true);
+        FailOnceMgr.deleted.set(false);
+        ArtifactManagerConfiguration.get().getArtifactManagerFactories().add(new FailOnceMgr.Factory());
+        FreeStyleProject p = j.createFreeStyleProject();
+        j.jenkins.getWorkspaceFor(p).child("f").write("", null);
+        p.getPublishersList().add(new ArtifactArchiver("f"));
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        Path markerPath = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX).toPath();
+
+        // Newly created marker is removed when artifact deletion fails before moving rootDir
+        assertThrows(IOException.class, b::delete);
+        assertTrue(rootDir.isDirectory());
+        assertFalse(Files.exists(markerPath));
+
+        // Pre-existing valid marker owned by another recovery operation must NOT be removed on pre-move failure
+        Run.ensureDeleteMarker(markerPath);
+        FailOnceMgr.failNextDelete.set(true);
+        assertThrows(IOException.class, b::delete);
+        assertTrue(rootDir.isDirectory());
+        assertTrue(Files.isRegularFile(markerPath));
+
+        // Retry with artifact deletion succeeding cleans up build and marker
+        b.delete();
+        assertFalse(rootDir.exists());
+        assertFalse(Files.exists(markerPath));
+        assertNull(p.getBuildByNumber(b.getNumber()));
+    }
+
+    @Test
+    void deleteRemovesNewlyCreatedMarkerOnMoveFailureButPreservesExistingMarker() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        Path rootPath = rootDir.toPath();
+        Path markerPath = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX).toPath();
+
+        try (MockedStatic<Files> files = Mockito.mockStatic(Files.class, invocation -> {
+            if ("move".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length >= 1
+                    && rootPath.equals(invocation.getArgument(0))) {
+                throw new IOException("Simulated move failure");
+            }
+            return invocation.callRealMethod();
+        })) {
+            assertThrows(IOException.class, b::delete);
+        }
+        assertTrue(rootDir.isDirectory());
+        assertFalse(Files.exists(markerPath));
+
+        Run.ensureDeleteMarker(markerPath);
+        try (MockedStatic<Files> files = Mockito.mockStatic(Files.class, invocation -> {
+            if ("move".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length >= 1
+                    && rootPath.equals(invocation.getArgument(0))) {
+                throw new IOException("Simulated move failure");
+            }
+            return invocation.callRealMethod();
+        })) {
+            assertThrows(IOException.class, b::delete);
+        }
+        assertTrue(rootDir.isDirectory());
+        assertTrue(Files.isRegularFile(markerPath));
+
+        b.delete();
+        assertFalse(rootDir.exists());
+        assertFalse(Files.exists(markerPath));
     }
 
     @Test
@@ -679,6 +823,31 @@ class RunTest  {
     }
 
     @Test
+    void preMoveFailureReloadDoesNotPersistRunListenerGuard() throws Exception {
+        PreMoveReloadListener.calls.set(0);
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        Path markerDir = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX).toPath();
+        Files.createDirectory(markerDir);
+
+        assertThrows(IOException.class, b::delete);
+        assertEquals(1, PreMoveReloadListener.calls.get());
+        assertTrue(rootDir.isDirectory());
+
+        // Reloading the build creates a fresh Run instance whose transient runDeleteListenersFired is false
+        p.getLazyBuildMixIn()._getRuns().purgeCache();
+        FreeStyleBuild reloaded = p.getBuildByNumber(b.getNumber());
+        assertNotNull(reloaded);
+        assertTrue(reloaded != b);
+
+        Util.deleteRecursive(markerDir.toFile());
+        reloaded.delete();
+        assertEquals(2, PreMoveReloadListener.calls.get());
+        assertNull(p.getBuildByNumber(b.getNumber()));
+    }
+
+    @Test
     void saveableListenerOnDeletedContractAndRetry() throws Exception {
         IndependentSaveableListener.reset();
         FreeStyleProject p = j.createFreeStyleProject();
@@ -882,7 +1051,7 @@ class RunTest  {
         assertTrue(new File(rootDir, "build.xml").isFile());
         assertThat(Files.readString(rootDir.toPath().resolve("build.xml"), StandardCharsets.UTF_8), containsString("after-pre-move-failure"));
 
-        // Post-move failure moves rootDir to tmpDir; subsequent save() must not recreate builds/<N>/build.xml
+        // Post-move failure moves rootDir to tmpDir; subsequent save()/setDescription()/keepLog() must fail with IOException
         try (MockedStatic<Util> util = Mockito.mockStatic(Util.class, invocation -> {
             if ("deleteRecursive".equals(invocation.getMethod().getName())
                     && invocation.getArguments().length == 1
@@ -894,7 +1063,15 @@ class RunTest  {
             assertThrows(IOException.class, b::delete);
         }
         assertFalse(rootDir.exists());
-        b.setDescription("must-not-resurrect");
+        assertThrows(IOException.class, b::save);
+        assertThrows(IOException.class, () -> b.setDescription("must-not-resurrect"));
+        assertEquals("after-pre-move-failure", b.getDescription());
+        assertThrows(IOException.class, () -> b.keepLog(true));
+        assertFalse(b.isKeepLog());
+        try (BulkChange bc = new BulkChange(b)) {
+            b.setDescription("bulk-must-fail-on-commit");
+            assertThrows(IOException.class, bc::commit);
+        }
         assertFalse(rootDir.exists());
         assertFalse(new File(rootDir, "build.xml").exists());
 
@@ -902,6 +1079,89 @@ class RunTest  {
         b.delete();
         assertFalse(rootDir.exists());
         assertFalse(tmpDir.exists());
+        assertNull(p.getBuildByNumber(b.getNumber()));
+        // Save after completed deletion remains a no-op and does not resurrect build.xml
+        b.save();
+        assertFalse(rootDir.exists());
+        assertFalse(new File(rootDir, "build.xml").exists());
+    }
+
+    @Test
+    void failedPostMoveDeletionRemainsReachableAcrossPurgeCacheAndRetry() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+        File markerFile = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX);
+
+        try (MockedStatic<Util> util = Mockito.mockStatic(Util.class, invocation -> {
+            if ("deleteRecursive".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length == 1
+                    && tmpDir.equals(invocation.getArgument(0))) {
+                throw new IOException("Simulated post-move cleanup failure");
+            }
+            return invocation.callRealMethod();
+        })) {
+            assertThrows(IOException.class, b::delete);
+        }
+
+        assertFalse(rootDir.exists());
+        assertTrue(tmpDir.isDirectory());
+        assertTrue(markerFile.isFile());
+
+        // Simulate cache purge / soft-reference eviction
+        p.getLazyBuildMixIn()._getRuns().purgeCache();
+        assertTrue(p.getLazyBuildMixIn()._getRuns().incompleteDeletionNumbers().contains(b.getNumber()));
+        FreeStyleBuild reloaded = p.getBuildByNumber(b.getNumber());
+        assertNotNull(reloaded);
+        assertEquals(b.getNumber(), reloaded.getNumber());
+
+        // Retry via the looked-up build finishes deletion and clears incomplete tracking
+        reloaded.delete();
+        assertFalse(tmpDir.exists());
+        assertFalse(markerFile.exists());
+        assertFalse(p.getLazyBuildMixIn()._getRuns().incompleteDeletionNumbers().contains(b.getNumber()));
+        assertNull(p.getBuildByNumber(b.getNumber()));
+    }
+
+    @Test
+    void markerReplacedBetweenValidationAndCleanupAbortsWithoutDeletingTempDir() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        File rootDir = b.getRootDir();
+        Path rootPath = rootDir.toPath();
+        File tmpDir = new File(rootDir.getParentFile(), "." + rootDir.getName());
+        Path markerPath = new File(rootDir.getParentFile(), "." + rootDir.getName() + Run.TEMP_DELETE_MARKER_SUFFIX).toPath();
+
+        // Replace the validated marker with a directory immediately after Files.move succeeds
+        try (MockedStatic<Files> files = Mockito.mockStatic(Files.class, invocation -> {
+            if ("move".equals(invocation.getMethod().getName())
+                    && invocation.getArguments().length >= 1
+                    && rootPath.equals(invocation.getArgument(0))) {
+                Object result = invocation.callRealMethod();
+                Files.deleteIfExists(markerPath);
+                Files.createDirectory(markerPath);
+                return result;
+            }
+            return invocation.callRealMethod();
+        })) {
+            IOException ex = assertThrows(IOException.class, b::delete);
+            assertThat(ex.getMessage(), containsString("not a regular file"));
+        }
+
+        // Temp directory must stay intact and build must stay reachable with save() failing
+        assertFalse(rootDir.exists());
+        assertTrue(tmpDir.isDirectory());
+        assertTrue(Files.isDirectory(markerPath));
+        assertTrue(p.getLazyBuildMixIn()._getRuns().incompleteDeletionNumbers().contains(b.getNumber()));
+        assertThrows(IOException.class, b::save);
+
+        // Once the invalid marker directory is removed, retry succeeds cleanly
+        Util.deleteRecursive(markerPath.toFile());
+        b.delete();
+        assertFalse(tmpDir.exists());
+        assertFalse(Files.exists(markerPath));
+        assertFalse(p.getLazyBuildMixIn()._getRuns().incompleteDeletionNumbers().contains(b.getNumber()));
         assertNull(p.getBuildByNumber(b.getNumber()));
     }
 
@@ -1228,6 +1488,7 @@ class RunTest  {
                 "retryDeleteAfterFailureAllowsConcurrentSubsequentDelete",
                 "doDeleteRetryFlowAndPermissions",
                 "saveStillWorksAfterPreMoveDeleteFailureAndBlockedAfterPostMoveFailure",
+                "deleteRemovesNewlyCreatedMarkerOnPreMoveFailureButPreservesExistingMarker",
                 "concurrentSetDescriptionAndKeepLogDuringPreMoveFailureAreNotLost"
             }) public static final class DescriptorImpl extends ArtifactManagerFactoryDescriptor {}
         }
@@ -1321,6 +1582,16 @@ class RunTest  {
             attachedToParent.set(r.getParent().getBuildByNumber(r.getNumber()) == r);
             Run<?, ?> prev = r.getPreviousBuild();
             previousBuildNumber.set(prev != null ? prev.getNumber() : -1);
+        }
+    }
+
+    @TestExtension("preMoveFailureReloadDoesNotPersistRunListenerGuard")
+    public static final class PreMoveReloadListener extends RunListener<Run<?, ?>> {
+        static final AtomicInteger calls = new AtomicInteger();
+
+        @Override
+        public void onDeleted(Run<?, ?> r) {
+            calls.incrementAndGet();
         }
     }
 

@@ -25,6 +25,7 @@
 package jenkins.model.lazy;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
+import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.model.Job;
 import hudson.model.Run;
 import hudson.model.RunMap;
@@ -32,6 +33,7 @@ import hudson.model.listeners.RunListener;
 import hudson.util.CopyOnWriteMap;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.AbstractMap;
 import java.util.Collection;
 import java.util.Collections;
@@ -44,6 +46,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntPredicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -95,6 +98,11 @@ public abstract class AbstractLazyLoadRunMap<R> extends AbstractMap<Integer, R> 
     private final BuildReferenceMapAdapter.BuildReferenceResolver<R> defaultBuildRefResolver =
             new DefaultBuildReferenceResolver();
     private final CopyOnWriteMap.Tree<Integer, BuildReference<R>> core = new CopyOnWriteMap.Tree<>(comparator());
+    /**
+     * Strong references to builds whose {@code rootDir} was moved/removed by an incomplete post-move deletion.
+     * Scoped to this map instance so references are released automatically when the owning job or Jenkins instance is disposed.
+     */
+    private final ConcurrentHashMap<Integer, R> incompleteDeletions = new ConcurrentHashMap<>();
     private final BuildReferenceMapAdapter<R> adapter = new BuildReferenceMapAdapter<>(core, defaultBuildRefResolver,
             buildTypeDescriptor) {
         @Override
@@ -177,11 +185,15 @@ public abstract class AbstractLazyLoadRunMap<R> extends AbstractMap<Integer, R> 
             // the job may have just been created
             kids = MemoryReductionUtil.EMPTY_STRING_ARRAY;
         }
+        Path dirPath = dir.toPath();
+        boolean scanOrphans = kids.length > 0 && Job.markBuildsDirScannedForOrphans(dirPath);
         TreeMap<Integer, BuildReference<R>> newBuildRefsMap = new TreeMap<>(core.comparator());
         var allower = createLoadAllower();
         for (String s : kids) {
             if (s.length() > 1 && s.charAt(0) == '.') {
-                Job.recordOrphanedTempEntry(dir.toPath(), s);
+                if (scanOrphans) {
+                    Job.recordOrphanedTempEntry(dirPath, s);
+                }
                 continue;
             }
             if (!BUILD_NUMBER.matcher(s).matches()) {
@@ -199,7 +211,31 @@ public abstract class AbstractLazyLoadRunMap<R> extends AbstractMap<Integer, R> 
                 // matched BUILD_NUMBER but not an int?
             }
         }
+        for (int buildNumber : incompleteDeletions.keySet()) {
+            if (!newBuildRefsMap.containsKey(buildNumber) && allower.test(buildNumber)) {
+                newBuildRefsMap.put(buildNumber, new BuildReference<>(String.valueOf(buildNumber)));
+            }
+        }
         core.replaceBy(newBuildRefsMap);
+    }
+
+    @Restricted(NoExternalUse.class)
+    public void recordIncompleteDeletion(int buildNumber, @NonNull R run) {
+        incompleteDeletions.put(buildNumber, run);
+    }
+
+    @Restricted(NoExternalUse.class)
+    public void clearIncompleteDeletion(int buildNumber, @NonNull R run) {
+        incompleteDeletions.remove(buildNumber, run);
+    }
+
+    @Restricted(NoExternalUse.class)
+    public @NonNull Set<Integer> incompleteDeletionNumbers() {
+        return incompleteDeletions.isEmpty() ? Set.of() : Set.copyOf(incompleteDeletions.keySet());
+    }
+
+    protected @CheckForNull R findIncompleteDeletion(int buildNumber) {
+        return incompleteDeletions.get(buildNumber);
     }
 
     @Restricted(NoExternalUse.class)
@@ -506,6 +542,7 @@ public abstract class AbstractLazyLoadRunMap<R> extends AbstractMap<Integer, R> 
     protected abstract Class<R> getBuildClass();
 
     public synchronized boolean removeValue(R run) {
+        incompleteDeletions.remove(getNumberOf(run), run);
         return core.remove(getNumberOf(run)) != null;
     }
 
