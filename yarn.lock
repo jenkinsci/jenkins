@@ -4288,7 +4288,7 @@ __metadata:
     postcss-preset-env: "npm:11.6.3"
     postcss-scss: "npm:4.0.9"
     prettier: "npm:3.10.3"
-    sass: "npm:1.109.0"
+    sass: "npm:2.3.0"
     sass-loader: "npm:17.1.1"
     sortablejs: "npm:1.15.7"
     style-loader: "npm:4.0.0"
@@ -6117,9 +6117,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"sass@npm:1.109.0":
-  version: 1.109.0
-  resolution: "sass@npm:1.109.0"
+"sass@npm:2.3.0":
+  version: 2.3.0
+  resolution: "sass@npm:2.3.0"
   dependencies:
     "@parcel/watcher": "npm:^2.4.1"
     chokidar: "npm:^5.0.0"
@@ -6130,7 +6130,7 @@ __metadata:
       optional: true
   bin:
     sass: sass.js
-  checksum: 10c0/0f646137f6c0055633e823c2546dac0c7fc8cf0d5010ad60c814b48b94eb46a983c252c56116bec0c3a76a96a5534e95c93e56e49ab0deeda28eee1660c43dd6
+  checksum: 10c0/c3422d19d67ce44457f78d447692dd90bcdaad4892dda5bdc40897e068a02fe198903c82b8024598b95ba934bd87a651eeb27b23821f4b85cf78a7ba27638285
   languageName: node
   linkType: hard
 
