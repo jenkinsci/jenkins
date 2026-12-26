@@ -44,6 +44,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
@@ -62,6 +63,28 @@ class PluginManagerTest {
 
     @TempDir
     private Path tmp;
+
+    @Test
+    @Issue("JENKINS-42896")
+    void checkUpdatesServerTextTurnsHtmlIntoPlainText() {
+        // FormValidation.error(String) escapes its message, and the text comes back unchanged
+        String text = "It's <b> & \"quoted\"\nnext  line";
+        assertEquals(text, PluginManager.checkUpdatesServerText(FormValidation.error(text)));
+        // The details link and the hidden stack trace of a failure created from an exception are left out
+        assertEquals("metadata is stale", PluginManager.checkUpdatesServerText(FormValidation.warning(new IOException("boom"), "metadata is stale")));
+        // A result without a message is read from its HTML
+        assertEquals("a & b", PluginManager.checkUpdatesServerText(FormValidation.respond(Kind.WARNING, "<i>a</i> &amp; b")));
+        // Numeric entities are decoded, and anything else is left as it is,
+        // including characters that may not appear in a page, such as NUL and a lone surrogate
+        assertEquals("AB &bogus; &#1114112; &#0; &#xD800;",
+                PluginManager.checkUpdatesServerText(FormValidation.errorWithMarkup("&#65;&#x42; &bogus; &#1114112; &#0; &#xD800;")));
+        // Only tags are removed, so a '<' that starts no tag is kept with the text after it
+        assertEquals("1 < 2 and 3 > 2", PluginManager.checkUpdatesServerText(FormValidation.errorWithMarkup("1 < 2 and 3 > 2")));
+        // Characters that may not appear in a page are left out, such as control characters from a response body
+        assertEquals("abc", PluginManager.checkUpdatesServerText(FormValidation.error("a\u0000b\u001bc")));
+        // The items of an aggregated result do not run together
+        assertEquals("A\nB", PluginManager.checkUpdatesServerText(FormValidation.aggregate(List.of(FormValidation.warning("A"), FormValidation.warning("B")))));
+    }
 
     @Test
     void parseRequestedPlugins() throws Exception {
