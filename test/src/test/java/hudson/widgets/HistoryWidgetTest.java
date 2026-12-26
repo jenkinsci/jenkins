@@ -1,6 +1,7 @@
 package hudson.widgets;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.lessThan;
 import static org.hamcrest.Matchers.notNullValue;
@@ -14,8 +15,11 @@ import hudson.ExtensionList;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Job;
+import hudson.model.User;
 import java.util.List;
+import java.util.Map;
 import jenkins.model.HistoricalBuild;
+import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import jenkins.widgets.DescriptionHistoryPageEntryDecorator;
 import jenkins.widgets.HistoryPageEntry;
 import jenkins.widgets.HistoryPageEntryDecorator;
@@ -67,6 +71,34 @@ class HistoryWidgetTest {
         { // Filter input should display when there's a build
             DomNode searchInputContainer = buildHistorySearch(wc, p);
             assertFalse(searchInputContainer.getAttributes().getNamedItem("class").getNodeValue().contains("jenkins-hidden"));
+        }
+    }
+
+    @Test
+    void newJobPageRendersBuildHistoryWithNewJobPageEnabled() throws Exception {
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+
+        User.getById("alice", true)
+                .addProperty(new UserExperimentalFlagsProperty(
+                        Map.of("new-job-page.flag", "true")));
+
+        FreeStyleProject project = j.createFreeStyleProject();
+        j.buildAndAssertSuccess(project);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage workspace = wc.goTo("job/" + project.getName());
+            assertThat(workspace.getElementById("buildHistoryPage"), notNullValue());
+            assertThat(workspace.getElementById("jenkins-builds"), notNullValue());
+            assertThat(workspace.getWebResponse().getContentAsString(), containsString("builds-card-new.js"));
+
+            HtmlPage legacyResponse = wc.goTo("job/" + project.getName() + "/buildHistory/ajax?newUi=false");
+            String legacyHtml = legacyResponse.getWebResponse().getContentAsString();
+            assertThat(legacyHtml, containsString("app-builds-container__item"));
+            assertFalse(legacyHtml.contains("app-build-item--columns"));
+
+            HtmlPage newResponse = wc.goTo("job/" + project.getName() + "/buildHistory/ajax?newUi=true");
+            String newHtml = newResponse.getWebResponse().getContentAsString();
+            assertThat(newHtml, containsString("app-build-item--columns"));
         }
     }
 
