@@ -41,4 +41,12 @@ class ProxyConfigurationTest {
         assertEquals(Proxy.Type.DIRECT, ProxyConfiguration.createProxy("192.168.10.10", "proxy.example.com", 8080, noProxyHost).type());
         assertEquals(Proxy.Type.HTTP, ProxyConfiguration.createProxy("192.169.10.10", "proxy.example.com", 8080, noProxyHost).type());
     }
+
+    @Test
+    void noProxyHostIgnoresCase() {
+        String noProxyHost = "*.Example.com";
+        assertEquals(Proxy.Type.DIRECT, ProxyConfiguration.createProxy("test.Example.com", "proxy.example.com", 8080, noProxyHost).type());
+        assertEquals(Proxy.Type.DIRECT, ProxyConfiguration.createProxy("test.example.com", "proxy.example.com", 8080, noProxyHost).type());
+        assertEquals(Proxy.Type.HTTP, ProxyConfiguration.createProxy("test.example.org", "proxy.example.com", 8080, noProxyHost).type());
+    }
 }
