@@ -75,6 +75,8 @@ import jenkins.security.MasterToSlaveCallable;
  */
 public class EnvVars extends TreeMap<String, String> {
     private static final long serialVersionUID = 4320331661987259022L;
+    private static final int MAX_EXPANSION_ITERATIONS = 100;
+    private static final int MAX_EXPANDED_LENGTH = 1_000_000;
     private static Logger LOGGER = Logger.getLogger(EnvVars.class.getName());
     /**
      * If this {@link EnvVars} object represents the whole environment variable set,
@@ -418,10 +420,17 @@ public class EnvVars extends TreeMap<String, String> {
         }
         String result = s;
         Set<String> seen = new HashSet<>();
-        while (seen.add(result)) {
+        // Bound the repeated expansion so self-referential values such as
+        // A=$A$A, which double in size on every pass and never repeat a
+        // previously seen result, cannot exhaust memory. The first pass is
+        // always applied, as before; only further expansion is capped.
+        for (int i = 0; i < MAX_EXPANSION_ITERATIONS && seen.add(result); i++) {
             String expanded = Util.replaceMacro(result, this);
             if (expanded.equals(result)) {
                 return expanded;
+            }
+            if (i > 0 && expanded.length() > MAX_EXPANDED_LENGTH) {
+                return result;
             }
             result = expanded;
         }

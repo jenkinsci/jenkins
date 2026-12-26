@@ -188,6 +188,35 @@ class EnvVarsTest {
     }
 
     @Test
+    void expandExponentialSelfReference() {
+        EnvVars env = new EnvVars();
+        env.put("A", "$A$A");
+        String expanded = env.expand("${A}");
+        assertTrue(expanded.length() <= 1_000_000);
+        assertTrue(expanded.startsWith("$A"));
+    }
+
+    @Test
+    void expandIterationCap() {
+        EnvVars env = new EnvVars();
+        env.put("V0", "value");
+        for (int i = 1; i <= 150; i++) {
+            env.put("V" + i, "$V" + (i - 1));
+        }
+        assertEquals("$V50", env.expand("${V150}"));
+    }
+
+    @Test
+    void expandLengthCapOnlyLimitsRepeatedExpansion() {
+        EnvVars env = new EnvVars();
+        String longValue = "x".repeat(1_000_001);
+        env.put("A", "$B");
+        env.put("B", longValue);
+        assertEquals(longValue, env.expand("${B}"));
+        assertEquals("$B", env.expand("${A}"));
+    }
+
+    @Test
     void expandUndefined() {
         EnvVars env = new EnvVars();
         assertEquals("${UNDEFINED}", env.expand("${UNDEFINED}"));
