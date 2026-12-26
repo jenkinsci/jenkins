@@ -56,13 +56,18 @@ function applyFilter(searchQuery) {
 
       tbody.insertAdjacentHTML("beforeend", rows);
 
-      pluginsTable.classList.toggle(
-        "jenkins-hidden",
-        tbody.querySelector("tr") === null,
-      );
-      document
-        .getElementById("plugins-no-results")
-        .classList.toggle("jenkins-hidden", plugins.length > 0);
+      if (tbody.querySelector("tr")) {
+        pluginsTable.classList.remove("jenkins-hidden");
+      } else {
+        pluginsTable.classList.add("jenkins-hidden");
+      }
+
+      const noResults = document.getElementById("plugins-no-results");
+      if (plugins.length > 0) {
+        noResults.classList.add("jenkins-hidden");
+      } else {
+        noResults.classList.remove("jenkins-hidden");
+      }
 
       updateInstallButtonState();
     },

@@ -39,13 +39,14 @@ Behaviour.specify("#filter-box", "_table", 0, function (e) {
 
     const noResults = document.querySelector("#plugins-no-results");
     if (noResults) {
-      const hasResults =
-        document.querySelector("#plugins tbody tr:not(.jenkins-hidden)") !==
-        null;
-      document
-        .querySelector("#plugins")
-        .classList.toggle("jenkins-hidden", !hasResults);
-      noResults.classList.toggle("jenkins-hidden", hasResults);
+      const table = document.querySelector("#plugins");
+      if (table.querySelector("tbody tr:not(.jenkins-hidden)")) {
+        table.classList.remove("jenkins-hidden");
+        noResults.classList.add("jenkins-hidden");
+      } else {
+        table.classList.add("jenkins-hidden");
+        noResults.classList.remove("jenkins-hidden");
+      }
     }
 
     layoutUpdateCallback.call();
