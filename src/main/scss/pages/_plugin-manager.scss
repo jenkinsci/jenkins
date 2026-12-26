@@ -8,6 +8,10 @@
     }
   }
 
+  th:first-of-type[data-sort-disable] {
+    padding-right: 0;
+  }
+
   th:first-of-type[data-sort-disable] + th,
   .jenkins-table__cell--checkbox + td {
     padding-left: 1.125rem;
