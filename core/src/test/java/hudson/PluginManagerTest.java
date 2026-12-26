@@ -33,7 +33,15 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
+import hudson.model.UpdateCenter;
+import hudson.security.ACL;
 import hudson.util.FormValidation;
 import hudson.util.FormValidation.Kind;
 import java.io.ByteArrayInputStream;
@@ -44,15 +52,21 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.Future;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import jenkins.install.InstallState;
+import jenkins.install.InstallUtil;
 import org.hamcrest.Description;
 import org.hamcrest.TypeSafeDiagnosingMatcher;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.Issue;
+import org.mockito.MockedStatic;
 import org.xml.sax.SAXException;
 
 /**
@@ -211,6 +225,46 @@ class PluginManagerTest {
     private URL toManifestUrl(File jarFile) throws MalformedURLException {
         final String manifestPath = "META-INF/MANIFEST.MF";
         return new URL("jar:" + jarFile.toURI().toURL() + "!/" + manifestPath);
+    }
+
+    @Test
+    void initialPluginInstallationMonitorThreadIsNamed() {
+        UpdateCenter updateCenter = mock(UpdateCenter.class);
+        Thread thread = PluginManager.createInitialPluginInstallationMonitorThread(
+                updateCenter, Collections.emptyList(), ACL.SYSTEM2);
+        assertEquals("Initial plugin installation monitor", thread.getName());
+    }
+
+    @Test
+    void initialPluginInstallationMonitorRestoresInterruptAndDoesNotCompleteSetup() {
+        UpdateCenter updateCenter = mock(UpdateCenter.class);
+        try (MockedStatic<InstallUtil> installUtil = mockStatic(InstallUtil.class)) {
+            Thread.currentThread().interrupt();
+            try {
+                PluginManager.monitorInitialPluginInstallation(
+                        updateCenter, Collections.emptyList(), ACL.SYSTEM2);
+                assertTrue(Thread.currentThread().isInterrupted(), "Interrupt flag should be restored");
+            } finally {
+                Thread.interrupted();
+            }
+            installUtil.verify(() -> InstallUtil.proceedToNextStateFrom(any()), never());
+        }
+    }
+
+    @Test
+    void initialPluginInstallationMonitorProceedsToNextStateWhenComplete() throws Exception {
+        UpdateCenter updateCenter = mock(UpdateCenter.class);
+        @SuppressWarnings("unchecked")
+        Future<UpdateCenter.UpdateCenterJob> jobFuture = mock(Future.class);
+        org.mockito.Mockito.when(jobFuture.isDone()).thenReturn(true);
+        org.mockito.Mockito.when(jobFuture.get()).thenReturn(null);
+
+        try (MockedStatic<InstallUtil> installUtil = mockStatic(InstallUtil.class)) {
+            PluginManager.monitorInitialPluginInstallation(
+                    updateCenter, List.of(jobFuture), ACL.SYSTEM2);
+            installUtil.verify(() -> InstallUtil.proceedToNextStateFrom(InstallState.INITIAL_PLUGINS_INSTALLING));
+            verify(updateCenter, org.mockito.Mockito.times(2)).persistInstallStatus();
+        }
     }
 
     private static class FormValidationMatcher extends TypeSafeDiagnosingMatcher<FormValidation> {

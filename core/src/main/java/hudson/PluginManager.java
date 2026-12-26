@@ -1801,37 +1801,55 @@ public abstract class PluginManager extends AbstractModelObject implements OnMas
         if (!jenkins.getInstallState().isSetupComplete()) {
             jenkins.setInstallState(InstallState.INITIAL_PLUGINS_INSTALLING);
             updateCenter.persistInstallStatus();
-            new Thread(() -> {
-                boolean failures = false;
-                INSTALLING: while (true) {
-                    try {
-                        updateCenter.persistInstallStatus();
-                        Thread.sleep(500);
-                        failures = false;
-                        for (Future<UpdateCenter.UpdateCenterJob> jobFuture : installJobs) {
-                            if (!jobFuture.isDone() && !jobFuture.isCancelled()) {
-                                continue INSTALLING;
-                            }
-                            UpdateCenter.UpdateCenterJob job = jobFuture.get();
-                            if (job instanceof InstallationJob && ((InstallationJob) job).status instanceof DownloadJob.Failure) {
-                                failures = true;
-                            }
-                        }
-                    } catch (Exception e) {
-                        LOGGER.log(WARNING, "Unexpected error while waiting for initial plugin set to install.", e);
-                    }
-                    break;
-                }
-                updateCenter.persistInstallStatus();
-                if (!failures) {
-                    try (ACLContext acl = ACL.as2(currentAuth)) {
-                        InstallUtil.proceedToNextStateFrom(InstallState.INITIAL_PLUGINS_INSTALLING);
-                    }
-                }
-            }).start();
+            createInitialPluginInstallationMonitorThread(updateCenter, installJobs, currentAuth).start();
         }
 
         return installJobs;
+    }
+
+    static Thread createInitialPluginInstallationMonitorThread(
+            UpdateCenter updateCenter,
+            List<Future<UpdateCenter.UpdateCenterJob>> installJobs,
+            Authentication currentAuth) {
+        return new Thread(
+                () -> monitorInitialPluginInstallation(updateCenter, installJobs, currentAuth),
+                "Initial plugin installation monitor");
+    }
+
+    static void monitorInitialPluginInstallation(
+            UpdateCenter updateCenter,
+            List<Future<UpdateCenter.UpdateCenterJob>> installJobs,
+            Authentication currentAuth) {
+        boolean failures = false;
+        INSTALLING: while (true) {
+            try {
+                updateCenter.persistInstallStatus();
+                Thread.sleep(500);
+                failures = false;
+                for (Future<UpdateCenter.UpdateCenterJob> jobFuture : installJobs) {
+                    if (!jobFuture.isDone() && !jobFuture.isCancelled()) {
+                        continue INSTALLING;
+                    }
+                    UpdateCenter.UpdateCenterJob job = jobFuture.get();
+                    if (job instanceof InstallationJob && ((InstallationJob) job).status instanceof DownloadJob.Failure) {
+                        failures = true;
+                    }
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                LOGGER.log(WARNING, "Interrupted while waiting for initial plugin set to install.", e);
+                return;
+            } catch (Exception e) {
+                LOGGER.log(WARNING, "Unexpected error while waiting for initial plugin set to install.", e);
+            }
+            break;
+        }
+        updateCenter.persistInstallStatus();
+        if (!failures) {
+            try (ACLContext acl = ACL.as2(currentAuth)) {
+                InstallUtil.proceedToNextStateFrom(InstallState.INITIAL_PLUGINS_INSTALLING);
+            }
+        }
     }
 
     @CheckForNull
