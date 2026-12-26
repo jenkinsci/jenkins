@@ -83,12 +83,12 @@
                 {{#if this.healthScore }}
                     {{#if this.wiki }}
                         <a href="{{ this.wiki }}/healthScore"
-                           class="jenkins-healthScore--badge jenkins-healthScore--{{ this.healthScoreClass }}"
+                           class="jenkins-button jenkins-healthScore--badge jenkins-healthScore--{{ this.healthScoreClass }}-color"
                            target="_blank" rel="noopener noreferrer">
                             {{ this.healthScore }}
                         </a>
                     {{else}}
-                        <span class="jenkins-healthScore--badge jenkins-healthScore--{{ this.healthScoreClass }}">
+                        <span class="jenkins-button jenkins-healthScore--badge jenkins-healthScore--{{ this.healthScoreClass }}-color">
                             {{ this.healthScore }}
                         </span>
                     {{/if}}
