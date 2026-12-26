@@ -44,6 +44,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import jenkins.model.Jenkins;
 import org.htmlunit.xml.XmlPage;
 import org.junit.jupiter.api.BeforeEach;
@@ -220,6 +221,33 @@ class RSSTest {
     }
 
     @Test
+    @Issue("https://github.com/jenkinsci/jenkins/issues/27783")
+    void computerRssFeedsOmitOldBuildsBeyondTheTenNewest() throws Exception {
+        // One failing build per project, so every build shows up in both the agent's
+        // "all" feed and its "failed" feed.
+        List<FreeStyleProject> projects = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            projects.add(runFailingBuild());
+        }
+        spreadBuildTimestamps(projects, 2);
+
+        String pathPrefix = "computer/(built-in)/";
+        String[] expected = projects.subList(2, projects.size()).stream()
+                .map(p -> p.getFullDisplayName() + " #1 (broken since this build)")
+                .toArray(String[]::new);
+
+        // The ten newest builds are always kept; the two older ones fall outside the
+        // window and are dropped, as they already are on the job and view feeds.
+        NodeList allItems = getRssAllPage(pathPrefix).getXmlDocument().getElementsByTagName("item");
+        assertEquals(10, allItems.getLength());
+        assertThat(rssItemTitles(allItems), containsInAnyOrder(expected));
+
+        NodeList failedItems = getRssFailedPage(pathPrefix).getXmlDocument().getElementsByTagName("item");
+        assertEquals(10, failedItems.getLength());
+        assertThat(rssItemTitles(failedItems), containsInAnyOrder(expected));
+    }
+
+    @Test
     void latestBuilds_Computer() throws Exception {
         String pathPrefix = "computer/(built-in)/";
         String displayName = Messages.Hudson_Computer_DisplayName();
@@ -297,6 +325,48 @@ class RSSTest {
         String buildTitle = FAILED_BUILD_TITLE;
         XmlPage page = getRssFailedPage(wc, pathPrefix);
         checkSingleBuild_Rss(page, pathPrefix, displayName, buildType, buildTitle);
+    }
+
+    @Test
+    @Issue("https://github.com/jenkinsci/jenkins/issues/27783")
+    void userRssFailedOmitsOldRegressionsBeyondTheTenNewest() throws Exception {
+        String userId = "alice";
+        JenkinsRule.WebClient wc = loginAsUser(userId);
+
+        // One failing build per project, so each of them is a regression.
+        List<FreeStyleProject> projects = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            projects.add(runFailingBuild(userId));
+        }
+
+        spreadBuildTimestamps(projects, 2);
+
+        XmlPage page = getRssFailedPage(wc, "user/alice");
+        NodeList items = page.getXmlDocument().getElementsByTagName("item");
+
+        // The ten newest regressions are always kept; the two older ones fall outside
+        // the window and are dropped, as they already are on the job and view feeds.
+        assertEquals(10, items.getLength());
+        assertThat(rssItemTitles(items), containsInAnyOrder(projects.subList(2, projects.size()).stream()
+                .map(p -> p.getFullDisplayName() + " #1 (broken since this build)")
+                .toArray(String[]::new)));
+    }
+
+    @Test
+    @Issue("https://github.com/jenkinsci/jenkins/issues/27783")
+    void userRssFailedKeepsRecentRegressionsBeyondTheTenNewest() throws Exception {
+        String userId = "alice";
+        JenkinsRule.WebClient wc = loginAsUser(userId);
+
+        for (int i = 0; i < 12; i++) {
+            runFailingBuild(userId);
+        }
+
+        // Builds inside the seven-day window are kept however many there are, so the
+        // filter must not reduce the feed to just the ten newest entries.
+        XmlPage page = getRssFailedPage(wc, "user/alice");
+        NodeList items = page.getXmlDocument().getElementsByTagName("item");
+        assertEquals(12, items.getLength());
     }
 
     @Test
@@ -410,6 +480,31 @@ class RSSTest {
         assertFalse(idNode.getTextContent().isEmpty());
     }
 
+    /**
+     * Gives each build a distinct timestamp so that the feed order, and therefore which
+     * entries the {@code newBuilds()} filter drops, is deterministic. The {@code outside}
+     * oldest builds are moved beyond the seven-day window the RSS feeds use.
+     */
+    private void spreadBuildTimestamps(List<FreeStyleProject> projects, int outside) {
+        long now = System.currentTimeMillis();
+        long outsideWindow = now - TimeUnit.DAYS.toMillis(8);
+        for (int i = 0; i < projects.size(); i++) {
+            Run<?, ?> build = projects.get(i).getBuildByNumber(1);
+            // `timestamp` is protected in Run and this test lives in the same package.
+            build.timestamp = i < outside
+                    ? outsideWindow + TimeUnit.SECONDS.toMillis(i)
+                    : now - TimeUnit.SECONDS.toMillis(projects.size() - i);
+        }
+    }
+
+    private List<String> rssItemTitles(NodeList items) {
+        List<String> titles = new ArrayList<>(items.getLength());
+        for (int i = 0; i < items.getLength(); i++) {
+            titles.add(getSingleNode(items.item(i), "title").getTextContent());
+        }
+        return titles;
+    }
+
     private Node getSingleNode(Node parentNode, String nodeName) {
         Node childNode = null;
         NodeList childNodes = parentNode.getChildNodes();
@@ -492,16 +587,18 @@ class RSSTest {
         return p;
     }
 
-    private void runFailingBuild() throws Exception {
+    private FreeStyleProject runFailingBuild() throws Exception {
         FreeStyleProject p = j.createFreeStyleProject();
         p.getBuildersList().add(new FailureBuilder());
         j.buildAndAssertStatus(Result.FAILURE, p);
+        return p;
     }
 
-    private void runFailingBuild(String userId) throws Exception {
+    private FreeStyleProject runFailingBuild(String userId) throws Exception {
         FreeStyleProject p = j.createFreeStyleProject();
         p.getBuildersList().add(new FailureBuilder());
         j.assertBuildStatus(Result.FAILURE, p.scheduleBuild2(0, new Cause.UserIdCause(userId)).get());
+        return p;
     }
 
     private void assertLatestRSSLinks(NodeList allLinks, String path) throws Exception {
