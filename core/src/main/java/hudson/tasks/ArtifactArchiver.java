@@ -304,13 +304,19 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
 
             Set<String> files = ws.act(new ListFiles(artifacts, excludes, defaultExcludes, caseSensitive, followSymlinks));
             if (!files.isEmpty()) {
-                archive(build, ws, launcher, listener, files);
+                List<String> unarchived = archive(build, ws, launcher, listener, files);
                 if (fingerprint) {
                     Fingerprinter f = new Fingerprinter(artifacts);
                     f.setExcludes(excludes);
                     f.setDefaultExcludes(defaultExcludes);
                     f.setCaseSensitive(caseSensitive);
-                    f.perform(build, ws, environment, launcher, listener);
+                    if (unarchived.isEmpty()) {
+                        f.perform(build, ws, environment, launcher, listener);
+                    } else {
+                        Set<String> archived = new HashSet<>(files);
+                        archived.removeAll(unarchived);
+                        f.fingerprint(build, ws, listener, archived);
+                    }
                 }
             } else {
                 result = build.getResult();
@@ -351,15 +357,17 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
      * <p>When {@link #isHandleUnarchivableArtifacts()} is set, files that cannot be archived are reported
      * on the build status page and skipped, and the remaining files are archived. The step still fails,
      * unless {@link #isDoNotFailOnUnarchivableArtifacts()} is also set.
+     * @return the files that could not be archived and were skipped
      */
-    private void archive(Run<?, ?> build, FilePath ws, Launcher launcher, TaskListener listener, Set<String> files) throws IOException, InterruptedException {
+    private List<String> archive(Run<?, ?> build, FilePath ws, Launcher launcher, TaskListener listener, Set<String> files) throws IOException, InterruptedException {
         Map<String, String> artifacts = files.stream().collect(Collectors.toMap(f -> f, f -> f));
         if (!handleUnarchivableArtifacts) {
             build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), artifacts);
-            return;
+            return Collections.emptyList();
         }
         try {
             build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), artifacts);
+            return Collections.emptyList();
         } catch (IOException e) {
             // The transfer cannot skip an individual file, so redo it one file at a time to archive
             // everything that is readable and to report only the files that actually failed.
@@ -382,6 +390,7 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
             if (!doNotFailOnUnarchivableArtifacts) {
                 throw e;
             }
+            return failed;
         }
     }
 

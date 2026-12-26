@@ -59,6 +59,7 @@ import java.nio.file.Files;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import jenkins.MasterToSlaveFileCallable;
 import jenkins.model.StandardArtifactManager;
 import jenkins.util.VirtualFile;
@@ -523,8 +524,9 @@ class ArtifactArchiverTest {
         p.getPublishersList().add(new ArtifactArchiver(FILENAME));
         p.setAssignedNode(slave);
 
-        FreeStyleBuild build = j.buildAndAssertStatus(Result.FAILURE, p);
+        FreeStyleBuild build = p.scheduleBuild2(0).get();
         assumeFalse(new File(build.getWorkspace().child(FILENAME).getRemote()).canRead(), FILENAME + " should not be readable by " + System.getProperty("user.name"));
+        j.assertBuildStatus(Result.FAILURE, build);
         String expectedPath = build.getWorkspace().child(FILENAME).getRemote();
         String expectedMessage = Messages.ArtifactArchiver_AccessDenied(expectedPath, build.getWorkspace().getRemote());
         j.assertLogContains("ERROR: Step ‘Archive the artifacts’ failed: " + expectedMessage, build);
@@ -538,8 +540,9 @@ class ArtifactArchiverTest {
         ArtifactArchiver aa = new ArtifactArchiver("readable, unreadable");
         aa.setHandleUnarchivableArtifacts(true);
 
-        FreeStyleBuild build = j.buildAndAssertStatus(Result.FAILURE, archiveNotReadableProject(aa));
+        FreeStyleBuild build = archiveNotReadableProject(aa).scheduleBuild2(0).get();
         assumeFalse(new File(build.getWorkspace().child("unreadable").getRemote()).canRead(), "unreadable should not be readable by " + System.getProperty("user.name"));
+        j.assertBuildStatus(Result.FAILURE, build);
         assertEquals(List.of("readable"), build.getArtifacts().stream().map(a -> a.relativePath).toList());
         j.assertLogContains("Failed to archive unreadable", build);
         ArtifactArchiver.UnarchivableArtifactsAction action = build.getAction(ArtifactArchiver.UnarchivableArtifactsAction.class);
@@ -580,6 +583,221 @@ class ArtifactArchiverTest {
         assumeFalse(new File(build.getWorkspace().child("unreadable").getRemote()).canRead(), "unreadable should not be readable by " + System.getProperty("user.name"));
         assertEquals(List.of("readable"), build.getArtifacts().stream().map(a -> a.relativePath).toList());
         assertNull(build.getAction(ArtifactArchiver.UnarchivableArtifactsAction.class), "no warning expected on the build status page");
+    }
+
+    @Test
+    void archiveNotReadableFingerprintsOnlyArchivedFiles() throws Exception {
+        assumeFalse(Functions.isWindows()); // No permission support
+
+        ArtifactArchiver aa = new ArtifactArchiver("readable, unreadable");
+        aa.setHandleUnarchivableArtifacts(true);
+        aa.setDoNotFailOnUnarchivableArtifacts(true);
+        aa.setFingerprint(true);
+
+        FreeStyleBuild build = j.buildAndAssertSuccess(archiveNotReadableProject(aa));
+        assumeFalse(new File(build.getWorkspace().child("unreadable").getRemote()).canRead(), "unreadable should not be readable by " + System.getProperty("user.name"));
+        Fingerprinter.FingerprintAction action = build.getAction(Fingerprinter.FingerprintAction.class);
+        assertNotNull(action, "fingerprint action expected");
+        assertEquals(Set.of("readable"), action.getFingerprints().keySet());
+    }
+
+    @Test
+    void archiveNotReadableRetriesReadOnlyArtifact() throws Exception {
+        assumeFalse(Functions.isWindows()); // No permission support
+
+        ArtifactArchiver aa = new ArtifactArchiver("readable, unreadable");
+        aa.setHandleUnarchivableArtifacts(true);
+        aa.setDoNotFailOnUnarchivableArtifacts(true);
+
+        DumbSlave slave = j.createOnlineSlave(Label.get("target"));
+        FreeStyleProject p = j.createFreeStyleProject();
+        p.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
+                FilePath ws = build.getWorkspace();
+                FilePath readable = ws.child("readable");
+                readable.write("contents", "UTF-8");
+                readable.chmod(0444);
+                ws.child("unreadable").act(new RemoveReadPermission());
+                return true;
+            }
+        });
+        p.getPublishersList().add(aa);
+        p.setAssignedNode(slave);
+
+        FreeStyleBuild build = p.scheduleBuild2(0).get();
+        assumeFalse(new File(build.getWorkspace().child("unreadable").getRemote()).canRead(), "unreadable should not be readable by " + System.getProperty("user.name"));
+        assertEquals(Result.SUCCESS, build.getResult());
+        assertEquals(List.of("readable"), build.getArtifacts().stream().map(a -> a.relativePath).toList());
+        j.assertLogNotContains("Failed to archive readable", build);
+        j.assertLogContains("Failed to archive unreadable", build);
+    }
+
+    @Test
+    void configRoundTripUnarchivableArtifactsCombinations() throws Exception {
+        for (boolean handle : new boolean[] {false, true}) {
+            for (boolean doNotFail : new boolean[] {false, true}) {
+                for (boolean doNotWarn : new boolean[] {false, true}) {
+                    String label = "handle=" + handle + ", doNotFail=" + doNotFail + ", doNotWarn=" + doNotWarn;
+                    ArtifactArchiver aa = new ArtifactArchiver("*.txt");
+                    aa.setHandleUnarchivableArtifacts(handle);
+                    aa.setDoNotFailOnUnarchivableArtifacts(doNotFail);
+                    aa.setDoNotWarnOnUnarchivableArtifacts(doNotWarn);
+                    aa = j.configRoundtrip(aa);
+                    assertEquals(handle, aa.isHandleUnarchivableArtifacts(), label);
+                    assertEquals(doNotFail, aa.isDoNotFailOnUnarchivableArtifacts(), label);
+                    assertEquals(doNotWarn, aa.isDoNotWarnOnUnarchivableArtifacts(), label);
+                }
+            }
+        }
+    }
+
+    @Test
+    void unarchivableArtifactsOptionsCombinations() throws Exception {
+        assumeFalse(Functions.isWindows()); // No permission support
+        DumbSlave slave = j.createOnlineSlave(Label.get("target"));
+
+        for (boolean handle : new boolean[] {false, true}) {
+            for (boolean doNotFail : new boolean[] {false, true}) {
+                for (boolean doNotWarn : new boolean[] {false, true}) {
+                    for (boolean fingerprint : new boolean[] {false, true}) {
+                        String label = "handle=" + handle + ", doNotFail=" + doNotFail
+                                + ", doNotWarn=" + doNotWarn + ", fingerprint=" + fingerprint;
+                        ArtifactArchiver aa = new ArtifactArchiver("good, unreadable");
+                        aa.setHandleUnarchivableArtifacts(handle);
+                        aa.setDoNotFailOnUnarchivableArtifacts(doNotFail);
+                        aa.setDoNotWarnOnUnarchivableArtifacts(doNotWarn);
+                        aa.setFingerprint(fingerprint);
+
+                        FreeStyleProject p = j.createFreeStyleProject(
+                                "combo-h" + handle + "-d" + doNotFail + "-w" + doNotWarn + "-f" + fingerprint);
+                        p.getBuildersList().add(new TestBuilder() {
+                            @Override
+                            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
+                                FilePath ws = build.getWorkspace();
+                                ws.child("good").write("contents", "UTF-8");
+                                ws.child("unreadable").act(new RemoveReadPermission());
+                                return true;
+                            }
+                        });
+                        p.getPublishersList().add(aa);
+                        p.setAssignedNode(slave);
+
+                        FreeStyleBuild build = p.scheduleBuild2(0).get();
+                        assumeFalse(new File(build.getWorkspace().child("unreadable").getRemote()).canRead(), label + ": unreadable should not be readable by " + System.getProperty("user.name"));
+
+                        assertEquals(handle && doNotFail ? Result.SUCCESS : Result.FAILURE, build.getResult(), label);
+                        if (handle) {
+                            assertEquals(List.of("good"), build.getArtifacts().stream().map(a -> a.relativePath).toList(), label);
+                            j.assertLogContains("Failed to archive unreadable", build);
+                            j.assertLogNotContains("Failed to archive good", build);
+                        } else {
+                            j.assertLogNotContains("Failed to archive unreadable", build);
+                        }
+
+                        ArtifactArchiver.UnarchivableArtifactsAction action = build.getAction(ArtifactArchiver.UnarchivableArtifactsAction.class);
+                        if (handle && !doNotWarn) {
+                            assertNotNull(action, label + ": warning expected");
+                            assertThat(label, action.getSummaryHtml(), Matchers.containsString("unreadable"));
+                            assertThat(label, action.getSummaryHtml(), Matchers.not(Matchers.containsString("good")));
+                        } else {
+                            assertNull(action, label + ": no warning expected");
+                        }
+
+                        Fingerprinter.FingerprintAction fingerprints = build.getAction(Fingerprinter.FingerprintAction.class);
+                        if (handle && doNotFail && fingerprint) {
+                            assertNotNull(fingerprints, label + ": fingerprint action expected");
+                            assertEquals(Set.of("good"), fingerprints.getFingerprints().keySet(), label);
+                        } else {
+                            assertNull(fingerprints, label + ": no fingerprint action expected");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void unarchivableArtifactsAllFilesUnreadableCombinations() throws Exception {
+        assumeFalse(Functions.isWindows()); // No permission support
+        DumbSlave slave = j.createOnlineSlave(Label.get("target"));
+
+        for (boolean handle : new boolean[] {false, true}) {
+            for (boolean doNotFail : new boolean[] {false, true}) {
+                for (boolean doNotWarn : new boolean[] {false, true}) {
+                    String label = "handle=" + handle + ", doNotFail=" + doNotFail + ", doNotWarn=" + doNotWarn;
+                    ArtifactArchiver aa = new ArtifactArchiver("unreadable1, unreadable2");
+                    aa.setHandleUnarchivableArtifacts(handle);
+                    aa.setDoNotFailOnUnarchivableArtifacts(doNotFail);
+                    aa.setDoNotWarnOnUnarchivableArtifacts(doNotWarn);
+
+                    FreeStyleProject p = j.createFreeStyleProject(
+                            "all-bad-h" + handle + "-d" + doNotFail + "-w" + doNotWarn);
+                    p.getBuildersList().add(new TestBuilder() {
+                        @Override
+                        public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
+                            FilePath ws = build.getWorkspace();
+                            ws.child("unreadable1").act(new RemoveReadPermission());
+                            ws.child("unreadable2").act(new RemoveReadPermission());
+                            return true;
+                        }
+                    });
+                    p.getPublishersList().add(aa);
+                    p.setAssignedNode(slave);
+
+                    FreeStyleBuild build = p.scheduleBuild2(0).get();
+                    assumeFalse(new File(build.getWorkspace().child("unreadable1").getRemote()).canRead(), label + ": unreadable1 should not be readable by " + System.getProperty("user.name"));
+
+                    assertEquals(handle && doNotFail ? Result.SUCCESS : Result.FAILURE, build.getResult(), label);
+                    assertEquals(0, build.getArtifacts().size(), label);
+
+                    ArtifactArchiver.UnarchivableArtifactsAction action = build.getAction(ArtifactArchiver.UnarchivableArtifactsAction.class);
+                    if (handle) {
+                        j.assertLogContains("Failed to archive unreadable1", build);
+                        j.assertLogContains("Failed to archive unreadable2", build);
+                        if (!doNotWarn) {
+                            assertNotNull(action, label + ": warning expected");
+                            assertThat(label, action.getSummaryHtml(), Matchers.containsString("unreadable1"));
+                            assertThat(label, action.getSummaryHtml(), Matchers.containsString("unreadable2"));
+                        } else {
+                            assertNull(action, label + ": no warning expected");
+                        }
+                    } else {
+                        assertNull(action, label + ": no warning expected");
+                        j.assertLogNotContains("skipping it", build);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void unarchivableArtifactsOptionsDoNotAffectCompleteArchive() throws Exception {
+        ArtifactArchiver aa = new ArtifactArchiver("a.txt, b.txt");
+        aa.setHandleUnarchivableArtifacts(true);
+        aa.setDoNotFailOnUnarchivableArtifacts(true);
+        aa.setDoNotWarnOnUnarchivableArtifacts(true);
+        aa.setFingerprint(true);
+
+        FreeStyleProject p = j.createFreeStyleProject();
+        p.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
+                FilePath ws = build.getWorkspace();
+                ws.child("a.txt").write("a", "UTF-8");
+                ws.child("b.txt").write("b", "UTF-8");
+                return true;
+            }
+        });
+        p.getPublishersList().add(aa);
+
+        FreeStyleBuild build = j.buildAndAssertSuccess(p);
+        assertEquals(List.of("a.txt", "b.txt"), build.getArtifacts().stream().map(a -> a.relativePath).sorted().toList());
+        assertNull(build.getAction(ArtifactArchiver.UnarchivableArtifactsAction.class));
+        j.assertLogNotContains("Failed to archive", build);
+        Fingerprinter.FingerprintAction action = build.getAction(Fingerprinter.FingerprintAction.class);
+        assertNotNull(action);
+        assertEquals(Set.of("a.txt", "b.txt"), action.getFingerprints().keySet());
     }
 
     private FreeStyleProject archiveNotReadableProject(ArtifactArchiver aa) throws Exception {
