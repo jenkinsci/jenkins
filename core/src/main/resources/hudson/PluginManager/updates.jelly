@@ -236,6 +236,7 @@ THE SOFTWARE.
                     </tr>
                   </j:forEach>
             </table>
+            <l:notice id="plugins-no-results" icon="symbol-search" title="${%No results found}" clazz="jenkins-hidden" />
           </j:when>
           <j:otherwise>
             <l:notice icon="symbol-up-to-date" title="${%No updates available}" />
