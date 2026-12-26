@@ -54,7 +54,7 @@ import org.kohsuke.stapler.StaplerResponse2;
  * A page that declares {@code <meta name="color-scheme" content="light dark">}, and styles itself with system colors
  * or {@code prefers-color-scheme}, follows the theme; any other page is shown on a light background.
  *
- * @since TODO
+ * @since 2.596
  */
 public abstract class FileRenderer implements ExtensionPoint {
 
