@@ -349,8 +349,8 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
     /**
      * Archives the given files.
      * <p>When {@link #isHandleUnarchivableArtifacts()} is set, files that cannot be archived are reported
-     * on the build status page. The step still fails, unless {@link #isDoNotFailOnUnarchivableArtifacts()}
-     * is also set, in which case the failing files are skipped and the remaining files are archived.
+     * on the build status page and skipped, and the remaining files are archived. The step still fails,
+     * unless {@link #isDoNotFailOnUnarchivableArtifacts()} is also set.
      */
     private void archive(Run<?, ?> build, FilePath ws, Launcher launcher, TaskListener listener, Set<String> files) throws IOException, InterruptedException {
         Map<String, String> artifacts = files.stream().collect(Collectors.toMap(f -> f, f -> f));
@@ -361,11 +361,6 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
         try {
             build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), artifacts);
         } catch (IOException e) {
-            if (!doNotFailOnUnarchivableArtifacts) {
-                // Keep the previous behavior, but make the failure visible on the build status page.
-                addWarning(build, Collections.emptyList(), describe(e, ws));
-                throw e;
-            }
             // The transfer cannot skip an individual file, so redo it one file at a time to archive
             // everything that is readable and to report only the files that actually failed.
             LOG.log(Level.FINE, "Failed to archive " + files.size() + " files at once, retrying file by file", e);
@@ -381,6 +376,11 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
             }
             if (!failed.isEmpty()) {
                 addWarning(build, failed, null);
+            } else if (!doNotFailOnUnarchivableArtifacts) {
+                addWarning(build, Collections.emptyList(), describe(e, ws));
+            }
+            if (!doNotFailOnUnarchivableArtifacts) {
+                throw e;
             }
         }
     }

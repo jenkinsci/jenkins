@@ -532,7 +532,7 @@ class ArtifactArchiverTest {
     }
 
     @Test
-    void archiveNotReadableReportsWarningAndFailsByDefault() throws Exception {
+    void archiveNotReadableArchivesRemainingAndFailsByDefault() throws Exception {
         assumeFalse(Functions.isWindows()); // No permission support
 
         ArtifactArchiver aa = new ArtifactArchiver("readable, unreadable");
@@ -540,8 +540,11 @@ class ArtifactArchiverTest {
 
         FreeStyleBuild build = j.buildAndAssertStatus(Result.FAILURE, archiveNotReadableProject(aa));
         assumeFalse(new File(build.getWorkspace().child("unreadable").getRemote()).canRead(), "unreadable should not be readable by " + System.getProperty("user.name"));
-        assertEquals(Collections.emptyList(), build.getArtifacts());
-        assertNotNull(build.getAction(ArtifactArchiver.UnarchivableArtifactsAction.class), "warning expected on the build status page");
+        assertEquals(List.of("readable"), build.getArtifacts().stream().map(a -> a.relativePath).toList());
+        j.assertLogContains("Failed to archive unreadable", build);
+        ArtifactArchiver.UnarchivableArtifactsAction action = build.getAction(ArtifactArchiver.UnarchivableArtifactsAction.class);
+        assertNotNull(action, "warning expected on the build status page");
+        assertThat(action.getSummaryHtml(), Matchers.containsString("unreadable"));
     }
 
     @Test
