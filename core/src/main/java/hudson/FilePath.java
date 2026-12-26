@@ -2662,7 +2662,15 @@ public final class FilePath implements SerializableOnlyOverRemoting {
 
                 File t = new File(target.getRemote());
 
-                for (File child : tmp.listFiles()) {
+                File[] children = tmp.listFiles();
+                if (children == null) {
+                    if (!tmp.renameTo(f)) {
+                        throw new IOException("Failed to list children of " + tmp + " and restore " + f);
+                    }
+                    throw new IOException("Failed to list children of " + f);
+                }
+
+                for (File child : children) {
                     File target = new File(t, child.getName());
                     if (!child.renameTo(target))
                         throw new IOException("Failed to rename " + child + " to " + target);
