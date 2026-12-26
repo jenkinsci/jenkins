@@ -33,6 +33,7 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.isA;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -54,9 +55,11 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -73,6 +76,7 @@ import jenkins.util.VirtualFile;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
 import org.htmlunit.ScriptResult;
+import org.htmlunit.TextPage;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -119,6 +123,26 @@ class RunTest  {
         });
         j.buildAndAssertSuccess(j.createFreeStyleProject("stuff"));
         j.createWebClient().assertFails("job/stuff/1/nonexistent", HttpURLConnection.HTTP_NOT_FOUND);
+    }
+
+    @Test
+    void buildTimestampValidAndInvalidFormat() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            TextPage defaultPage = (TextPage) wc.goTo(b.getUrl() + "buildTimestamp", "text/plain");
+            assertEquals(HttpURLConnection.HTTP_OK, defaultPage.getWebResponse().getStatusCode());
+            assertFalse(defaultPage.getContent().isBlank());
+
+            TextPage formattedPage = (TextPage) wc.goTo(b.getUrl() + "buildTimestamp?format=yyyy/MM/dd", "text/plain");
+            assertEquals(HttpURLConnection.HTTP_OK, formattedPage.getWebResponse().getStatusCode());
+            assertEquals(
+                    new SimpleDateFormat("yyyy/MM/dd", Locale.ENGLISH).format(b.getTime()),
+                    formattedPage.getContent());
+
+            wc.assertFails(b.getUrl() + "buildTimestamp?format=invalid", HttpURLConnection.HTTP_BAD_REQUEST);
+        }
     }
 
     @Issue("JENKINS-40281")
