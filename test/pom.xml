@@ -274,7 +274,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>variant</artifactId>
-      <version>70.va_d9f17f859e0</version>
+      <version>88.ve669a_7ecb_e39</version>
       <scope>test</scope>
     </dependency>
     <dependency>
