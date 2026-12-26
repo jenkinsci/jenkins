@@ -40,7 +40,6 @@ function registerTooltip(element) {
   const htmlTooltip = element.getAttribute("data-html-tooltip");
   const defaultDelay = 250;
   const delay = element.getAttribute("data-tooltip-delay") || defaultDelay;
-  const placement = element.getAttribute("data-tooltip-placement") || "top";
   let appendTo = document.body;
   if (element.hasAttribute("data-tooltip-append-to-parent")) {
     appendTo = "parent";
@@ -65,7 +64,6 @@ function registerTooltip(element) {
             instance.reference.setAttribute("title", instance.props.content);
           },
           appendTo: appendTo,
-          placement: placement,
           delay: [delay, null],
         },
         TOOLTIP_BASE,
@@ -86,7 +84,6 @@ function registerTooltip(element) {
               "true";
           },
           appendTo: appendTo,
-          placement: placement,
           delay: [delay, null],
         },
         TOOLTIP_BASE,

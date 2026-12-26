@@ -172,7 +172,7 @@ THE SOFTWARE.
                   <j:set var="state" value="${p.enabled?'true':null}"/>
                   <td class="jenkins-table__cell--tight enable" data="${state}">
                     <div class="jenkins-table__cell__button-wrapper">
-                      <span class="jenkins-toggle-switch" data-tooltip-placement="left">
+                      <span class="jenkins-toggle-switch" data-tippy-placement="left">
                         <input type="checkbox" checked="${state}"
                                class="plugin-manager-toggle-switch"
                                url="plugin/${p.shortName}"
@@ -235,7 +235,7 @@ THE SOFTWARE.
                                   <j:choose>
                                     <j:when test="${hasMandatoryDependents}">
                                       <dd:custom>
-                                        <div class="app-plugin-manager__blocked-action" data-plugin-id="${p.shortName}" data-tooltip-placement="left">
+                                        <div class="app-plugin-manager__blocked-action" data-plugin-id="${p.shortName}" data-tippy-placement="left">
                                           <button type="button" class="jenkins-dropdown__item jenkins-!-color-orange" role="menuitem" disabled="true">
                                             <div class="jenkins-dropdown__item__icon">
                                               <l:icon src="symbol-downgrade-circle"/>
@@ -263,7 +263,7 @@ THE SOFTWARE.
                                 <j:choose>
                                   <j:when test="${hasMandatoryDependents}">
                                     <dd:custom>
-                                      <div class="app-plugin-manager__blocked-action" data-plugin-id="${p.shortName}" data-tooltip-placement="left">
+                                      <div class="app-plugin-manager__blocked-action" data-plugin-id="${p.shortName}" data-tippy-placement="left">
                                         <button type="button" class="jenkins-dropdown__item jenkins-!-destructive-color" role="menuitem" disabled="true">
                                           <div class="jenkins-dropdown__item__icon">
                                             <l:icon src="symbol-trash"/>
