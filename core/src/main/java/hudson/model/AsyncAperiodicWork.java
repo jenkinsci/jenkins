@@ -40,6 +40,9 @@ import jenkins.util.SystemProperties;
  * {@link AperiodicWork} that takes a long time to run. Similar to {@link AsyncPeriodicWork}, see {@link AsyncPeriodicWork} for
  * details and {@link AperiodicWork} for differences between {@link AperiodicWork} and {@link PeriodicWork}.
  *
+ * <p>Concurrent executions are prevented for the same instance of this class; separate instances returned by
+ * {@link AperiodicWork#getNewInstance()} are not coordinated.
+ *
  * @author vjuranek
  * @since 1.410
  */
@@ -90,7 +93,9 @@ public abstract class AsyncAperiodicWork extends AperiodicWork {
      */
     public final String name;
 
-    private Thread thread;
+    private final Object lock = new Object();
+
+    private boolean running;
 
     protected AsyncAperiodicWork(String name) {
         this.name = name;
@@ -100,38 +105,65 @@ public abstract class AsyncAperiodicWork extends AperiodicWork {
     }
 
     /**
+     * Creates the worker thread for a scheduled execution.
+     */
+    Thread createWorkerThread(Runnable target) {
+        return new Thread(target, name + " thread");
+    }
+
+    /**
      * Schedules this periodic work now in a new thread, if one isn't already running.
      */
     @Override
     public final void doAperiodicRun() {
         try {
-            if (thread != null && thread.isAlive()) {
+            boolean alreadyRunning;
+            synchronized (lock) {
+                alreadyRunning = running;
+                if (!alreadyRunning) {
+                    running = true;
+                }
+            }
+            if (alreadyRunning) {
                 logger.log(getSlowLoggingLevel(), "{0} thread is still running. Execution aborted.", name);
                 return;
             }
-            thread = new Thread(() -> {
-                logger.log(Level.FINE, "Started {0}", name);
-                long startTime = System.currentTimeMillis();
-                long stopTime;
+            try {
+                Thread worker = createWorkerThread(() -> {
+                    try {
+                        logger.log(Level.FINE, "Started {0}", name);
+                        long startTime = System.currentTimeMillis();
+                        long stopTime;
 
-                AsyncPeriodicWork.LazyTaskListener l = new AsyncPeriodicWork.LazyTaskListener(this::createListener, String.format("Started at %tc", new Date(startTime)));
-                try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
-                    execute(l);
-                } catch (IOException e) {
-                    Functions.printStackTrace(e, l.fatalError(e.getMessage()));
-                } catch (InterruptedException e) {
-                    Functions.printStackTrace(e, l.fatalError("aborted"));
-                } finally {
-                    stopTime = System.currentTimeMillis();
-                    l.close(String.format("Finished at %tc. %dms", new Date(stopTime), stopTime - startTime));
+                        AsyncPeriodicWork.LazyTaskListener l = new AsyncPeriodicWork.LazyTaskListener(this::createListener, String.format("Started at %tc", new Date(startTime)));
+                        try (ACLContext ctx = ACL.as2(ACL.SYSTEM2)) {
+                            execute(l);
+                        } catch (IOException e) {
+                            Functions.printStackTrace(e, l.fatalError(e.getMessage()));
+                        } catch (InterruptedException e) {
+                            Functions.printStackTrace(e, l.fatalError("aborted"));
+                        } finally {
+                            stopTime = System.currentTimeMillis();
+                            l.close(String.format("Finished at %tc. %dms", new Date(stopTime), stopTime - startTime));
+                        }
+
+                        logger.log(Level.FINE, "Finished {0}. {1,number} ms",
+                                new Object[]{name, stopTime - startTime});
+                    } finally {
+                        synchronized (lock) {
+                            running = false;
+                        }
+                    }
+                });
+                worker.start();
+            } catch (Throwable t) {
+                synchronized (lock) {
+                    running = false;
                 }
-
-                logger.log(Level.FINE, "Finished {0}. {1,number} ms",
-                        new Object[]{name, stopTime - startTime});
-            }, name + " thread");
-            thread.start();
+                throw t;
+            }
         } catch (Throwable t) {
-            logger.log(Level.SEVERE, name + " thread failed with error", t);
+            logger.log(getErrorLoggingLevel(), name + " thread failed with error", t);
         }
     }
 
