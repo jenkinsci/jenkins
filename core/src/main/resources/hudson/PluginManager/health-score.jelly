@@ -1,0 +1,24 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
+  <st:documentation>
+    Shows a plugin's health score as a button linking to its details, or an icon if it has no score.
+
+    <st:attribute name="plugin" use="required">
+      The plugin to show the health score of.
+    </st:attribute>
+    <st:attribute name="url" use="required">
+      URL of the plugin's page, which the health score details are relative to.
+    </st:attribute>
+  </st:documentation>
+
+  <j:choose>
+    <j:when test="${attrs.plugin.healthScore != null}">
+      <a href="${attrs.url}/healthScore" class="jenkins-button jenkins-health-score jenkins-health-score--${attrs.plugin.healthScoreClass}-color" target="_blank" rel="noopener noreferrer">
+        <st:out value="${attrs.plugin.healthScore}"/>
+      </a>
+    </j:when>
+    <j:otherwise>
+      <l:icon src="symbol-status-aborted" class="icon-lg" tooltip="${%No health score available}"/>
+    </j:otherwise>
+  </j:choose>
+</j:jelly>
