@@ -32,6 +32,7 @@ import hudson.model.UpdateSite.Data;
 import hudson.util.EditDistance;
 import hudson.util.VersionNumber;
 import java.io.File;
+import java.io.InputStream;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.file.Files;
@@ -93,9 +94,7 @@ public class InstallPluginCommand extends CLICommand {
         for (String source : sources) {
             if (source.equals("=")) {
                 stdout.println(Messages.InstallPluginCommand_InstallingPluginFromStdin());
-                File f = getTmpFile();
-                FileUtils.copyInputStreamToFile(stdin, f);
-                f = moveToFinalLocation(f);
+                File f = copyToFinalLocation(stdin);
                 if (dynamicLoad) {
                     pm.dynamicLoad(f);
                 }
@@ -106,9 +105,10 @@ public class InstallPluginCommand extends CLICommand {
             try {
                 URL u = new URL(source);
                 stdout.println(Messages.InstallPluginCommand_InstallingPluginFromUrl(u));
-                File f = getTmpFile();
-                FileUtils.copyURLToFile(u, f); // TODO JENKINS-58248 proxy
-                f = moveToFinalLocation(f);
+                File f;
+                try (InputStream in = u.openStream()) { // TODO JENKINS-58248 proxy
+                    f = copyToFinalLocation(in);
+                }
                 if (dynamicLoad) {
                     pm.dynamicLoad(f);
                 }
@@ -170,6 +170,17 @@ public class InstallPluginCommand extends CLICommand {
 
     private static File getTmpFile() throws Exception {
         return File.createTempFile("download", ".jpi.tmp", Jenkins.get().getPluginManager().rootDir);
+    }
+
+    private static File copyToFinalLocation(InputStream in) throws Exception {
+        File tmpFile = getTmpFile();
+        try {
+            FileUtils.copyInputStreamToFile(in, tmpFile);
+            return moveToFinalLocation(tmpFile);
+        } finally {
+            // Already moved away on success; otherwise do not leave a broken file in the plugins directory.
+            Files.deleteIfExists(tmpFile.toPath());
+        }
     }
 
     private static File moveToFinalLocation(File tmpFile) throws Exception {
