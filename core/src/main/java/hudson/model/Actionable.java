@@ -145,10 +145,12 @@ public abstract class Actionable extends AbstractModelObject implements ModelObj
                 .collect(Collectors.toUnmodifiableList());
     }
 
-    static final Comparator<Action> APP_BAR_ORDER = Comparator.comparingInt((Action e) -> e.getGroup().getOrder())
+    @Restricted(NoExternalUse.class)
+    public static final Comparator<Action> APP_BAR_ORDER = Comparator.comparingInt((Action e) -> e.getGroup().getOrder())
             .thenComparing(e -> Objects.requireNonNullElse(e.getDisplayName(), ""));
 
-    static boolean isAppBarAction(@Nullable Action action) {
+    @Restricted(NoExternalUse.class)
+    public static boolean isAppBarAction(@Nullable Action action) {
         if (action == null || action instanceof Tab) {
             return false;
         }
