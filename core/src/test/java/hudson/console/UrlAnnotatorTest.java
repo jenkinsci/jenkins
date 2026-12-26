@@ -67,6 +67,43 @@ class UrlAnnotatorTest {
         );
     }
 
+    @Test
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28197")
+    void annotateNextToAnsiEscapeSequences() {
+        assertEquals(
+                "see <a href='http://foo/'>http://foo/</a>\u001B[0m",
+                annotate("see http://foo/\u001B[0m"));
+        assertEquals(
+                "\u001B[1;32m<a href='http://foo/'>http://foo/</a>\u001B[0m.",
+                annotate("\u001B[1;32mhttp://foo/\u001B[0m."));
+        assertEquals(
+                "(\u001B[m<a href='https://foo/bar'>https://foo/bar</a>\u001B[m)",
+                annotate("(\u001B[mhttps://foo/bar\u001B[m)"));
+        // GCC and grep follow a color with ESC[K
+        assertEquals(
+                "\u001B[01m\u001B[K<a href='http://foo/'>http://foo/</a>\u001B[m",
+                annotate("\u001B[01m\u001B[Khttp://foo/\u001B[m"));
+        String trueColor = "\u001B[1;38;2;255;255;255;48;2;255;255;255m";
+        assertEquals(trueColor + "<a href='http://foo/'>http://foo/</a>", annotate(trueColor + "http://foo/"));
+        assertEquals("barhttp://foo/", annotate("barhttp://foo/"));
+        assertEquals("\u00e9http://foo/", annotate("\u00e9http://foo/"));
+    }
+
+    @Test
+    void linkStaysOutsideOfMarkupHidingEscapeSequences() {
+        // a later annotator, such as the one of the AnsiColor plugin, hides the sequences in comments
+        String start = "\u001B[32m";
+        String url = "http://foo/";
+        MarkupText text = new MarkupText(start + url + "\u001B[0m");
+        ca.annotate(null, text);
+        text.addMarkup(0, start.length(), "<!--", "-->");
+        text.addMarkup(start.length() + url.length(), text.length(), "<!--", "-->");
+
+        assertEquals(
+                "<!--\u001B[32m--><a href='http://foo/'>http://foo/</a><!--\u001B[0m-->",
+                text.toString(true));
+    }
+
     private String annotate(String plain) {
         MarkupText text = new MarkupText(plain);
         ca.annotate(null, text);
