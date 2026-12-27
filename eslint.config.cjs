@@ -52,7 +52,6 @@ module.exports = [
         COMBOBOX_VERSION: "writeable",
         crumb: "readonly",
         dialog: "readonly",
-        ensureVisible: "readonly",
         escapeHTML: "readonly",
         findAncestor: "readonly",
         findAncestorClass: "readonly",

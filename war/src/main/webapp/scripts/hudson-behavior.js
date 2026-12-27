@@ -2250,52 +2250,6 @@ function getStyle(e, a) {
 }
 
 /**
- * Makes sure the given element is within the viewport.
- *
- * @param {HTMLElement} e
- *      The element to bring into the viewport.
- */
-// eslint-disable-next-line no-unused-vars
-function ensureVisible(e) {
-  const scrollTop = document.documentElement.scrollTop;
-  let Y = scrollTop;
-  let H = window.innerHeight;
-  let c = 0;
-
-  function handleStickers(name, f) {
-    const e = document.getElementById(name);
-    if (e) {
-      f(e);
-    }
-    document.getElementsBySelector("." + name).forEach(TryEach(f));
-  }
-
-  // if there are any stickers around, subtract them from the viewport
-  handleStickers("jenkins-breadcrumbs", function (t) {
-    t = t.clientHeight;
-    Y += t;
-    H -= t;
-    c += t;
-  });
-
-  handleStickers("bottom-sticker", function (b) {
-    b = b.clientHeight;
-    H -= b;
-  });
-
-  const box = e.getBoundingClientRect();
-  const y = Math.round(box.top + scrollTop);
-  const h = e.offsetHeight;
-  const d = y + h - (Y + H);
-
-  if (h > H) {
-    document.documentElement.scrollTop = y - c;
-  } else if (d > 0) {
-    document.documentElement.scrollTop += d;
-  }
-}
-
-/**
  * Finds the DOM node of the given DOM node that acts as a parent in the form submission.
  *
  * @param {HTMLElement} e
