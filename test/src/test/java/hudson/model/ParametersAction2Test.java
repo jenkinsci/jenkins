@@ -64,20 +64,38 @@ class ParametersAction2Test {
                 new StringParameterDefinition("foo", "foo"),
                 new StringParameterDefinition("bar", "bar")
         )));
+        p.getBuildersList().add(new ParametersCheckBuilder(false));
         p.save();
 
-        FreeStyleBuild build = j.assertBuildStatusSuccess(p.scheduleBuild2(0, new Cause.UserIdCause(), new ParametersAction(
-                new StringParameterValue("foo", "baz"),
-                new StringParameterValue("undef", "undef")
-        )));
+        FreeStyleBuild build;
+        try (LogRecorder activeRecorder = new LogRecorder().record(ParametersAction.class, Level.WARNING).capture(10)) {
+            build = j.assertBuildStatusSuccess(p.scheduleBuild2(0, new Cause.UserIdCause(), new ParametersAction(
+                    new StringParameterValue("foo", "baz"),
+                    new StringParameterValue("undef", "undef")
+            )));
+            assertThat(String.join("\n", activeRecorder.getMessages()),
+                    containsString("Skipped parameter `undef` as it is undefined on"));
+        }
         assertFalse(build.isBuilding(), "build should be completed");
 
-        try (LogRecorder recorder = new LogRecorder().record(ParametersAction.class, Level.WARNING).capture(10)) {
+        try (LogRecorder completedRecorder = new LogRecorder().record(ParametersAction.class, Level.WARNING).capture(10)) {
             assertFalse(build.getEnvironment(TaskListener.NULL).containsKey("undef"), "undef not in environment");
             assertFalse(hasParameterWithName(build.getAction(ParametersAction.class), "undef"),
                     "undef parameter is not listed in getParameters");
-            assertEquals(Collections.emptyList(), recorder.getMessages(),
+            assertEquals(Collections.emptyList(), completedRecorder.getMessages(),
                     "no warning should be logged when reading the environment of a completed run");
+        }
+
+        try (LogRecorder suppressedRecorder = new LogRecorder().record(ParametersAction.class, Level.WARNING).capture(10)) {
+            System.setProperty(ParametersAction.KEEP_UNDEFINED_PARAMETERS_SYSTEM_PROPERTY_NAME, "false");
+            j.assertBuildStatusSuccess(p.scheduleBuild2(0, new Cause.UserIdCause(), new ParametersAction(
+                    new StringParameterValue("foo", "baz"),
+                    new StringParameterValue("undef", "undef")
+            )));
+            assertEquals(Collections.emptyList(), suppressedRecorder.getMessages(),
+                    "no warning should be logged when keepUndefinedParameters is explicitly false");
+        } finally {
+            System.clearProperty(ParametersAction.KEEP_UNDEFINED_PARAMETERS_SYSTEM_PROPERTY_NAME);
         }
     }
 
