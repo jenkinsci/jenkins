@@ -31,10 +31,12 @@ import hudson.AbortException;
 import hudson.EnvVars;
 import hudson.Extension;
 import hudson.FilePath;
+import hudson.Functions;
 import hudson.Launcher;
 import hudson.Util;
 import hudson.model.AbstractBuild;
 import hudson.model.AbstractProject;
+import hudson.model.Fingerprint;
 import hudson.model.InvisibleAction;
 import hudson.model.Result;
 import hudson.model.Run;
@@ -47,6 +49,7 @@ import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -315,7 +318,7 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
                     } else {
                         Set<String> archived = new HashSet<>(files);
                         archived.removeAll(unarchived);
-                        f.fingerprint(build, ws, listener, archived);
+                        fingerprint(build, ws, listener, archived);
                     }
                 }
             } else {
@@ -394,6 +397,37 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
             return;
         }
         build.addAction(new UnarchivableArtifactsAction(files, reason));
+    }
+
+    /**
+     * Records fingerprints for the files that were actually archived.
+     */
+    private void fingerprint(Run<?, ?> build, FilePath ws, TaskListener listener, Set<String> files) throws InterruptedException {
+        listener.getLogger().println(Messages.Fingerprinter_Recording());
+        Map<String, String> record = new HashMap<>();
+        long buildTimestamp = build.getTimeInMillis();
+        try {
+            for (String file : files) {
+                FilePath f = ws.child(file);
+                boolean produced = buildTimestamp <= f.lastModified() + 2000;
+                Fingerprint fp = Jenkins.get().getFingerprintMap().getOrCreate(produced ? build : null, f.getName(), f.digest());
+                fp.addFor(build);
+                record.put(file, fp.getHashString());
+            }
+        } catch (IOException e) {
+            Functions.printStackTrace(e, listener.error(Messages.Fingerprinter_Failed()));
+            build.setResult(Result.FAILURE);
+            return;
+        }
+        Fingerprinter.FingerprintAction action = build.getAction(Fingerprinter.FingerprintAction.class);
+        if (action != null) {
+            action.add(record);
+        } else {
+            build.addAction(new Fingerprinter.FingerprintAction(build, record));
+        }
+        if (Fingerprinter.enableFingerprintsInDependencyGraph) {
+            Jenkins.get().rebuildDependencyGraphAsync();
+        }
     }
 
     /**

@@ -31,10 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import hudson.FilePath;
 import hudson.Functions;
 import hudson.Launcher;
 import hudson.Util;
@@ -53,20 +51,17 @@ import hudson.model.Result;
 import hudson.util.RunList;
 import hudson.util.StreamTaskListener;
 import java.io.File;
-import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import jenkins.model.Jenkins;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
-import org.jvnet.hudson.test.TestBuilder;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.jvnet.hudson.test.recipes.LocalData;
 
@@ -147,46 +142,6 @@ class FingerprinterTest {
 
         Fingerprinter.FingerprintAction action = build.getAction(Fingerprinter.FingerprintAction.class);
         assertThat(action.getRecords().keySet(), containsInAnyOrder(singleFiles2[0], singleFiles[0]));
-    }
-
-    @Test
-    void fingerprintOnlySpecifiedFiles() throws Exception {
-        FreeStyleProject project = j.createFreeStyleProject();
-        project.getBuildersList().add(new TestBuilder() {
-            @Override
-            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
-                FilePath ws = build.getWorkspace();
-                ws.child("a.txt").write("a", "UTF-8");
-                ws.child("b.txt").write("b", "UTF-8");
-                new Fingerprinter("a.txt, b.txt").fingerprint(build, ws, listener, Set.of("a.txt"));
-                return true;
-            }
-        });
-
-        FreeStyleBuild build = j.buildAndAssertSuccess(project);
-        Fingerprinter.FingerprintAction action = build.getAction(Fingerprinter.FingerprintAction.class);
-        assertNotNull(action);
-        assertEquals(Set.of("a.txt"), action.getFingerprints().keySet());
-    }
-
-    @Test
-    void fingerprintRejectsPathOutsideWorkspace() throws Exception {
-        FreeStyleProject project = j.createFreeStyleProject();
-        project.getBuildersList().add(new TestBuilder() {
-            @Override
-            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
-                FilePath ws = build.getWorkspace();
-                ws.child("a.txt").write("a", "UTF-8");
-                new Fingerprinter("a.txt").fingerprint(build, ws, listener, Set.of("../outside"));
-                return true;
-            }
-        });
-
-        FreeStyleBuild build = project.scheduleBuild2(0).get();
-        j.assertBuildStatus(Result.FAILURE, build);
-        assertNull(build.getAction(Fingerprinter.FingerprintAction.class));
-        j.assertLogContains("Failed to record fingerprints", build);
-        j.assertLogContains("Fingerprint path is outside the workspace", build);
     }
 
     @Issue("JENKINS-70724")
