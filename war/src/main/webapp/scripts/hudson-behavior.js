@@ -55,49 +55,9 @@ function TryEach(fn) {
 /**
  * A function that returns false if the page is known to be invisible.
  */
-var isPageVisible = (function () {
-  // @see https://developer.mozilla.org/en/DOM/Using_the_Page_Visibility_API
-  // Set the name of the hidden property and the change event for visibility
-  var hidden, visibilityChange;
-  if (typeof document.hidden !== "undefined") {
-    hidden = "hidden";
-    visibilityChange = "visibilitychange";
-  } else if (typeof document.mozHidden !== "undefined") {
-    hidden = "mozHidden";
-    visibilityChange = "mozvisibilitychange";
-  } else if (typeof document.msHidden !== "undefined") {
-    hidden = "msHidden";
-    visibilityChange = "msvisibilitychange";
-  } else if (typeof document.webkitHidden !== "undefined") {
-    hidden = "webkitHidden";
-    visibilityChange = "webkitvisibilitychange";
-  }
-
-  // By default, visibility set to true
-  var pageIsVisible = true;
-
-  // If the page is hidden, prevent any polling
-  // if the page is shown, restore pollings
-  function onVisibilityChange() {
-    pageIsVisible = !document[hidden];
-  }
-
-  // Warn if the browser doesn't support addEventListener or the Page Visibility API
-  if (
-    typeof document.addEventListener !== "undefined" &&
-    typeof hidden !== "undefined"
-  ) {
-    // Init the value to the real state of the page
-    pageIsVisible = !document[hidden];
-
-    // Handle page visibility change
-    document.addEventListener(visibilityChange, onVisibilityChange, false);
-  }
-
-  return function () {
-    return pageIsVisible;
-  };
-})();
+function isPageVisible() {
+  return !document.hidden;
+}
 
 // id generator
 var iota = 0;
@@ -2073,29 +2033,6 @@ function updateOptionalBlock(c) {
 //
 // eslint-disable-next-line no-unused-vars
 function AutoScroller(scrollContainer) {
-  // get the height of the viewport.
-  // See http://www.howtocreate.co.uk/tutorials/javascript/browserwindow
-  function getViewportHeight() {
-    if (typeof window.innerWidth == "number") {
-      //Non-IE
-      return window.innerHeight;
-    } else if (
-      document.documentElement &&
-      (document.documentElement.clientWidth ||
-        document.documentElement.clientHeight)
-    ) {
-      //IE 6+ in 'standards compliant mode'
-      return document.documentElement.clientHeight;
-    } else if (
-      document.body &&
-      (document.body.clientWidth || document.body.clientHeight)
-    ) {
-      //IE 4 compatible
-      return document.body.clientHeight;
-    }
-    return null;
-  }
-
   return {
     bottomThreshold: 25,
     scrollContainer: scrollContainer,
@@ -2120,7 +2057,7 @@ function AutoScroller(scrollContainer) {
       // when used with the BODY tag, the height needs to be the viewport height, instead of
       // the element height.
       //var height = ((scrollDiv.style.pixelHeight) ? scrollDiv.style.pixelHeight : scrollDiv.offsetHeight);
-      var height = getViewportHeight();
+      var height = window.innerHeight;
       var scrollPos = Math.max(
         scrollDiv.scrollTop,
         document.documentElement.scrollTop,
@@ -2640,41 +2577,19 @@ window.addEventListener("load", function () {
  *      The URL of the script to load.
  * @param callback
  *      If specified, this function will be invoked after the script is loaded.
- * @see http://stackoverflow.com/questions/4845762/onload-handler-for-script-tag-in-internet-explorer
  */
 function loadScript(href, callback) {
-  var head =
-    document.getElementsByTagName("head")[0] || document.documentElement;
   var script = document.createElement("script");
   script.src = href;
 
   if (callback) {
-    // Handle Script loading
-    var done = false;
-
-    // Attach handlers for all browsers
-    script.onload = script.onreadystatechange = function () {
-      if (
-        !done &&
-        (!this.readyState ||
-          this.readyState === "loaded" ||
-          this.readyState === "complete")
-      ) {
-        done = true;
-        callback();
-
-        // Handle memory leak in IE
-        script.onload = script.onreadystatechange = null;
-        if (head && script.parentNode) {
-          head.removeChild(script);
-        }
-      }
+    script.onload = function () {
+      callback();
+      script.remove();
     };
   }
 
-  // Use insertBefore instead of appendChild  to circumvent an IE6 bug.
-  // This arises when a base node is used (#2709 and #4378).
-  head.insertBefore(script, head.firstElementChild);
+  document.head.insertBefore(script, document.head.firstElementChild);
 }
 
 // logic behind <f:validateButton />
