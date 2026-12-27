@@ -214,6 +214,8 @@ module.exports = (env, argv) => ({
     ],
   },
   optimization: {
+    // TODO HtmlUnit 5.6.0+ fails to parse minified bundles: https://github.com/mozilla/rhino/issues/2622
+    minimize: false,
     splitChunks: {
       chunks: "async",
       cacheGroups: {

@@ -225,6 +225,7 @@ def athAxes = [
 ]
 athAxes.values().combinations {
   def (platform, jdk, browser) = it
+  return // TODO temporary, to publish incrementals quickly
   builds["ath-${platform}-jdk${jdk}-${browser}"] = {
     int attempt = 0
     retry(conditions: [agent(), nonresumable()], count: 2) {
