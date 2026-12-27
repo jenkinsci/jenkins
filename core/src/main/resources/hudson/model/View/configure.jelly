@@ -32,7 +32,7 @@ THE SOFTWARE.
 
     <l:breadcrumb title="${title}" />
 
-    <l:main-panel>
+    <l:main-panel width="narrow">
       <l:app-bar title="${title}" />
 
       <!-- to make the form field binding work -->
@@ -66,8 +66,11 @@ THE SOFTWARE.
           </f:entry>
         </f:section>
 
-        <f:saveApplyBar/>
+        <f:bottomButtonBar>
+          <f:submit value="${%Save}" />
+        </f:bottomButtonBar>
       </f:form>
+      <st:adjunct includes="lib.form.confirm" />
     </l:main-panel>
   </l:layout>
 </j:jelly>
