@@ -4,6 +4,7 @@ import Search from "@/api/search";
 function isExternal(url) {
   return (
     /^https?:\/\//.test(url ?? "") &&
+    URL.canParse(url) &&
     new URL(url).origin !== window.location.origin
   );
 }

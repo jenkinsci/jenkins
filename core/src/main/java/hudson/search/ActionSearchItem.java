@@ -37,7 +37,7 @@ record ActionSearchItem(Action action, String name, @CheckForNull String link) i
         return actions.stream()
                 .filter(action -> matcher.matches(action.getDisplayName()))
                 .filter(MenuActions::isShownInMenu)
-                .filter(action -> !(getPrimaryEvent(action) instanceof DropdownEvent))
+                .filter(ActionSearchItem::isRunnable)
                 .limit(MAX_ACTIONS)
                 .map(action -> new ActionSearchItem(action, Util.fixNull(action.getDisplayName()).trim(), getLink(action)))
                 .toList();
@@ -80,6 +80,14 @@ record ActionSearchItem(Action action, String name, @CheckForNull String link) i
 
     private static boolean isAbsolute(String url) {
         return url.startsWith("http://") || url.startsWith("https://");
+    }
+
+    private static boolean isRunnable(Action action) {
+        Event event = getPrimaryEvent(action);
+        if (event instanceof LinkEvent linkEvent) {
+            return linkEvent.getUrl() != null;
+        }
+        return !(event instanceof DropdownEvent);
     }
 
     private static Event getPrimaryEvent(Action action) {

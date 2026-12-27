@@ -232,26 +232,27 @@ function init() {
     const scope = scopes[scopes.length - 1];
     const request = ++latestRequest;
     const showHelp = !scope && query.length === 0;
+    const rootActions = scope
+      ? Promise.resolve([])
+      : JenkinsSearchSource.execute(query, rootScope).catch(() => []);
     let results;
 
     if (showHelp) {
-      results = JenkinsSearchSource.execute("", rootScope)
-        .catch(() => [])
-        .then((actions) =>
-          actions.concat(
-            LinkResult({
-              icon: Symbols.HELP,
-              type: "symbol",
-              label: i18n.dataset.getHelp,
-              url: document.querySelector("body").dataset.searchHelpUrl,
-              isExternal: true,
-              group: actions.length > 0 ? i18n.dataset.help : null,
-            }),
-          ),
-        );
+      results = rootActions.then((actions) =>
+        actions.concat(
+          LinkResult({
+            icon: Symbols.HELP,
+            type: "symbol",
+            label: i18n.dataset.getHelp,
+            url: document.querySelector("body").dataset.searchHelpUrl,
+            isExternal: true,
+            group: actions.length > 0 ? i18n.dataset.help : null,
+          }),
+        ),
+      );
     } else {
       results = Promise.all(
-        datasources.map((ds) => ds.execute(query, scope)),
+        datasources.map((ds) => ds.execute(query, scope)).concat(rootActions),
       ).then((e) => e.flat());
     }
 
@@ -310,11 +311,10 @@ function init() {
 
         const rendered = searchResults.querySelectorAll(resultSelector);
         const restored = highlightOnRender
-          ? Array.from(rendered).findIndex(
-              (element) =>
-                withTrailingSlash(renderedResults.get(element).url) ===
-                highlightOnRender,
-            )
+          ? Array.from(rendered).findIndex((element) => {
+              const url = renderedResults.get(element).url;
+              return url && withTrailingSlash(url) === highlightOnRender;
+            })
           : -1;
         const index = Math.max(restored, 0);
         if (rendered[index]) {

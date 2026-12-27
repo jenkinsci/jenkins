@@ -10,7 +10,7 @@ runner.hidden = true;
  * @param {string} baseUrl - the URL relative links resolve against
  */
 export function runAction(menuItem, baseUrl) {
-  const scriptUrl = menuItem.event?.javascriptUrl;
+  const scriptUrl = (menuItem.event?.event ?? menuItem.event)?.javascriptUrl;
   const pendingScript =
     scriptUrl && !document.querySelector(`script[src="${scriptUrl}"]`);
 
