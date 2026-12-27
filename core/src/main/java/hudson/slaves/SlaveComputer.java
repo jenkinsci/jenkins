@@ -84,7 +84,7 @@ import jenkins.model.Jenkins;
 import jenkins.security.ChannelConfigurator;
 import jenkins.security.MasterToSlaveCallable;
 import jenkins.slaves.EncryptedSlaveAgentJnlpFile;
-import jenkins.slaves.JnlpAgentReceiver;
+import jenkins.slaves.InboundAgentSecretStore;
 import jenkins.slaves.RemotingVersionInfo;
 import jenkins.slaves.systemInfo.SlaveSystemInfo;
 import jenkins.util.Listeners;
@@ -97,6 +97,7 @@ import org.kohsuke.accmod.restrictions.DoNotUse;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.HttpRedirect;
 import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.HttpResponses;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
@@ -185,7 +186,22 @@ public class SlaveComputer extends Computer {
      * @since 1.498
      */
     public String getJnlpMac() {
-        return JnlpAgentReceiver.SLAVE_SECRET.mac(getName());
+        return InboundAgentSecretStore.get().getSecret(getName());
+    }
+
+    /**
+     * Rotates the inbound agent connection secret and disconnects any active connection.
+     */
+    @RequirePOST
+    @Restricted(NoExternalUse.class)
+    public HttpResponse doRotateInboundSecret() throws IOException {
+        checkPermission(CONFIGURE);
+        if (!(getDelegatedLauncher() instanceof JNLPLauncher)) {
+            throw HttpResponses.errorWithoutStack(400, "Secret rotation is only supported for inbound agents");
+        }
+        InboundAgentSecretStore.get().rotate(getName());
+        disconnect(OfflineCause.create(Messages._SlaveComputer_InboundSecretRotated()));
+        return HttpResponses.redirectToDot();
     }
 
     /**
