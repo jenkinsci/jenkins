@@ -52,6 +52,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.Serializable;
 import java.lang.ref.WeakReference;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -354,10 +355,13 @@ public class Fingerprinter extends Recorder implements Serializable, DependencyD
         }
     }
 
-    @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN",
-            justification = "The paths are relative paths obtained from scanning the build workspace, not direct user input")
     private static Record createRecord(File baseDir, String relativePath, long buildTimestamp) throws IOException {
-        File file = new File(baseDir, relativePath);
+        Path base = baseDir.toPath().toAbsolutePath().normalize();
+        Path path = base.resolve(relativePath).normalize();
+        if (!path.startsWith(base) || path.equals(base)) {
+            throw new IOException("Fingerprint path is outside the workspace: " + relativePath);
+        }
+        File file = path.toFile();
 
         // consider the file to be produced by this build only if the timestamp
         // is newer than when the build has started.
