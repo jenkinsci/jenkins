@@ -544,7 +544,7 @@ public final class CronTab {
         }
 
         int daysOfMonth = 0;
-        for (int i = 1; i < 31; i++) {
+        for (int i = 1; i <= 31; i++) {
             if (checkBits(bits[2], i)) {
                 daysOfMonth++;
             }
