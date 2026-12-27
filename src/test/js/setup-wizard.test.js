@@ -1,0 +1,677 @@
+/*
+ * The MIT License
+ *
+ * Copyright (c) 2026, Jenkins project contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+import translationsSource from "../../../core/src/main/resources/jenkins/install/pluginSetupWizard.properties?raw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Bootstrap's scrollspy needs jQuery functions that jQuery 4 doesn't have
+vi.mock("@/plugin-setup-wizard/bootstrap-detached", () => ({
+  enhanceJQueryWithBootstrap: ($) => {
+    $.fn.scrollspy = () => {};
+    return $;
+  },
+}));
+
+const TRANSLATIONS = Object.fromEntries(
+  translationsSource
+    .replace(/\\\n/g, "")
+    .split("\n")
+    .filter((line) => /^\w+=/.test(line))
+    .map((line) => [
+      line.slice(0, line.indexOf("=")),
+      line.slice(line.indexOf("=") + 1),
+    ]),
+);
+
+const CATEGORIES = [
+  {
+    category: "Build Features",
+    plugins: [
+      { name: "ant", suggested: true },
+      { name: "timestamper", suggested: true },
+    ],
+  },
+  { category: "Source Code Management", plugins: [{ name: "git" }] },
+];
+
+const PLUGINS = [
+  {
+    name: "ant",
+    title: "Ant",
+    excerpt: "Adds <b>Apache Ant</b> support",
+    website: "https://plugins.jenkins.io/ant",
+    dependencies: { structs: "1.0" },
+  },
+  {
+    name: "timestamper",
+    title: "Timestamper",
+    excerpt: "Adds timestamps",
+    neededDependencies: [],
+  },
+  {
+    name: "git",
+    title: "Git <SCM>",
+    excerpt: "Integrates Git",
+    dependencies: {},
+    neededDependencies: [{ name: "structs" }],
+  },
+  {
+    name: "structs",
+    title: "Structs",
+    excerpt: "Library",
+    website: "https://plugins.jenkins.io/structs",
+  },
+];
+
+const ok = (data) => ({ status: "ok", data });
+const fail = (status, body = "") => ({ httpStatus: status, body });
+
+let routes;
+let requests;
+let goTo;
+let latency;
+
+/** Starts the wizard against a fake server, on which `overrides` replace the default responses. */
+async function start(overrides = {}) {
+  routes = {
+    "/i18n/resourceBundle": ok(TRANSLATIONS),
+    "/updateCenter/connectionStatus": ok({ updatesite: "OK", internet: "OK" }),
+    "/setupWizard/platformPluginList": ok(CATEGORIES),
+    "/updateCenter/installStatus": ok({ state: "NEW", jobs: [] }),
+    "/updateCenter/incompleteInstallStatus": ok({}),
+    "/pluginManager/plugins": ok(PLUGINS),
+    "/pluginManager/installPlugins": ok({ correlationId: "1" }),
+    "/pluginManager/installPluginsDone": ok({}),
+    "/setupWizard/restartStatus": ok({
+      restartRequired: false,
+      restartSupported: true,
+    }),
+    "/setupWizard/completeInstall": ok({}),
+    "/updateCenter/safeRestart": ok({}),
+    ...overrides,
+  };
+  vi.resetModules();
+  const jenkins = (await import("@/util/jenkins")).default;
+  goTo = vi.spyOn(jenkins, "goTo").mockImplementation(() => {});
+  await import("@/pluginSetupWizard");
+}
+
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => Array.from(document.querySelectorAll(selector));
+const names = (selector) => $$(selector).map((e) => e.id.replace("row-", ""));
+const posted = (path) => requests.filter((r) => r.path === path);
+const installed = () =>
+  posted("/pluginManager/installPlugins").map((r) => JSON.parse(r.body));
+
+async function shown(selector) {
+  return vi.waitFor(
+    () => {
+      const element = $(selector);
+      expect(element, selector).not.toBeNull();
+      return element;
+    },
+    { timeout: 3000, interval: 10 },
+  );
+}
+
+async function click(selector) {
+  (await shown(selector)).click();
+}
+
+async function customize() {
+  await start();
+  await click(".install-custom");
+  await shown(".plugin-list .plugin");
+}
+
+function search(text) {
+  const box = $("input[name=searchbox]");
+  box.value = text;
+  box.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+}
+
+/** Gives a wizard frame a loaded page with a form, as the server would. */
+async function loadFrame(selector, fields) {
+  const frame = await shown(selector);
+  const page = frame.contentDocument;
+  page.open();
+  page.write(
+    `<html><body><form>${fields}<input type="hidden" name="json" value="{}"></form></body></html>`,
+  );
+  page.close();
+  frame.contentWindow.buildFormTree = () => true;
+  frame.contentWindow.crumb = { fieldName: "Jenkins-Crumb", value: "frame" };
+  frame.dispatchEvent(new Event("load"));
+  return frame;
+}
+
+const ROOT_URL_FIELD = `<table><tbody><tr>
+  <td><input name="rootUrl" value="nonsense"><div class="error-panel"></div></td>
+</tr></tbody></table>`;
+
+describe("setup wizard", () => {
+  beforeEach(() => {
+    requests = [];
+    latency = 20;
+    document.head.dataset.rooturl = "/jenkins";
+    document.body.dataset.version = "2.600";
+    document.body.innerHTML =
+      "<div class='plugin-setup-wizard-container'></div>";
+    window.defaultUpdateSiteId = "default";
+    window.setupWizardExtensions = [];
+    window.crumb = {
+      fieldName: "Jenkins-Crumb",
+      value: "page",
+      init: vi.fn(),
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, options) => {
+        const path = url.replace("/jenkins", "").replace(/\?.*/, "");
+        requests.push({ path, url, body: options.body });
+        await new Promise((resolve) => setTimeout(resolve, latency));
+        let response = routes[path];
+        if (typeof response === "function") {
+          response = response();
+        }
+        if (response === undefined) {
+          throw new Error("Unexpected request to " + url);
+        }
+        const httpStatus = response.httpStatus || 200;
+        return {
+          ok: httpStatus < 400,
+          status: httpStatus,
+          statusText: "HTTP " + httpStatus,
+          text: async () => response.body ?? JSON.stringify(response),
+        };
+      }),
+    );
+  });
+
+  afterEach(() => {
+    // stops the wizard from polling into the next test
+    routes = {};
+    document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+  });
+
+  describe("starting", () => {
+    it("offers suggested and custom plugins", async () => {
+      await start();
+
+      await shown(".install-recommended");
+      expect($(".install-custom")).not.toBeNull();
+      expect($(".jenkins-version").textContent).toContain("2.600");
+    });
+
+    it("waits for the connection check to finish", async () => {
+      const states = ["CHECKING", "OK"];
+      await start({
+        "/updateCenter/connectionStatus": () =>
+          ok({ updatesite: states.shift(), internet: "SKIPPED" }),
+      });
+
+      await shown(".install-recommended");
+      expect(states).toEqual([]);
+    });
+
+    it("shows an error when Jenkins can't be reached", async () => {
+      await start({ "/pluginManager/plugins": fail(500) });
+      await click(".install-custom");
+
+      await shown("#error-message");
+      expect($("#error-message").textContent).toContain("HTTP 500");
+      await click(".start-over");
+      expect(goTo).toHaveBeenCalledWith("/");
+    });
+
+    it("goes to the login page when the session has ended", async () => {
+      await start({ "/updateCenter/connectionStatus": fail(403) });
+
+      await vi.waitFor(() => expect(goTo).toHaveBeenCalledWith("/login"));
+    });
+  });
+
+  describe("offline", () => {
+    const offline = {
+      "/updateCenter/connectionStatus": ok({
+        updatesite: "ERROR",
+        internet: "ERROR",
+      }),
+    };
+
+    it("can skip installing plugins", async () => {
+      await start(offline);
+      await click(".skip-plugin-installs");
+
+      await vi.waitFor(() =>
+        expect(installed()).toEqual([
+          expect.objectContaining({ dynamicLoad: true, plugins: [] }),
+        ]),
+      );
+    });
+
+    it("can configure a proxy", async () => {
+      await start({
+        ...offline,
+        "/pluginManager/proxyConfigure": { body: "<html></html>" },
+      });
+      await click(".show-proxy-config");
+      expect((await shown(".save-proxy-config")).disabled).toBe(true);
+
+      await loadFrame("iframe", "<input name='name' value='proxy.example'>");
+      expect($(".save-proxy-config").disabled).toBe(false);
+      await click(".save-proxy-config");
+
+      await vi.waitFor(() => expect(goTo).toHaveBeenCalledWith("/"));
+      expect(posted("/pluginManager/proxyConfigure")[0].body).toContain(
+        "name=proxy.example",
+      );
+    });
+  });
+
+  describe("installing", () => {
+    const status = (state, statuses) =>
+      ok({
+        state,
+        jobs: Object.entries(statuses).map(([name, installStatus]) => ({
+          name,
+          title: PLUGINS.find((p) => p.name === name).title,
+          installStatus,
+          correlationId: name === "structs" ? undefined : "1",
+        })),
+      });
+
+    it("shows progress and then the first user form", async () => {
+      await start();
+      await shown(".install-recommended");
+      routes["/updateCenter/installStatus"] = status(
+        "INITIAL_PLUGINS_INSTALLING",
+        { structs: "Success", ant: "Installing", timestamper: "Pending" },
+      );
+      await click(".install-recommended");
+
+      await shown("#installing-ant.installing");
+      expect(installed()[0].plugins).toEqual(["ant", "timestamper"]);
+      expect($("#installing-timestamper.pending")).not.toBeNull();
+      expect($(".progress-bar").style.width).toMatch(/^33\.3/);
+      expect($$(".install-text .dependent").map((e) => e.textContent)).toEqual([
+        "Structs",
+      ]);
+      expect($$(".install-text .selected").map((e) => e.textContent)).toEqual([
+        "Ant",
+      ]);
+
+      routes["/updateCenter/installStatus"] = status("CREATE_ADMIN_USER", {
+        structs: "Success",
+        ant: "Success",
+        timestamper: "SuccessButRequiresRestart",
+      });
+      await shown("#setup-first-user");
+    });
+
+    it("picks up an installation that is already running", async () => {
+      await start({
+        "/updateCenter/installStatus": status("INITIAL_PLUGINS_INSTALLING", {
+          structs: "Success",
+          git: "Installing",
+        }),
+      });
+
+      await shown("#installing-git.installing");
+      expect($("#installing-structs")).toBeNull();
+      expect(installed()).toEqual([]);
+    });
+
+    describe("with failures", () => {
+      beforeEach(async () => {
+        await start();
+        await shown(".install-recommended");
+        routes["/updateCenter/installStatus"] = status(
+          "INITIAL_PLUGINS_INSTALLING",
+          { ant: "Success", timestamper: "Failure" },
+        );
+        await click(".install-recommended");
+        await shown(".modal-footer .retry-failed-plugins");
+      });
+
+      it("retries only the plugins that failed", async () => {
+        expect($("[data-name=timestamper].fail")).not.toBeNull();
+        await click(".modal-footer .retry-failed-plugins");
+
+        await vi.waitFor(() => expect(installed()).toHaveLength(2));
+        expect(installed()[1].plugins).toEqual(["timestamper"]);
+      });
+
+      it("can continue without them", async () => {
+        routes["/updateCenter/installStatus"] = status("CREATE_ADMIN_USER", {});
+        await click(".modal-footer .continue-with-failed-plugins");
+
+        await shown("#setup-first-user");
+        expect(posted("/pluginManager/installPluginsDone")).toHaveLength(1);
+      });
+    });
+
+    it("resumes an installation that a restart interrupted", async () => {
+      await start({
+        "/updateCenter/incompleteInstallStatus": ok({
+          ant: "Success",
+          git: "Installing",
+          unknown: "Pending",
+        }),
+      });
+
+      await shown("[data-name=git].pending");
+      expect($("[data-name=ant].success")).not.toBeNull();
+      await click(".resume-installation");
+
+      await vi.waitFor(() => expect(installed()).toHaveLength(1));
+      expect(installed()[0].plugins).toEqual(["git"]);
+    });
+  });
+
+  describe("choosing plugins", () => {
+    beforeEach(customize);
+
+    const matches = () => names(".plugin.match");
+    const count = () => $("#plugin-selected-info").textContent.trim();
+
+    it("lists the plugins by category", () => {
+      expect($$(".select-category").map((e) => e.textContent)).toEqual([
+        "Build Features",
+        "Source Code Management",
+      ]);
+      expect(names(".plugin")).toEqual(["ant", "timestamper", "git"]);
+      expect(names(".plugin.selected")).toEqual(["ant", "timestamper"]);
+      expect($("#Build_Features").textContent).toBe("Build Features (2/2)");
+      expect(count()).toContain("(2/3)");
+    });
+
+    it("escapes plugin names but keeps the markup of excerpts", () => {
+      expect($("#row-git .title").textContent).toContain("Git <SCM>");
+      expect($("#row-ant .description b").textContent).toBe("Apache Ant");
+    });
+
+    it("installs the plugins that are ticked", async () => {
+      $("#chk-git").click();
+      expect(names(".plugin.selected")).toEqual(["ant", "timestamper", "git"]);
+      expect($("#Source_Code_Management").textContent).toContain("(1/1)");
+      $("#chk-ant").click();
+      expect(count()).toContain("(2/3)");
+
+      await click(".install-selected");
+      await vi.waitFor(() => expect(installed()).toHaveLength(1));
+      expect(installed()[0].plugins).toEqual(["timestamper", "git"]);
+    });
+
+    it("selects all, none or the suggested plugins", () => {
+      $(".plugin-select-all").click();
+      expect(count()).toContain("(3/3)");
+      $(".plugin-select-none").click();
+      expect(count()).toContain("(0/3)");
+      $(".plugin-select-recommended").click();
+      expect(names(".plugin.selected")).toEqual(["ant", "timestamper"]);
+    });
+
+    it("searches titles and descriptions", () => {
+      search("ADDS");
+      expect($(".plugin-list").classList).toContain("searching");
+      expect(matches()).toEqual(["ant", "timestamper"]);
+      expect($$("h2.match").map((e) => e.id)).toEqual(["Build_Features"]);
+
+      search("apache");
+      expect(matches()).toEqual(["ant"]);
+
+      $(".clear-search").click();
+      expect($("input[name=searchbox]").value).toBe("");
+      expect($(".plugin-list").classList).not.toContain("searching");
+    });
+
+    it("keeps the search after ticking a plugin", () => {
+      search("git");
+      $("#chk-git").click();
+      expect(matches()).toEqual(["git"]);
+      expect($("#row-git").classList).toContain("selected");
+    });
+
+    it("shows only the selected plugins on request", () => {
+      $(".plugin-show-selected").click();
+      expect(matches()).toEqual(["ant", "timestamper"]);
+      $(".plugin-show-selected").click();
+      expect($(".plugin-list").classList).not.toContain("searching");
+    });
+
+    it("shows the dependencies of a plugin without ticking it", () => {
+      expect($("#row-timestamper .toggle-dependency-list")).toBeNull();
+      const toggle = $("#row-git .toggle-dependency-list");
+      expect(toggle.textContent.trim()).toBe("1");
+      expect($("#row-git .dep").textContent.trim()).toBe("Structs");
+
+      toggle.click();
+      expect($("#row-git").classList).toContain("show-dependencies");
+      expect($("#chk-git").checked).toBe(false);
+
+      // stays open when the row is updated
+      $("#chk-git").click();
+      expect($("#row-git").classList).toContain("show-dependencies");
+      $("#row-git .toggle-dependency-list").click();
+      expect($("#row-git").classList).not.toContain("show-dependencies");
+    });
+
+    it("goes back to the welcome panel", async () => {
+      $(".install-home").click();
+      await shown(".install-recommended");
+    });
+  });
+
+  describe("first user", () => {
+    const installStatus = { state: "CREATE_ADMIN_USER", jobs: [] };
+    const fields = "<input name='username' value='alice'>";
+
+    beforeEach(async () => {
+      await start({ "/updateCenter/installStatus": ok({ ...installStatus }) });
+    });
+
+    it("saves the user and moves to the next step", async () => {
+      routes["/setupWizard/createAdminUser"] = ok({
+        crumbRequestField: "Jenkins-Crumb",
+        crumb: "new",
+      });
+      expect((await shown(".save-first-user")).disabled).toBe(true);
+      await loadFrame("#setup-first-user", fields);
+      routes["/updateCenter/installStatus"] = ok({
+        state: "CONFIGURE_INSTANCE",
+        jobs: [],
+      });
+      await click(".save-first-user");
+
+      await shown("#setup-configure-instance");
+      const [request] = posted("/setupWizard/createAdminUser");
+      expect(request.body).toContain("username=alice");
+      expect(request.body).toContain("json=%7B%7D");
+      expect(window.crumb.init).toHaveBeenCalledWith("Jenkins-Crumb", "new");
+    });
+
+    it("shows the form again when the server rejects it", async () => {
+      routes["/setupWizard/createAdminUser"] = fail(
+        422,
+        "<html><body class='x'><header>Header</header><div id='page-body'><div id='main-panel'><p>Costs</p></div></div></body></html>",
+      );
+      const frame = await loadFrame("#setup-first-user", fields);
+      await click(".save-first-user");
+
+      await vi.waitFor(() =>
+        expect(frame.contentDocument.body.textContent).toContain("Costs"),
+      );
+      expect(frame.contentDocument.body.textContent).not.toContain("Header");
+      expect($(".save-first-user").disabled).toBe(false);
+    });
+
+    it("can be skipped, and asks for the URL if there is none", async () => {
+      routes["/api/json"] = { url: null };
+      await loadFrame("#setup-first-user", fields);
+      await click(".skip-first-user");
+
+      await shown("#setup-configure-instance");
+    });
+
+    it("can be skipped, and finishes if there is a URL", async () => {
+      routes["/api/json"] = { url: "https://jenkins.example/" };
+      await loadFrame("#setup-first-user", fields);
+      await click(".skip-first-user");
+
+      await shown(".install-done");
+      expect($(".modal-body").textContent).toContain(
+        "You have skipped the setup of an admin user",
+      );
+    });
+  });
+
+  describe("instance configuration", () => {
+    beforeEach(async () => {
+      await start({
+        "/updateCenter/installStatus": ok({
+          state: "CONFIGURE_INSTANCE",
+          jobs: [],
+        }),
+      });
+    });
+
+    it("saves the URL and moves to the next step", async () => {
+      routes["/setupWizard/configureInstance"] = ok({});
+      await loadFrame("#setup-configure-instance", ROOT_URL_FIELD);
+      routes["/updateCenter/installStatus"] = ok({
+        state: "RUNNING",
+        jobs: [],
+      });
+      await click(".save-configure-instance");
+
+      await shown(".install-done");
+    });
+
+    it("shows errors next to the fields", async () => {
+      routes["/setupWizard/configureInstance"] = {
+        status: "error",
+        data: { rootUrl: "Not a URL" },
+      };
+      const frame = await loadFrame(
+        "#setup-configure-instance",
+        ROOT_URL_FIELD,
+      );
+      await click(".save-configure-instance");
+
+      await vi.waitFor(() =>
+        expect(
+          frame.contentDocument.querySelector(".error-panel").textContent,
+        ).toBe("Not a URL"),
+      );
+      expect($(".save-configure-instance").disabled).toBe(false);
+    });
+
+    it("can be skipped", async () => {
+      await loadFrame("#setup-configure-instance", ROOT_URL_FIELD);
+      await click(".skip-configure-instance");
+
+      await shown(".install-done");
+      expect($(".modal-body").textContent).toContain(
+        "You have skipped the configuration of the Jenkins URL",
+      );
+    });
+  });
+
+  describe("finishing", () => {
+    const running = {
+      "/updateCenter/installStatus": ok({ state: "RUNNING", jobs: [] }),
+    };
+
+    it("completes the setup", async () => {
+      await start(running);
+      await click(".install-done");
+
+      await vi.waitFor(() => expect(goTo).toHaveBeenCalledWith("/"));
+      expect(posted("/setupWizard/completeInstall")).toHaveLength(1);
+    });
+
+    it("restarts Jenkins and waits for it to come back", async () => {
+      await start({
+        ...running,
+        "/setupWizard/restartStatus": ok({
+          restartRequired: true,
+          restartSupported: true,
+        }),
+      });
+      const restart = await shown(".install-done-restart");
+      const responses = [fail(503), ok({ restartRequired: false })];
+      routes["/setupWizard/restartStatus"] = () => responses.shift();
+      restart.click();
+
+      await vi.waitFor(() => expect(goTo).toHaveBeenCalledWith("/"), {
+        timeout: 3000,
+      });
+      expect(posted("/updateCenter/safeRestart")).toHaveLength(1);
+      expect(responses).toEqual([]);
+    });
+
+    it("asks for a manual restart when it can't restart itself", async () => {
+      await start({
+        ...running,
+        "/setupWizard/restartStatus": ok({
+          restartRequired: true,
+          restartSupported: false,
+        }),
+      });
+
+      await vi.waitFor(() =>
+        expect($(".modal-body")?.textContent).toContain(
+          "does not support an automated restart",
+        ),
+      );
+      expect($(".install-done, .install-done-restart")).toBeNull();
+    });
+  });
+
+  describe("extensions", () => {
+    it("can add states, actions and translations", async () => {
+      const action = vi.fn();
+      window.setupWizardExtensions.push((wizard) => {
+        const panel = ({ translations, baseUrl, name }) =>
+          `<div class="modal-body"><a href="#" class="custom">${translations.title} ${baseUrl()} ${name}</a></div>`;
+        wizard.addStateHandlers({
+          CUSTOM: () => wizard.setPanel(panel, { name: "extension" }),
+        });
+        wizard.addActions({ ".custom": action });
+        wizard.translationOverride((translations) => {
+          translations.title = "Hello";
+        });
+      });
+      await start({
+        "/updateCenter/installStatus": ok({ state: "CUSTOM", jobs: [] }),
+      });
+
+      await click(".custom");
+      expect($(".custom").textContent).toBe("Hello /jenkins extension");
+      expect(action).toHaveBeenCalledTimes(1);
+    });
+  });
+});
