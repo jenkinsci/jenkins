@@ -553,12 +553,6 @@ export function initQueueOverview(root, options = {}) {
       );
     });
 
-    // Whether the queue is too long to be sent whole, so that searches go to the server. A search keeps it so
-    // until it is cleared, as its results say nothing about the rest of the queue.
-    if (!state.serverQuery) {
-      state.truncated = summary.queued > data.queue.length;
-    }
-
     // Nothing below the totals moves while the mouse is over a list, so that a click lands on what was aimed
     // at. The sections are stacked, so showing, hiding or changing any of them would move the others.
     if (fromRefresh && held.size > 0) {
@@ -741,23 +735,35 @@ export function initQueueOverview(root, options = {}) {
         if (!response.ok) {
           throw new Error("HTTP " + response.status);
         }
-        return response.json().then((data) => {
-          if (current()) {
-            state.etag = response.headers.get("ETag");
-          }
-          return data;
-        });
+        return response.json().then((data) => ({
+          data,
+          etag: response.headers.get("ETag"),
+        }));
       })
-      .then((data) => {
+      .then((result) => {
         if (!current()) {
           return;
         }
         state.failures = 0;
         els.error.hidden = true;
-        if (data) {
+        if (result) {
+          const { data, etag } = result;
+          // Only an unfiltered response tells us whether the whole queue fits.
+          if (!serverQuery) {
+            state.truncated = data.summary.queued > data.queue.length;
+            // A search or filter may already be active when the first page arrives.
+            if (
+              state.truncated &&
+              !state.stopped &&
+              (state.query.trim() || state.queueFilter !== "all")
+            ) {
+              return refresh();
+            }
+          }
           // Times in the data are the server's, so measure them against its clock
           state.clockOffset = data.timestamp - (requested + Date.now()) / 2;
           state.data = data;
+          state.etag = etag;
           state.serverQuery = serverQuery;
           render(true);
         }
