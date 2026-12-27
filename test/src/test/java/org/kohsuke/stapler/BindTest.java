@@ -124,7 +124,8 @@ class BindTest {
             assertThat(script.getWebResponse().getContentAsString(), is("varname = makeStaplerProxy('" + j.contextPath
                     + "/the\\'Well\\'Known\\\\\\'Root\\'With\\'Quotes',document.head.dataset.crumbValue,['annotatedJsMethod2','byName2']);"));
         }
-        // The proxy URL keeps the unencoded backslash, which browsers send as a slash, so the adjunct's call cannot reach the action
+        // The page loads the bound script from a URL with an unencoded backslash, which browsers send as a slash,
+        // so varname is not bound to this action and the adjunct's call never reaches it
     }
 
     @Test
