@@ -212,13 +212,13 @@
   }
 
   &--app-bar {
-    --search-bar-height: 2.875rem;
-
     width: 100%;
-    margin-block: -5px;
 
     @media (min-width: breakpoints.$tablet-breakpoint) {
+      --search-bar-height: 2.875rem;
+
       max-width: 45vw;
+      margin-block: -5px;
     }
 
     &::before {

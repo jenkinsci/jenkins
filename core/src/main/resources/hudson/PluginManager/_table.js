@@ -37,6 +37,18 @@ Behaviour.specify("#filter-box", "_table", 0, function (e) {
       }
     });
 
+    const noResults = document.querySelector("#plugins-no-results");
+    if (noResults) {
+      const table = document.querySelector("#plugins");
+      if (table.querySelector("tbody tr:not(.jenkins-hidden)")) {
+        table.classList.remove("jenkins-hidden");
+        noResults.classList.add("jenkins-hidden");
+      } else {
+        table.classList.add("jenkins-hidden");
+        noResults.classList.remove("jenkins-hidden");
+      }
+    }
+
     layoutUpdateCallback.call();
   }
   e.addEventListener("input", () => applyFilter());

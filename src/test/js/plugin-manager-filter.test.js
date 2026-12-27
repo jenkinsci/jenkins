@@ -76,7 +76,8 @@ describe("plugin manager table filter", () => {
           description: "Integrates Jenkins with GIT SCM.",
           categories: ["Build Tools"],
         })}
-      </tbody></table>`;
+      </tbody></table>
+      <div id="plugins-no-results" class="jenkins-hidden"></div>`;
     filterBox = document.getElementById("filter-box");
     loadTable()(filterBox);
   });
@@ -90,6 +91,10 @@ describe("plugin manager table filter", () => {
     return Array.from(document.querySelectorAll("tr.plugin"))
       .filter((row) => !row.classList.contains("jenkins-hidden"))
       .map((row) => row.getAttribute("data-plugin-id"));
+  }
+
+  function isHidden(id) {
+    return document.getElementById(id).classList.contains("jenkins-hidden");
   }
 
   it("shows all plugins when the filter is empty", () => {
@@ -139,5 +144,24 @@ describe("plugin manager table filter", () => {
     expect(visibleIds()).toEqual(["antisamy-markup-formatter"]);
     search("version");
     expect(visibleIds()).toEqual([]);
+  });
+
+  it("shows the table and not the notice when there are results", () => {
+    expect(isHidden("plugins")).toBe(false);
+    expect(isHidden("plugins-no-results")).toBe(true);
+  });
+
+  it("replaces the table with the notice when nothing matches", () => {
+    search("zzz");
+    expect(isHidden("plugins")).toBe(true);
+    expect(isHidden("plugins-no-results")).toBe(false);
+  });
+
+  it("restores the table when a plugin matches again", () => {
+    search("zzz");
+    search("git");
+    expect(visibleIds()).toEqual(["git"]);
+    expect(isHidden("plugins")).toBe(false);
+    expect(isHidden("plugins-no-results")).toBe(true);
   });
 });
