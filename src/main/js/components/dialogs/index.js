@@ -388,11 +388,12 @@ function init() {
     },
   );
 
-  // Open the relevant dialog if the hash is set
+  // Open the relevant dialog if the hash is set. The hash is not used in a CSS selector, since the hash of other
+  // pages might contain characters that are not valid in a selector (e.g., "#tool=cpd&show=all").
   if (window.location.hash) {
-    const element = document.querySelector(
-      ".dialog-" + window.location.hash.substring(1) + "-hash",
-    );
+    const element = document.getElementsByClassName(
+      "dialog-" + window.location.hash.substring(1) + "-hash",
+    )[0];
     if (element) {
       renderOnDemandDialog(
         element.className.match(/dialog-(id\d+)-template/)[1],

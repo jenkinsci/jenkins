@@ -44,7 +44,7 @@ record ActionSearchItem(Action action, String name, @CheckForNull String link) i
                 .filter(action -> !(getPrimaryEvent(action) instanceof DropdownEvent) && MenuActions.isShownInMenu(action))
                 .filter(action -> matcher.matches(action.getDisplayName()))
                 .limit(MAX_ACTIONS)
-                .map(action -> new ActionSearchItem(action, action.getDisplayName().trim(), getLink(action)))
+                .map(action -> new ActionSearchItem(action, Util.fixNull(action.getDisplayName()).trim(), getLink(action)))
                 .toList();
     }
 
