@@ -1,22 +1,4 @@
 #plugins {
-  .jenkins-table__cell--checkbox {
-    padding-block: 0.75rem !important;
-    padding-right: 0 !important;
-
-    .jenkins-checkbox {
-      display: flex;
-    }
-  }
-
-  th:first-of-type[data-sort-disable] {
-    padding-right: 0;
-  }
-
-  th[data-sort-disable] + th,
-  .jenkins-table__cell--checkbox + td {
-    padding-left: 1.125rem;
-  }
-
   .app-plugin-manager__categories {
     display: flex;
     gap: 0.4375rem;

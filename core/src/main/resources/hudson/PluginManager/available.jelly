@@ -75,7 +75,7 @@ THE SOFTWARE.
           <thead>
             <tr>
               <l:isAdmin>
-                <th data-sort-disable="true">
+                <th class="jenkins-table__cell--checkbox" data-sort-disable="true">
                   <span class="jenkins-visually-hidden">${%Install}</span>
                 </th>
               </l:isAdmin>
