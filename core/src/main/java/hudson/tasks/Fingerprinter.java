@@ -354,6 +354,8 @@ public class Fingerprinter extends Recorder implements Serializable, DependencyD
         }
     }
 
+    @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN",
+            justification = "The paths are relative paths obtained from scanning the build workspace, not direct user input")
     private static Record createRecord(File baseDir, String relativePath, long buildTimestamp) throws IOException {
         File file = new File(baseDir, relativePath);
 
