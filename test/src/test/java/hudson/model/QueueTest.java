@@ -1782,6 +1782,17 @@ public class QueueTest {
         upstreamFuture.get().get(30, TimeUnit.SECONDS);
     }
 
+    @Issue("JENKINS-32629")
+    @Test
+    void futureCancelAfterCompletionReturnsFalse() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject();
+        QueueTaskFuture<FreeStyleBuild> f = p.scheduleBuild2(0);
+        r.assertBuildStatusSuccess(f);
+
+        assertFalse(f.cancel(true));
+        assertFalse(f.isCancelled());
+    }
+
     private static final class AsyncTask extends TestTask {
         private final AsynchronousExecution execution;
 

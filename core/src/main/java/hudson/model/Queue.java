@@ -758,20 +758,23 @@ public class Queue extends ResourceController implements Saveable {
     }
 
     /**
-     * Cancel based on the future; not on the task. Cancelling operation based on task never cancels another item
-     * scheduled for the same task.
+     * Cancels the item that owns future.
+     * Unlike cancel(Task), never cancels another item scheduled for the same task.
+     * Items in pendings are not considered.
      *
+     * @param future the future of the item to cancel
      * @return true if the item was waiting, blocked or buildable and was removed.
      *         false if this was no-op.
+     * @since TODO
      */
     @Restricted(NoExternalUse.class)
     public boolean cancel(@NonNull FutureImpl future) {
         lock.lock();
         try { try {
-            LOGGER.log(Level.FINE, "Cancelling item of {0}", future);
             for (Collection<? extends Item> items : List.of(waitingList, blockedProjects, buildables)) {
                 for (Item item : items) {
                     if (item.future == future) {
+                        LOGGER.log(Level.FINE, "Cancelling item#{0}", item.getId());
                         return item.cancel(this);
                     }
                 }

@@ -44,8 +44,6 @@ import jenkins.model.Jenkins;
  * @author Kohsuke Kawaguchi
  */
 public final class FutureImpl extends AsyncFutureImpl<Executable> implements QueueTaskFuture<Executable> {
-    private final Task task;
-
     /**
      * If the computation has started, set to {@link Executor}s that are running the build.
      */
@@ -59,12 +57,6 @@ public final class FutureImpl extends AsyncFutureImpl<Executable> implements Que
     /*package*/ final AsyncFutureImpl<Executable> start = new AsyncFutureImpl<>();
 
     public FutureImpl(Task task) {
-        this.task = task;
-    }
-
-    @Override
-    public String toString() {
-        return super.toString() + '[' + task + ']';
     }
 
     @Override
@@ -81,6 +73,9 @@ public final class FutureImpl extends AsyncFutureImpl<Executable> implements Que
     public boolean cancel(boolean mayInterruptIfRunning) {
         List<Executor> running = new ArrayList<>();
         synchronized (this) {
+            if (isDone()) {
+                return false;
+            }
             running.addAll(executors);
         }
         if (running.isEmpty()) {
@@ -88,6 +83,9 @@ public final class FutureImpl extends AsyncFutureImpl<Executable> implements Que
             // Queue lock must be taken before this monitor
             boolean cancelled = Queue.callWithLock(() -> {
                 synchronized (this) {
+                    if (isDone()) {
+                        return false;
+                    }
                     if (executors.isEmpty()) {
                         return q.cancel(this);
                     }
