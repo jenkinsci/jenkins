@@ -29,7 +29,14 @@ THE SOFTWARE.
     <st:include page="sidepanel.jelly" it="${it.owner}"/>
     <l:breadcrumb title="${it.title}" />
     <l:main-panel>
-      <h1><l:breakable value="${it.title}"/></h1>
+      <div class="jenkins-app-bar">
+        <div class="jenkins-app-bar__content">
+          <h1><l:breakable value="${it.title}"/></h1>
+        </div>
+        <div class="jenkins-app-bar__controls">
+          <st:include page="workspace-controls.jelly" it="${it.owner}" optional="true" />
+        </div>
+      </div>
       <div class="dirTree">
       <!-- parent path -->
         <div class="parentPath">
