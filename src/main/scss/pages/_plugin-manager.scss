@@ -12,7 +12,7 @@
     padding-right: 0;
   }
 
-  th:first-of-type[data-sort-disable] + th,
+  th[data-sort-disable] + th,
   .jenkins-table__cell--checkbox + td {
     padding-left: 1.125rem;
   }
@@ -62,10 +62,6 @@
     content: "";
     display: inline-block;
     width: 24px;
-  }
-
-  tbody > tr > td.details {
-    padding-block: 0.75rem;
   }
 
   .app-plugin-manager__overflow {
