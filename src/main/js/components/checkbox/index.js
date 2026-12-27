@@ -1,16 +1,16 @@
 import behaviorShim from "@/util/behavior-shim";
 
 function clickPreviousInput() {
-  let e = this.previousElementSibling;
-  while (e != null) {
-    if (e.classList.contains("jenkins-radio")) {
-      e = e.querySelector("input");
+  let element = this.previousElementSibling;
+  while (element !== null) {
+    if (element.classList.contains("jenkins-radio")) {
+      element = element.querySelector("input");
     }
-    if (e.tagName == "INPUT") {
-      e.click();
+    if (element.tagName === "INPUT") {
+      element.click();
       break;
     }
-    e = e.previousElementSibling;
+    element = element.previousElementSibling;
   }
 }
 
