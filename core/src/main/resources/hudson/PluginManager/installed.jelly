@@ -91,13 +91,13 @@ THE SOFTWARE.
                   data-plugin-id="${p.shortName}" data-plugin-name="${p.displayName}">
                   <td class="details">
                     <div class="plugin-name success-plugin">
-                      <a href="${p.url}" class="jenkins-table__link" target="_blank" rel="noopener noreferrer">
+                      <a href="${p.url}" target="_blank" rel="noopener noreferrer">
                         <span class="app-plugin-manager__name">${p.updateInfo.displayName?:p.displayName}</span>
-                        <span class="jenkins-label jenkins-label--tertiary" style="margin-left: 1ch;">
-                          <span class="jenkins-visually-hidden">${%Version}</span>
-                          ${p.version}
-                        </span>
                       </a>
+                      <span class="jenkins-label jenkins-label--tertiary" style="margin-left: 1ch;">
+                        <span class="jenkins-visually-hidden">${%Version}</span>
+                        ${p.version}
+                      </span>
                     </div>
                     <j:if test="${p.hasMandatoryDependencies()}">
                       <div class="dependency-list">
