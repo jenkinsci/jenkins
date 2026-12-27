@@ -116,7 +116,7 @@ THE SOFTWARE.
                           <a href="${p.wiki}" rel="noopener noreferrer" target="_blank">
                             <span class="app-plugin-manager__name"><st:out value="${p.displayName}"/></span>
                           </a>
-                          <span class="jenkins-label jenkins-label--tertiary" style="margin-left: 1ch;">
+                          <span class="jenkins-label jenkins-label--tertiary">
                             <span class="jenkins-visually-hidden">${%Version}</span>
                             ${p.version}
                           </span>

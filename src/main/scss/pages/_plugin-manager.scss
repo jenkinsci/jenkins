@@ -19,6 +19,10 @@
     & > div + div {
       margin-block: 0.5rem 0;
     }
+
+    .jenkins-label {
+      margin-left: 0.375rem;
+    }
   }
 
   tr.already-upgraded {
