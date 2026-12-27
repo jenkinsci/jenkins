@@ -30,7 +30,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URL;
 import java.util.Arrays;
+import jenkins.model.Jenkins;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
 import org.junit.jupiter.api.BeforeEach;
@@ -86,6 +89,24 @@ class UpdateCenterPluginInstallTest {
         assertEquals("changelog-history", pluginInstallState.get("name"));
         pluginInstallState = states.getJSONObject(1);
         assertEquals("git", pluginInstallState.get("name"));
+    }
+
+    @Test
+    void installStatusTellsWhyDownloadFailed() throws Exception {
+        UpdateCenter updateCenter = jenkinsRule.jenkins.getUpdateCenter();
+        UpdateSite site = updateCenter.getSite(UpdateCenter.ID_DEFAULT);
+        URL missing = new URI(jenkinsRule.getURL() + "missing.hpi").toURL();
+        updateCenter.addJob(updateCenter.new InstallationJob(site.getPlugin("structs"), site, Jenkins.ANONYMOUS2, true) {
+            @Override
+            protected URL getURL() {
+                return missing;
+            }
+        }).get();
+
+        JSONObject job = jenkinsRule.getJSON("updateCenter/installStatus").getJSONObject()
+                .getJSONObject("data").getJSONArray("jobs").getJSONObject(0);
+        assertEquals("Failure", job.get("installStatus"));
+        assertEquals("Failed to download from " + missing + ". " + Messages.UpdateCenter_DownloadNotFound(), job.get("errorMessage"));
     }
 
     private JSONObject buildInstallPayload(String... plugins) {

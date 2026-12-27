@@ -31,6 +31,10 @@ pluginManager.initialPluginList = function (handler) {
 // Call this to initialize the plugin list
 pluginManager.init = function (handler) {
   pluginManager.initialPluginList(function (initialPluginCategories) {
+    if (this.isError) {
+      handler.call(this);
+      return;
+    }
     plugins = {};
     plugins.names = [];
     plugins.recommendedPlugins = [];
@@ -56,7 +60,7 @@ pluginManager.init = function (handler) {
         }
       }
     }
-    handler();
+    handler.call({ isError: false });
   });
 };
 
@@ -170,6 +174,17 @@ pluginManager.availablePlugins = function (handler) {
       },
     },
   );
+};
+
+/**
+ * Downloads the metadata of the update sites, and calls the handler whether that succeeds or not.
+ */
+pluginManager.checkUpdates = function (handler) {
+  jenkins.post("/pluginManager/checkUpdatesServer", {}, handler, {
+    timeout: 60 * 1000,
+    // also called on success, as the response isn't JSON
+    error: handler,
+  });
 };
 
 pluginManager.availablePluginsSearch = function (query, limit, handler) {

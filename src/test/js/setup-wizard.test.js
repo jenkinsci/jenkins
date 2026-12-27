@@ -254,6 +254,35 @@ describe("setup wizard", () => {
       expect(goTo).toHaveBeenCalledWith("/");
     });
 
+    it("shows an error when the list of plugins can't be loaded", async () => {
+      await start({ "/setupWizard/platformPluginList": fail(500) });
+
+      await shown("#error-message");
+    });
+
+    it("shows an error when the update site has no metadata", async () => {
+      await start({
+        "/pluginManager/plugins": ok([]),
+        "/pluginManager/checkUpdatesServer": { body: "<div/>" },
+      });
+      await click(".install-custom");
+
+      await shown("#error-message");
+      expect(posted("/pluginManager/checkUpdatesServer")).toHaveLength(1);
+    });
+
+    it("continues once the metadata has been downloaded", async () => {
+      await start({
+        "/pluginManager/plugins": ok([]),
+        "/pluginManager/checkUpdatesServer": () => {
+          routes["/pluginManager/plugins"] = ok(PLUGINS);
+          return { body: "<div/>" };
+        },
+      });
+      await click(".install-custom");
+      await shown(".plugin-list");
+    });
+
     it("goes to the login page when the session has ended", async () => {
       await start({ "/updateCenter/connectionStatus": fail(403) });
 
@@ -421,10 +450,23 @@ describe("setup wizard", () => {
 
       it("retries only the plugins that failed", async () => {
         expect($("[data-name=timestamper].fail")).not.toBeNull();
+        routes["/updateCenter/installStatus"] = ok({
+          state: "INITIAL_PLUGINS_INSTALLING",
+          jobs: [
+            { name: "ant", title: "Ant", installStatus: "Success" },
+            { name: "timestamper", installStatus: "Failure" },
+            { name: "timestamper", installStatus: "Installing" },
+          ],
+        });
         await click(".app-setup-wizard__footer .retry-failed-plugins");
 
-        await vi.waitFor(() => expect(installed()).toHaveLength(2));
+        await shown("#installing-timestamper.installing");
+        expect(installed()).toHaveLength(2);
         expect(installed()[1].plugins).toEqual(["timestamper"]);
+        expect($("#installing-ant.success")).not.toBeNull();
+        expect($(".app-setup-wizard__progress-count").textContent).toBe(
+          "1 / 2",
+        );
       });
 
       it("can continue without them", async () => {
@@ -434,6 +476,35 @@ describe("setup wizard", () => {
         await shown("#setup-first-user");
         expect(posted("/pluginManager/installPluginsDone")).toHaveLength(1);
       });
+    });
+
+    it("shows why a dependency failed and what needed it", async () => {
+      await start();
+      await shown(".install-recommended");
+      routes["/updateCenter/installStatus"] = ok({
+        state: "INITIAL_PLUGINS_INSTALLING",
+        jobs: [
+          {
+            name: "structs",
+            title: "Structs",
+            installStatus: "Failure",
+            errorMessage: "Failed to download <structs>",
+          },
+          {
+            name: "ant",
+            title: "Ant",
+            installStatus: "Failure",
+            errorMessage: "Failed to deploy",
+          },
+          { name: "timestamper", installStatus: "Success" },
+        ],
+      });
+      await click(".install-recommended");
+
+      await shown(".retry-failed-plugins");
+      expect($$(".selected-plugin.fail").map(lines)).toEqual([
+        ["Structs", "Failed to download <structs>", "Needed by: Ant"],
+      ]);
     });
 
     it("resumes an installation that a restart interrupted", async () => {

@@ -66,7 +66,8 @@ THE SOFTWARE.
       <h2>${%installWizard_offline_title}</h2>
       <div><j:out value="${%installWizard_offline_message}" /></div>
       <div class="jenkins-buttons-row">
-        <button type="button" class="jenkins-button jenkins-button--primary show-proxy-config">${%installWizard_configureProxy_label}</button>
+        <button type="button" class="jenkins-button jenkins-button--primary start-over">${%installWizard_retry}</button>
+        <button type="button" class="jenkins-button show-proxy-config">${%installWizard_configureProxy_label}</button>
         <button type="button" class="jenkins-button skip-plugin-installs">${%installWizard_skipPluginInstallations}</button>
       </div>
     </div>
@@ -81,6 +82,7 @@ THE SOFTWARE.
         <span data-reason="connection">${%installWizard_error_connection}</span>
         <span data-reason="installation">${%installWizard_error_message}</span>
         <span data-reason="restart">${%installWizard_error_restartNotSupported}</span>
+        <span data-reason="update-site">${%installWizard_error_updateSite}</span>
         <span class="app-setup-wizard__error-details"></span>
       </div>
     </div>
@@ -220,13 +222,23 @@ THE SOFTWARE.
     <div class="app-setup-wizard__body app-setup-wizard__message">
       <h2>${%installWizard_pluginInstallFailure_title}</h2>
       <p>${%installWizard_pluginInstallFailure_message}</p>
-      <div class="app-setup-wizard__plugins"></div>
+      <div class="app-setup-wizard__failures"></div>
     </div>
     <wizard:panelFooter>
       <button type="button" class="jenkins-button jenkins-button--tertiary continue-with-failed-plugins">${%installWizard_continue}</button>
       <button type="button" class="jenkins-button jenkins-button--primary retry-failed-plugins">${%installWizard_retry}</button>
     </wizard:panelFooter>
   </wizard:panel>
+
+  <template id="setup-wizard-failure">
+    <div class="selected-plugin fail">
+      <div>
+        <strong></strong>
+        <div class="app-setup-wizard__failure-reason"></div>
+        <div class="app-setup-wizard__needed-by">${%installWizard_pluginInstallFailure_neededBy}</div>
+      </div>
+    </div>
+  </template>
 
   <wizard:panel id="setup-wizard-incomplete" title="${%installWizard_installIncomplete_title}">
     <div class="app-setup-wizard__body app-setup-wizard__message">

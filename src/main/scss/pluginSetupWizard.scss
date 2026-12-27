@@ -176,6 +176,11 @@
     flex-wrap: wrap;
   }
 
+  // translations with paragraphs of their own
+  div > p {
+    margin-top: 1rem;
+  }
+
   .jenkins-form-item {
     margin: 0;
     max-width: 28rem;
@@ -421,6 +426,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.app-setup-wizard__failure-reason {
+  color: var(--text-color-secondary);
+  overflow-wrap: anywhere;
+}
+
 .app-setup-wizard__plugin-detail {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -434,42 +444,58 @@
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   align-content: start;
   gap: 0.25rem;
+}
 
-  .selected-plugin {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 3rem;
-    padding: 0.25rem 0.5rem;
+.app-setup-wizard .selected-plugin {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0.25rem 0.5rem;
 
-    & > div {
-      min-width: 0;
-    }
+  & > div {
+    min-width: 0;
+  }
+
+  &::before {
+    @include icon("circle");
+
+    color: var(--text-color-secondary);
+  }
+
+  &.pending {
+    color: var(--text-color-secondary);
+  }
+
+  &.installing::before {
+    color: var(--accent-color);
+    mask-image: url("../images/svgs/setupWizard/progress.svg");
+    animation: app-setup-wizard-spin 2s linear infinite;
+  }
+
+  &.success::before {
+    color: var(--success-color);
+    mask-image: url("../images/svgs/setupWizard/check.svg");
+  }
+
+  &.fail::before {
+    color: var(--error-color);
+    mask-image: url("../images/svgs/setupWizard/close.svg");
+  }
+}
+
+.app-setup-wizard__failures {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+
+  .selected-plugin.selected-plugin {
+    align-items: start;
+    gap: 0.75rem;
+    padding: 0;
 
     &::before {
-      @include icon("circle");
-
-      color: var(--text-color-secondary);
-    }
-
-    &.pending {
-      color: var(--text-color-secondary);
-    }
-
-    &.installing::before {
-      color: var(--accent-color);
-      mask-image: url("../images/svgs/setupWizard/progress.svg");
-      animation: app-setup-wizard-spin 2s linear infinite;
-    }
-
-    &.success::before {
-      color: var(--success-color);
-      mask-image: url("../images/svgs/setupWizard/check.svg");
-    }
-
-    &.fail::before {
-      color: var(--error-color);
-      mask-image: url("../images/svgs/setupWizard/close.svg");
+      margin-top: 0.125rem;
     }
   }
 }

@@ -47,25 +47,39 @@ const progressPanel = {
   },
 };
 
-function listInstalled(container, { installing }) {
-  const list = container.querySelector(".app-setup-wizard__plugins");
-  installing.forEach(({ name, title, installStatus }) => {
-    const row = document.createElement("div");
-    row.className = `selected-plugin ${installStatus}`;
-    row.dataset.name = toElementId(name);
-    row.textContent = title;
-    list.append(row);
-  });
-}
-
 const failuresPanel = {
   template: "setup-wizard-failures",
-  fill: listInstalled,
+  fill(container, { causes }) {
+    const list = container.querySelector(".app-setup-wizard__failures");
+    causes.forEach(({ name, title, errorMessage, neededBy }) => {
+      const row = cloneElement("setup-wizard-failure");
+      row.dataset.name = toElementId(name);
+      row.querySelector("strong").textContent = title;
+      row.querySelector(".app-setup-wizard__failure-reason").textContent =
+        errorMessage || "";
+      const needed = row.querySelector(".app-setup-wizard__needed-by");
+      if (neededBy.length > 0) {
+        needed.append(` ${neededBy.join(", ")}`);
+      } else {
+        needed.remove();
+      }
+      list.append(row);
+    });
+  },
 };
 
 const incompletePanel = {
   template: "setup-wizard-incomplete",
-  fill: listInstalled,
+  fill(container, { installing }) {
+    const list = container.querySelector(".app-setup-wizard__plugins");
+    installing.forEach(({ name, title, installStatus }) => {
+      const row = document.createElement("div");
+      row.className = `selected-plugin ${installStatus}`;
+      row.dataset.name = toElementId(name);
+      row.textContent = title;
+      list.append(row);
+    });
+  },
 };
 
 /** Turns a status from the update center, such as SuccessButRequiresRestart, into the class that shows it. */
@@ -86,6 +100,16 @@ function isComplete(installStatus) {
   return ["success", "fail"].includes(toState(installStatus));
 }
 
+/** Gets the last job for each plugin, as the jobs from before a retry are still listed. */
+function latestJobs(jobs) {
+  const latest = new Map();
+  jobs.forEach((job) => {
+    latest.delete(job.name);
+    latest.set(job.name, job);
+  });
+  return Array.from(latest.values());
+}
+
 /**
  * The step that installs the selected plugins.
  */
@@ -99,7 +123,8 @@ export default function createInstallation({
 }) {
   // the selected plugins, with their state as `installStatus`
   let installing = [];
-  let failed = new Set();
+  // the jobs that failed, by the name of the plugin
+  let failed = new Map();
   let resuming = false;
   // the ID of the row that was last scrolled to
   let followed;
@@ -111,16 +136,35 @@ export default function createInstallation({
       .map((plugin) => ({ ...plugin, installStatus: "pending" }));
   }
 
-  function trackFailure({ name, installStatus }) {
-    if (toState(installStatus) === "fail") {
-      failed.add(name);
+  function trackFailure(job) {
+    if (toState(job.installStatus) === "fail") {
+      failed.set(job.name, job);
     } else {
-      failed.delete(name);
+      failed.delete(job.name);
     }
+  }
+
+  /** Gets the plugins that failed by themselves, with the selected plugins that failed because of them. */
+  function failureCauses() {
+    const failedDependencies = (name) =>
+      plugins.dependenciesOf(name).filter((other) => failed.has(other));
+    return Array.from(failed.values())
+      .filter(({ name }) => failedDependencies(name).length === 0)
+      .map((job) => ({
+        ...job,
+        neededBy: installing
+          .filter(({ name }) => failedDependencies(name).includes(job.name))
+          .filter(({ name }) => failed.has(name))
+          .map(({ title }) => title),
+      }));
   }
 
   function install(names) {
     plugins.select(names);
+    startInstalling(names);
+  }
+
+  function startInstalling(names) {
     // an object of its own, so that the progress panel is shown afresh once the installation has started
     panels.setPanel({ ...progressPanel }, { installing: [] });
     pluginManager.installPlugins(
@@ -130,12 +174,12 @@ export default function createInstallation({
   }
 
   function showProgress() {
-    if (failed.size > 0) {
-      panels.setPanel(failuresPanel, { installing });
-      return;
-    }
     if (!resuming) {
       initInstalling();
+    }
+    if (failed.size > 0) {
+      panels.setPanel(failuresPanel, { causes: failureCauses() });
+      return;
     }
     panels.setPanel(progressPanel, { installing });
     setTimeout(updateProgress, POLL_INTERVAL);
@@ -143,7 +187,8 @@ export default function createInstallation({
 
   function updateProgress() {
     pluginManager.installStatus(
-      guard(({ jobs, state }) => {
+      guard(({ jobs: allJobs, state }) => {
+        const jobs = latestJobs(allJobs);
         const complete = jobs.filter(({ installStatus }) =>
           isComplete(installStatus),
         ).length;
@@ -215,16 +260,17 @@ export default function createInstallation({
   }
 
   function retryFailed() {
-    const names = [...failed];
-    failed = new Set();
-    install(names);
+    const names = Array.from(failed.keys());
+    failed = new Map();
+    // the plugins that succeeded stay selected, to show the progress of all of them
+    startInstalling(names);
   }
 
   function continueWithFailed() {
     pluginManager.installPluginsDone(() => {
       pluginManager.installStatus(
         guard(({ state }) => {
-          failed = new Set();
+          failed = new Map();
           showStatePanel(state);
         }),
       );
@@ -247,9 +293,14 @@ export default function createInstallation({
 
     /** Continues to show an installation that was started before the page was loaded. */
     attach(jobs) {
-      // jobs without a correlation ID weren't selected, so they are probably dependencies
+      // jobs without a correlation ID weren't selected, so they are probably dependencies; others are from a retry
+      const correlationId = jobs.find(
+        (job) => job.correlationId,
+      )?.correlationId;
       plugins.select(
-        jobs.filter((job) => job.correlationId).map(({ name }) => name),
+        jobs
+          .filter((job) => correlationId && job.correlationId === correlationId)
+          .map(({ name }) => name),
       );
       jobs.forEach(trackFailure);
     },
