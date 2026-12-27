@@ -19,6 +19,9 @@ class PasswordRunParameterValueTest {
         assertEquals(ppv.hashCode(), ppvSame.hashCode());
         assertNotEquals(ppv, ppvOtherValue);
         assertNotEquals(ppv, ppvOtherName);
+        assertEquals(ppv, ppv);
+        assertNotEquals(ppv, null);
+        assertNotEquals(ppv, new StringParameterValue("ppv", "secret1"));
     }
 
     @Test
@@ -37,6 +40,9 @@ class PasswordRunParameterValueTest {
             assertEquals(rpv.hashCode(), rpvSame.hashCode());
             assertNotEquals(rpv, rpvOtherValue);
             assertNotEquals(rpv, rpvOtherName);
+            assertEquals(rpv, rpv);
+            assertNotEquals(rpv, null);
+            assertNotEquals(rpv, new StringParameterValue("rpv", "job#1"));
         } finally {
             escapeHatch.set(null, original);
         }
