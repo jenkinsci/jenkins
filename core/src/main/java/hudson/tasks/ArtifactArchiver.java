@@ -46,7 +46,9 @@ import hudson.remoting.VirtualChannel;
 import hudson.util.FormValidation;
 import java.io.File;
 import java.io.IOException;
+import java.io.Serializable;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -61,6 +63,7 @@ import java.util.stream.Collectors;
 import jenkins.MasterToSlaveFileCallable;
 import jenkins.model.BuildDiscarder;
 import jenkins.model.Jenkins;
+import jenkins.model.StandardArtifactManager;
 import jenkins.tasks.SimpleBuildStep;
 import jenkins.util.BuildListenerAdapter;
 import jenkins.util.SystemProperties;
@@ -363,33 +366,55 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
      * @return the files that could not be archived and were skipped
      */
     private List<String> archive(Run<?, ?> build, FilePath ws, Launcher launcher, TaskListener listener, Set<String> files) throws IOException, InterruptedException {
+        Map<String, String> artifacts = files.stream().collect(Collectors.toMap(f -> f, f -> f));
         if (!handleUnarchivableArtifacts) {
-            Map<String, String> artifacts = files.stream().collect(Collectors.toMap(f -> f, f -> f));
             build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), artifacts);
             return Collections.emptyList();
         }
-        // Archive one file at a time so that a failure does not discard the files that can be archived.
-        List<String> failed = new ArrayList<>();
-        IOException firstFailure = null;
-        for (String file : files) {
-            try {
-                build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), Collections.singletonMap(file, file));
-            } catch (IOException e) {
-                LOG.log(Level.FINE, "Failed to archive " + file, e);
-                if (firstFailure == null) {
-                    firstFailure = e;
+        try {
+            build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), artifacts);
+            return Collections.emptyList();
+        } catch (IOException e) {
+            // The transfer cannot skip an individual file, so redo it one file at a time to archive
+            // everything that is readable and to report only the files that actually failed.
+            LOG.log(Level.FINE, "Failed to archive " + files.size() + " files at once, retrying file by file", e);
+            List<String> failed = new ArrayList<>();
+            for (String file : files) {
+                deleteArtifact(build, file);
+                try {
+                    build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), Collections.singletonMap(file, file));
+                } catch (IOException e2) {
+                    deleteArtifact(build, file);
+                    LOG.log(Level.FINE, "Failed to archive " + file, e2);
+                    failed.add(file);
+                    listener.getLogger().println(Messages.ArtifactArchiver_ArchiveFailedSkipping(file, describe(e2, ws)));
                 }
-                failed.add(file);
-                listener.getLogger().println(Messages.ArtifactArchiver_ArchiveFailedSkipping(file, describe(e, ws)));
             }
-        }
-        if (!failed.isEmpty()) {
-            addWarning(build, failed, null);
+            if (!failed.isEmpty()) {
+                addWarning(build, failed, null);
+            }
             if (!doNotFailOnUnarchivableArtifacts) {
-                throw firstFailure;
+                throw e;
+            }
+            return failed;
+        }
+    }
+
+    /**
+     * Removes a partially transferred artifact before retrying or after a failure, when using the standard artifact storage.
+     */
+    @SuppressWarnings("deprecation")
+    private void deleteArtifact(Run<?, ?> build, String file) {
+        if (build.getArtifactManager() instanceof StandardArtifactManager) {
+            try {
+                new FilePath(build.getArtifactsDir()).child(file).delete();
+            } catch (IOException e) {
+                LOG.log(Level.FINE, "Failed to delete partial artifact " + file, e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                LOG.log(Level.FINE, "Interrupted while deleting partial artifact " + file, e);
             }
         }
-        return failed;
     }
 
     private void addWarning(Run<?, ?> build, List<String> files, String reason) {
@@ -405,14 +430,12 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
     private void fingerprint(Run<?, ?> build, FilePath ws, TaskListener listener, Set<String> files) throws InterruptedException {
         listener.getLogger().println(Messages.Fingerprinter_Recording());
         Map<String, String> record = new HashMap<>();
-        long buildTimestamp = build.getTimeInMillis();
         try {
-            for (String file : files) {
-                FilePath f = ws.child(file);
-                boolean produced = buildTimestamp <= f.lastModified() + 2000;
-                Fingerprint fp = Jenkins.get().getFingerprintMap().getOrCreate(produced ? build : null, f.getName(), f.digest());
+            for (Map.Entry<String, FingerprintInfo> entry : ws.act(new FindFingerprints(files, build.getTimeInMillis())).entrySet()) {
+                FingerprintInfo info = entry.getValue();
+                Fingerprint fp = Jenkins.get().getFingerprintMap().getOrCreate(info.produced ? build : null, info.name, info.digest);
                 fp.addFor(build);
-                record.put(file, fp.getHashString());
+                record.put(entry.getKey(), fp.getHashString());
             }
         } catch (IOException e) {
             Functions.printStackTrace(e, listener.error(Messages.Fingerprinter_Failed()));
@@ -427,6 +450,52 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
         }
         if (Fingerprinter.enableFingerprintsInDependencyGraph) {
             Jenkins.get().rebuildDependencyGraphAsync();
+        }
+    }
+
+    private static final class FindFingerprints extends MasterToSlaveFileCallable<Map<String, FingerprintInfo>> {
+        private static final long serialVersionUID = 1;
+        private final Set<String> files;
+        private final long buildTimestamp;
+
+        FindFingerprints(Set<String> files, long buildTimestamp) {
+            this.files = new HashSet<>(files);
+            this.buildTimestamp = buildTimestamp;
+        }
+
+        @Override
+        public Map<String, FingerprintInfo> invoke(File baseDir, VirtualChannel channel) throws IOException {
+            Path base = baseDir.toPath().toAbsolutePath().normalize();
+            Map<String, FingerprintInfo> records = new HashMap<>();
+            for (String relativePath : files) {
+                Path path = base.resolve(relativePath).normalize();
+                if (!path.startsWith(base) || path.equals(base)) {
+                    throw new IOException("Fingerprint path is outside the workspace: " + relativePath);
+                }
+                File file = path.toFile();
+                boolean produced = buildTimestamp <= file.lastModified() + 2000;
+                try {
+                    records.put(relativePath, new FingerprintInfo(file.getName(), new FilePath(file).digest(), produced));
+                } catch (IOException e) {
+                    throw new IOException(Messages.Fingerprinter_DigestFailed(file), e);
+                } catch (InterruptedException e) {
+                    throw new IOException(Messages.Fingerprinter_Aborted(), e);
+                }
+            }
+            return records;
+        }
+    }
+
+    private static final class FingerprintInfo implements Serializable {
+        private static final long serialVersionUID = 1;
+        private final String name;
+        private final String digest;
+        private final boolean produced;
+
+        FingerprintInfo(String name, String digest, boolean produced) {
+            this.name = name;
+            this.digest = digest;
+            this.produced = produced;
         }
     }
 
