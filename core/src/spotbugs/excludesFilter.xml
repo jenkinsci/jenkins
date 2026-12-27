@@ -95,7 +95,6 @@
           <Class name="hudson.model.AbstractProject"/>
           <Class name="hudson.model.Build$BuildExecution"/>
           <Class name="hudson.model.Computer"/>
-          <Class name="hudson.model.Descriptor$HelpRedirect"/>
           <Class name="hudson.model.Descriptor$NewInstanceBindInterceptor"/>
           <Class name="hudson.model.ItemGroupMixIn"/>
           <Class name="hudson.model.Job"/>
@@ -122,7 +121,6 @@
           <Class name="hudson.tools.DownloadFromUrlInstaller$DescriptorImpl"/>
           <Class name="hudson.tools.ToolInstallation"/>
           <Class name="hudson.util.AtomicFileWriter"/>
-          <Class name="hudson.util.DirScanner$Full"/>
           <Class name="hudson.util.KeyedDataStorage"/>
           <Class name="jenkins.fingerprints.FileFingerprintStorage"/>
           <Class name="jenkins.fingerprints.FingerprintStorage"/>

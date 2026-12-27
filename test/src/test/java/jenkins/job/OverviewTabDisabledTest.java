@@ -37,10 +37,8 @@ class OverviewTabDisabledTest {
         j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
                 .grant(Jenkins.ADMINISTER).everywhere().to("alice", "legacy")
                 .grant(Jenkins.READ, Item.READ).everywhere().to("reader"));
-        for (String user : new String[] {"alice", "reader"}) {
-            User.getById(user, true)
-                    .addProperty(new UserExperimentalFlagsProperty(Map.of("new-job-page.flag", "true")));
-        }
+        User.getById("legacy", true)
+                .addProperty(new UserExperimentalFlagsProperty(Map.of("new-job-page.flag", "false")));
     }
 
     /**

@@ -13,7 +13,7 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Displays why the given run was interrupted.
- * @since TODO
+ * @since 2.596
  */
 public class InterruptionDetail extends Detail {
 

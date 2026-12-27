@@ -73,9 +73,9 @@ THE SOFTWARE.
   </issueManagement>
 
   <properties>
-    <revision>2.596</revision>
+    <revision>2.597</revision>
     <changelist>-SNAPSHOT</changelist>
-    <project.build.outputTimestamp>2026-12-15T06:11:10Z</project.build.outputTimestamp>
+    <project.build.outputTimestamp>2026-12-22T06:14:18Z</project.build.outputTimestamp>
 
     <!-- configuration for patch tracker plugin  -->
     <project.patchManagement.system>github</project.patchManagement.system>
@@ -87,7 +87,7 @@ THE SOFTWARE.
     <changelog.url>https://www.jenkins.io/changelog</changelog.url>
 
     <!-- Bundled Remoting version -->
-    <remoting.version>3398.v6017b_7079644</remoting.version>
+    <remoting.version>3403.v9b_0a_97a_ee535</remoting.version>
 
     <spotbugs.effort>Max</spotbugs.effort>
     <spotbugs.threshold>Medium</spotbugs.threshold>

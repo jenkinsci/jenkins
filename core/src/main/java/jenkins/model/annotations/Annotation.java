@@ -44,7 +44,7 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
  * for example to list what is affected or to link to documentation.
  *
  * @see AnnotationFactory
- * @since TODO
+ * @since 2.596
  */
 public abstract class Annotation implements ModelObject, IconSpec {
 

@@ -71,9 +71,9 @@ class AnnotationsTest {
         j = rule;
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
         User.getById("alice", true)
-                .addProperty(new UserExperimentalFlagsProperty(Map.of(
-                        "new-job-page.flag", "true",
-                        "new-build-page.flag", "true")));
+                .addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "true")));
+        User.getById("legacy", true)
+                .addProperty(new UserExperimentalFlagsProperty(Map.of("new-job-page.flag", "false")));
     }
 
     @Test
@@ -198,7 +198,7 @@ class AnnotationsTest {
         FreeStyleBuild b = j.buildAndAssertSuccess(p);
         b.addAction(new Marker());
 
-        try (JenkinsRule.WebClient wc = j.createWebClient().withJavaScriptEnabled(false)) {
+        try (JenkinsRule.WebClient wc = j.createWebClient().withJavaScriptEnabled(false).login("legacy")) {
             for (String url : List.of(p.getUrl(), b.getUrl())) {
                 assertThat(wc.goTo(url).querySelector(".app-annotations"), nullValue());
             }
