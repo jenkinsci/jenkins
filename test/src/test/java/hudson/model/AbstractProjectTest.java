@@ -63,7 +63,6 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.Vector;
 import java.util.concurrent.Future;
@@ -142,8 +141,7 @@ class AbstractProjectTest {
 
         JenkinsRule.WebClient wc = j.createWebClient();
         HtmlPage workspace = wc.getPage(project, "ws/");
-        String wipeOutLabel = ResourceBundle.getBundle("hudson/model/AbstractProject/workspace-controls").getString("Wipe Out Workspace");
-        HtmlAnchor wipeOut = workspace.getAnchorByText(wipeOutLabel);
+        HtmlAnchor wipeOut = workspace.getAnchorByText("Wipe Out Current Workspace");
         assertEquals("true", wipeOut.getAttribute("data-post"));
 
         URL wipeOutUrl = workspace.getFullyQualifiedUrl(wipeOut.getAttribute("data-url"));
@@ -192,8 +190,7 @@ class AbstractProjectTest {
         HtmlPage page = webClient.getPage(j.jenkins.getItem("test0"));
 
         HtmlPage workspace = Actions.clickAction(page, "Workspace");
-        String wipeOutLabel = ResourceBundle.getBundle("hudson/model/AbstractProject/workspace-controls").getString("Wipe Out Workspace");
-        assertFalse(Actions.hasAction(workspace, wipeOutLabel), "shouldn't find a link");
+        assertFalse(Actions.hasAction(workspace, "Wipe Out Current Workspace"), "shouldn't find a link");
     }
 
     /**

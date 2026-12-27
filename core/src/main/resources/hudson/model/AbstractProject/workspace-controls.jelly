@@ -30,10 +30,10 @@ THE SOFTWARE.
       <l:confirmationLink href="${rootURL}/${it.url}doWipeOutWorkspace"
                           class="jenkins-button jenkins-!-destructive-color"
                           post="true"
-                          title="${%wipe.out.confirm}"
+                          title="${%Wipe out this workspace?}"
                           destructive="true">
         <l:icon src="symbol-trash" />
-        ${%Wipe Out Workspace}
+        ${%Wipe Out Current Workspace}
       </l:confirmationLink>
     </l:hasPermission>
   </j:if>
