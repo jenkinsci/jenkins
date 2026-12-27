@@ -58,7 +58,12 @@ import java.util.logging.LogRecord;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
+import jenkins.model.menu.Group;
+import jenkins.model.menu.event.ConfirmationEvent;
+import jenkins.model.menu.event.Event;
+import net.sf.json.JSONNull;
 import net.sf.json.JSONObject;
+import org.jenkins.ui.icon.IconSpec;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -881,5 +886,81 @@ class FunctionsTest {
         assertEquals("3 min", Functions.formatTimeSpanToMinute(3 * 60_000 + 4_000));
         assertEquals("59 min", Functions.formatTimeSpanToMinute(-(59 * 60_000 + 59_000)));
         assertEquals("2 hr 5 min", Functions.formatTimeSpanToMinute(125 * 60_000 + 30_000));
+    }
+
+    @Test
+    void convertActionsToJsonKeepsMissingDescriptionNull() {
+        JSONObject json = JSONObject.fromObject(Functions.convertActionsToJson("/job/a", List.of(new AppBarAction(null))));
+
+        JSONObject item = json.getJSONArray("items").getJSONObject(0);
+        assertEquals(JSONNull.getInstance(), item.get("description"));
+        assertEquals(JSONNull.getInstance(), item.getJSONObject("event").get("description"));
+        assertEquals("/job/a/", json.getString("url"));
+    }
+
+    @Test
+    void convertActionsToJsonKeepsDescription() {
+        JSONObject json = JSONObject.fromObject(Functions.convertActionsToJson("/job/a/", List.of(new AppBarAction("Stops the build"))));
+
+        JSONObject event = json.getJSONArray("items").getJSONObject(0).getJSONObject("event");
+        assertEquals("Cancel?", event.getString("title"));
+        assertEquals("Stops the build", event.getString("description"));
+        assertEquals("stop", event.getString("postTo"));
+    }
+
+    private static final class AppBarAction implements Action, IconSpec {
+        private final String description;
+
+        AppBarAction(String description) {
+            this.description = description;
+        }
+
+        @Override
+        public String getIconFileName() {
+            return null;
+        }
+
+        @Override
+        public String getIconClassName() {
+            return "icon-cancel";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Cancel";
+        }
+
+        @Override
+        public String getUrlName() {
+            return null;
+        }
+
+        @Override
+        public Group getGroup() {
+            return Group.FIRST_IN_APP_BAR;
+        }
+
+        @Override
+        public Event getEvent() {
+            return ConfirmationEvent.of("Cancel?", description, "stop");
+        }
+    }
+
+    @Test
+    void isEmptyMarkup() {
+        assertTrue(Functions.isEmptyMarkup(null));
+        assertTrue(Functions.isEmptyMarkup(""));
+        assertTrue(Functions.isEmptyMarkup("  \n\t "));
+        assertTrue(Functions.isEmptyMarkup("<!-- nothing -->"));
+        assertTrue(Functions.isEmptyMarkup("<div style=\"float:right\">\n</div>\n<table style=\"margin-top: 1em\">\n  \n</table>"));
+        assertTrue(Functions.isEmptyMarkup("<div><table><tbody></tbody></table><span/></div><br>"));
+        assertTrue(Functions.isEmptyMarkup("<div class=\"x\" title=\"only an attribute\"><!-- <img src=\"x.png\"> --></div>"));
+
+        assertFalse(Functions.isEmptyMarkup("text"));
+        assertFalse(Functions.isEmptyMarkup("<div><table><tr><td>text</td></tr></table></div>"));
+        assertFalse(Functions.isEmptyMarkup("<div><img src=\"x.png\"></div>"));
+        assertFalse(Functions.isEmptyMarkup("<div><svg><path d=\"M0\"/></svg></div>"));
+        assertFalse(Functions.isEmptyMarkup("<tbody class=\"artifact-list\"></tbody><script src=\"artifactList.js\"></script>"));
+        assertFalse(Functions.isEmptyMarkup("<p>\u00a0</p>"));
     }
 }

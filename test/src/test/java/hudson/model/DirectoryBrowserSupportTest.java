@@ -1779,4 +1779,62 @@ class DirectoryBrowserSupportTest {
             return new DirectoryBrowserSupport(Jenkins.get(), maliciousAgentRoot(crafted, Set.of(EVIL_NAME)), "title", "", true);
         }
     }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/26490")
+    @Test
+    void viewSendsBinaryFilesToTheFile() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject("p");
+        p.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
+                FilePath workspace = build.getWorkspace();
+                // binary by its type, whatever it holds
+                workspace.child("app.jar").write("not really a jar", "UTF-8");
+                workspace.child("image.png").write("not really an image", "UTF-8");
+                // no known type, but binary content
+                try (OutputStream out = workspace.child("plugin.hpi").write()) {
+                    out.write(new byte[] {'P', 'K', 3, 4, 0, 0, 1});
+                }
+                // no known type, text content
+                workspace.child("notes.md").write("# Notes", "UTF-8");
+                return true;
+            }
+        });
+        p.getPublishersList().add(new ArtifactArchiver("*"));
+        j.buildAndAssertSuccess(p);
+
+        try (JenkinsRule.WebClient wc = getWebClient()) {
+            for (String file : List.of("app.jar", "image.png")) {
+                Page page = wc.goTo("job/p/1/artifact/" + file + "/*view*/", null);
+                assertThat(file, page.getUrl().getPath(), equalTo(j.contextPath + "/job/p/1/artifact/" + file));
+                assertThat(file, page.getWebResponse().getContentType(), not("text/plain"));
+            }
+            // binary content of an unknown type could be anything, so it is downloaded rather than shown
+            Page hpi = wc.goTo("job/p/1/artifact/plugin.hpi/*view*/", null);
+            assertThat(hpi.getWebResponse().getContentType(), equalTo("application/octet-stream"));
+            assertThat(hpi.getWebResponse().getResponseHeaderValue("Content-Disposition"), containsString("attachment"));
+            // the view segment may be encoded
+            Page encoded = wc.goTo("job/p/1/artifact/app.jar/%2Aview%2A/", null);
+            assertThat(encoded.getUrl().getPath(), equalTo(j.contextPath + "/job/p/1/artifact/app.jar"));
+            Page notes = wc.goTo("job/p/1/artifact/notes.md/*view*/", "text/plain");
+            assertThat(notes.getWebResponse().getContentAsString(), equalTo("# Notes"));
+        }
+    }
+
+
+    @Test
+    void attachmentsKeepTheirNames() {
+        assertEquals("attachment; filename=\"plugin;v1.hpi\"; filename*=UTF-8''plugin%3Bv1.hpi", DirectoryBrowserSupport.attachment("plugin;v1.hpi"));
+        assertEquals("attachment; filename=\"a_b_ _.bin\"; filename*=UTF-8''a%22b%5C%20%C3%A9.bin", DirectoryBrowserSupport.attachment("a\"b\\ é.bin"));
+    }
+
+    @Test
+    void listingsHaveOnlyPlainRelativePaths() {
+        assertTrue(DirectoryBrowserSupport.isRelativePath("a"));
+        assertTrue(DirectoryBrowserSupport.isRelativePath("a/b.txt"));
+        assertTrue(DirectoryBrowserSupport.isRelativePath("a..b/.c"));
+        for (String path : new String[] {"", "/a", "a/", "a//b", "..", "a/../b", "./a", "a\\b", "C:\\a"}) {
+            assertFalse(DirectoryBrowserSupport.isRelativePath(path), path);
+        }
+    }
 }

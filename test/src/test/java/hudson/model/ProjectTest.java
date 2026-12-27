@@ -98,6 +98,7 @@ import jenkins.scm.DefaultSCMCheckoutStrategyImpl;
 import jenkins.scm.SCMCheckoutStrategy;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.WebRequest;
+import org.htmlunit.html.HtmlCheckBoxInput;
 import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
@@ -777,12 +778,9 @@ public class ProjectTest {
         wc.withBasicCredentials(user.getId(), "password");
         HtmlPage p = wc.goTo(project.getUrl());
 
-        List<HtmlForm> forms = p.getForms();
-        for (HtmlForm form : forms) {
-            if ("enable".equals(form.getAttribute("action"))) {
-                j.submit(form);
-            }
-        }
+        HtmlCheckBoxInput toggle = p.querySelector("#disabled-banner #enable-disable-project");
+        toggle.click();
+        wc.waitForBackgroundJavaScript(5000);
        assertFalse(project.isDisabled(), "Project should be enabled.");
     }
 

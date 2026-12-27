@@ -254,7 +254,7 @@ $command-palette-padding: 0.375rem;
       }
 
       &__label {
-        flex-shrink: 0.0001;
+        flex-shrink: 1;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -263,6 +263,7 @@ $command-palette-padding: 0.375rem;
 
       &__parent {
         display: flex;
+        flex-shrink: 10000;
         align-items: center;
         min-width: 3rem;
         color: var(--text-color-secondary);

@@ -23,7 +23,7 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
   <st:documentation>
     Generates a strip of actions based on the given Actionable.
 
@@ -50,11 +50,7 @@ THE SOFTWARE.
             data-testid="app-bar-overflow-button"
             data-compact="${attrs.compact}"
             type="button">
-      <div class="jenkins-overflow-button__ellipsis">
-        <span />
-        <span />
-        <span />
-      </div>
+      <l:icon src="symbol-menu" />
     </button>
 
     <template>

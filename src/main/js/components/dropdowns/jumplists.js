@@ -101,19 +101,27 @@ function generateDropdowns() {
           query = "?menu-only=true";
         }
 
+        // The page may point the menu elsewhere while it loads, such as the artifacts page opening another folder
+        const current = () => element.dataset.href === href;
         fetch(Path.combinePath(href, jumplistType) + query)
           .then((response) => response.json())
-          .then((json) =>
-            instance.setContent(
-              Utils.generateDropdownItems(
-                Utils.mapChildrenItemsToDropdownItems(json.items),
-                false,
-                href,
-              ),
-            ),
-          )
+          .then((json) => {
+            if (current()) {
+              instance.setContent(
+                Utils.generateDropdownItems(
+                  Utils.mapChildrenItemsToDropdownItems(json.items),
+                  false,
+                  href,
+                ),
+              );
+            }
+          })
           .catch((error) => console.error(`Jumplist request failed:`, error))
-          .finally(() => (instance.loaded = true));
+          .finally(() => {
+            if (current()) {
+              instance.loaded = true;
+            }
+          });
       }),
   );
 }

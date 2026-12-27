@@ -28,7 +28,7 @@
     border-radius: var(--form-input-border-radius);
     box-shadow: var(--form-input-glow);
     transition: var(--standard-transition);
-    min-height: 38px;
+    min-height: var(--control-height);
     cursor: pointer;
 
     &:hover {
