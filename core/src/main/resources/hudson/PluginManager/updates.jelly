@@ -109,7 +109,7 @@ THE SOFTWARE.
                           </span>
                         </td>
                       </l:isAdmin>
-                      <td class="details"
+                      <td class="app-plugin-manager__details"
                           data="${h.xmlEscape(p.displayName)}"
                           data-id="${h.xmlEscape(p.name+':'+p.version)}">
                         <div>
