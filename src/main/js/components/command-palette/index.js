@@ -298,12 +298,11 @@ function init() {
                   drillInto(obj);
                 });
               if (obj.runsAction) {
-                link.addEventListener("click", (e) => {
-                  e.preventDefault();
+                link.addEventListener("click", () =>
                   hideCommandPalette(() =>
                     runAction(obj.menuItem, (scope ?? rootScope).url),
-                  );
-                });
+                  ),
+                );
               }
               searchResults.append(link);
             });

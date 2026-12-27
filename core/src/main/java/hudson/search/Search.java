@@ -49,6 +49,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
+import jenkins.model.ModelObjectWithContextMenu.MenuItem;
 import jenkins.search.SearchGroup;
 import jenkins.search.SearchScope;
 import jenkins.security.stapler.StaplerNotDispatchable;
@@ -187,7 +188,7 @@ public class Search implements StaplerProxy {
             String name = segments.removeLast();
 
             ActionSearchItem actionItem = curItem.item instanceof ActionSearchItem a ? a : null;
-            String url = actionItem != null && (actionItem.link() == null || actionItem.isAbsoluteLink()) ? actionItem.link() : curItem.getUrl();
+            String url = actionItem == null || actionItem.isRelativeLink() ? curItem.getUrl() : actionItem.link();
 
             Item item;
             if (iconName.startsWith("symbol")) {
@@ -197,7 +198,7 @@ public class Search implements StaplerProxy {
             }
             item.setSearchScope(curItem.item.isSearchScope());
             if (actionItem != null) {
-                item.setMenuItem(actionItem.getMenuItemJson());
+                item.setMenuItem(actionItem.getMenuItem());
             }
             item.parent = segments.isEmpty() ? null : segments;
             r.suggestions.add(item);
@@ -371,7 +372,7 @@ public class Search implements StaplerProxy {
 
     @ExportedBean
     public static class Result {
-        @Exported
+        @Exported(inline = true)
         public List<Item> suggestions = new ArrayList<>();
     }
 
@@ -383,7 +384,7 @@ public class Search implements StaplerProxy {
 
         private boolean searchScope;
 
-        private String menuItem;
+        private MenuItem menuItem;
 
         @Exported
         public List<String> parent;
@@ -425,13 +426,13 @@ public class Search implements StaplerProxy {
             this.searchScope = searchScope;
         }
 
-        @Exported
+        @Exported(inline = true)
         @Restricted(NoExternalUse.class)
-        public String getMenuItem() {
+        public MenuItem getMenuItem() {
             return menuItem;
         }
 
-        void setMenuItem(String menuItem) {
+        void setMenuItem(MenuItem menuItem) {
             this.menuItem = menuItem;
         }
 

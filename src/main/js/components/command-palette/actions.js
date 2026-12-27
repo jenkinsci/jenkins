@@ -1,24 +1,8 @@
 import Templates from "@/components/dropdowns/templates";
 import behaviorShim from "@/util/behavior-shim";
 
-const RUNNER_ID = "command-palette-action-runner";
-
-function getRunner() {
-  let runner = document.getElementById(RUNNER_ID);
-  if (!runner) {
-    runner = document.createElement("div");
-    runner.id = RUNNER_ID;
-    runner.hidden = true;
-    document.body.append(runner);
-  }
-  return runner;
-}
-
-function clickable(element) {
-  return element.matches("a, button")
-    ? element
-    : element.querySelector("a, button");
-}
+const runner = document.createElement("div");
+runner.hidden = true;
 
 /**
  * Runs a page action the same way its dropdown menu item would
@@ -35,18 +19,18 @@ export function runAction(menuItem, baseUrl) {
     "jenkins-dropdown__item",
     baseUrl,
   );
-  const runner = getRunner();
   runner.replaceChildren(element);
+  document.body.append(runner);
 
   if (pendingScript) {
     document
       .querySelector(`script[src="${scriptUrl}"]`)
-      ?.addEventListener("load", () => clickable(element)?.click(), {
+      ?.addEventListener("load", () => element.click(), {
         once: true,
       });
     return;
   }
 
   behaviorShim.applySubtree(runner, true);
-  clickable(element)?.click();
+  element.click();
 }

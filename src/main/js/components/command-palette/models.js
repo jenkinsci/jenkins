@@ -30,10 +30,11 @@ export function LinkResult(params) {
     menuItem: params.menuItem,
     runsAction,
     render: () => {
-      const opening = runsAction
-        ? `<button type="button" class="jenkins-command-palette__results__item${semantic}">`
-        : `<a class="jenkins-command-palette__results__item${semantic}" href="${xmlEscape(params.url)}">`;
-      return `${opening}
+      const tag = runsAction ? "button" : "a";
+      const target = runsAction
+        ? `type="button"`
+        : `href="${xmlEscape(params.url)}"`;
+      return `<${tag} class="jenkins-command-palette__results__item${semantic}" ${target}>
         ${params.type === "image" ? `<img alt="${xmlEscape(params.label)}" class="jenkins-command-palette__results__item__icon jenkins-avatar" src="${params.icon}" />` : ""}
         ${params.type !== "image" ? `<div class="jenkins-command-palette__results__item__icon">${params.icon}</div>` : ""}
         ${(params.parent ?? [])
@@ -46,7 +47,7 @@ export function LinkResult(params) {
         ${params.description ? `<span class="jenkins-command-palette__results__item__description">${xmlEscape(params.description)}</span>` : ""}
         ${params.isExternal ? Symbols.EXTERNAL_LINK : ""}
         ${params.searchScope ? `<span class="jenkins-command-palette__results__item__spacer"></span><span class="jenkins-command-palette__results__item__hint jenkins-keyboard-shortcut"><span class="jenkins-command-palette__results__item__hint__label">Tab</span>${Symbols.CHEVRON_RIGHT}</span>` : ""}
-    ${runsAction ? "</button>" : "</a>"}`;
+    </${tag}>`;
     },
   };
 }

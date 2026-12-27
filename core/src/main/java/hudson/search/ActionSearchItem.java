@@ -4,9 +4,6 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Util;
 import hudson.model.Action;
-import java.io.IOException;
-import java.io.StringWriter;
-import java.io.UncheckedIOException;
 import java.util.List;
 import jenkins.model.ModelObjectWithContextMenu;
 import jenkins.model.ModelObjectWithContextMenu.ContextMenu;
@@ -20,13 +17,10 @@ import jenkins.model.menu.event.SplitButtonEvent;
 import jenkins.search.SearchGroup;
 import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest2;
-import org.kohsuke.stapler.export.Flavor;
-import org.kohsuke.stapler.export.ModelBuilder;
 
 record ActionSearchItem(Action action, String name, @CheckForNull String link) implements SearchItem {
 
     private static final int MAX_ACTIONS = 5;
-    private static final ModelBuilder MODEL_BUILDER = new ModelBuilder();
 
     @NonNull
     static List<ActionSearchItem> of(SearchableModelObject scope, String token) {
@@ -41,32 +35,22 @@ record ActionSearchItem(Action action, String name, @CheckForNull String link) i
 
         SearchMatcher matcher = SearchMatcher.of(token);
         return actions.stream()
-                .filter(action -> !(getPrimaryEvent(action) instanceof DropdownEvent) && MenuActions.isShownInMenu(action))
                 .filter(action -> matcher.matches(action.getDisplayName()))
+                .filter(MenuActions::isShownInMenu)
+                .filter(action -> !(getPrimaryEvent(action) instanceof DropdownEvent))
                 .limit(MAX_ACTIONS)
                 .map(action -> new ActionSearchItem(action, Util.fixNull(action.getDisplayName()).trim(), getLink(action)))
                 .toList();
     }
 
     @CheckForNull
-    String getMenuItemJson() {
+    MenuItem getMenuItem() {
         List<MenuItem> items = new ContextMenu().add(action).items;
-        if (items.isEmpty()) {
-            return null;
-        }
-
-        MenuItem menuItem = items.getFirst();
-        StringWriter writer = new StringWriter();
-        try {
-            MODEL_BUILDER.get(MenuItem.class).writeTo(menuItem, Flavor.JSON.createDataWriter(menuItem, writer));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return writer.toString();
+        return items.isEmpty() ? null : items.getFirst();
     }
 
-    boolean isAbsoluteLink() {
-        return link != null && (link.startsWith("http://") || link.startsWith("https://"));
+    boolean isRelativeLink() {
+        return link != null && !isAbsolute(link);
     }
 
     @Override
@@ -94,6 +78,10 @@ record ActionSearchItem(Action action, String name, @CheckForNull String link) i
         return SearchIndex.EMPTY;
     }
 
+    private static boolean isAbsolute(String url) {
+        return url.startsWith("http://") || url.startsWith("https://");
+    }
+
     private static Event getPrimaryEvent(Action action) {
         Event event = action.getEvent();
         if (event instanceof SplitButtonEvent splitButtonEvent) {
@@ -109,7 +97,7 @@ record ActionSearchItem(Action action, String name, @CheckForNull String link) i
         }
 
         String url = Util.fixEmptyAndTrim(linkEvent.getUrl());
-        if (url == null || url.startsWith("http://") || url.startsWith("https://") || !(action instanceof BaseUrlAction baseUrlAction)) {
+        if (url == null || isAbsolute(url) || !(action instanceof BaseUrlAction baseUrlAction)) {
             return url;
         }
 

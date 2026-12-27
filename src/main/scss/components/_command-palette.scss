@@ -247,10 +247,6 @@ $command-palette-padding: 0.375rem;
         }
       }
 
-      &[class*="-color"] &__icon {
-        color: inherit;
-      }
-
       &__icon {
         display: flex;
         align-items: center;
@@ -261,7 +257,6 @@ $command-palette-padding: 0.375rem;
         margin-right: 0.625rem;
         overflow: hidden;
         pointer-events: none;
-        color: var(--text-color);
 
         svg,
         img {

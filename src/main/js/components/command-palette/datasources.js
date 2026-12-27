@@ -40,7 +40,7 @@ export const JenkinsSearchSource = {
             group: e.group,
             searchScope: e.searchScope,
             parent: e.parent,
-            menuItem: e.menuItem ? JSON.parse(e.menuItem) : null,
+            menuItem: e.menuItem,
             isExternal: isExternal(e.url),
           }),
         );
