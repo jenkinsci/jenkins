@@ -19,10 +19,8 @@ function registerBottomAppBarShadow(element) {
   observer.observe(element);
 }
 
-/**
- * Generates inline actions and an overflow menu if necessary.
- */
 function init() {
+  // Generates inline actions and an overflow menu if necessary
   behaviorShim.specify(
     "[data-type='auto-overflow']",
     "-dropdowns-",
