@@ -103,6 +103,8 @@ export default function renderJelly(view, { tags, texts }) {
         return attrs.closeable === "true" ? children() : "";
       case "l:icon":
         return "<svg></svg>";
+      case "l:branding":
+        return "";
       case "st:documentation":
         return "";
       case "d:invokeBody":

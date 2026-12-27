@@ -23,6 +23,7 @@
  */
 
 import { toElementId } from "./html";
+import { cloneElement } from "./templates";
 
 const POLL_INTERVAL = 250;
 
@@ -30,16 +31,18 @@ const progressPanel = {
   template: "setup-wizard-progress",
   update(container, { installing }) {
     const list = container.querySelector(".app-setup-wizard__plugins");
-    installing.forEach(({ name, title, installStatus }) => {
+    installing.forEach(({ name, title, installStatus, currentDependency }) => {
       const id = `installing-${toElementId(name)}`;
       let row = document.getElementById(id);
       if (!row) {
-        row = document.createElement("div");
+        row = cloneElement("setup-wizard-progress-plugin");
         row.id = id;
         list.append(row);
       }
       row.className = `selected-plugin ${installStatus}`;
-      row.textContent = title;
+      row.querySelector(".app-setup-wizard__plugin-name").textContent = title;
+      row.querySelector(".app-setup-wizard__plugin-detail").textContent =
+        currentDependency || "";
     });
   },
 };
@@ -79,6 +82,10 @@ function toState(installStatus) {
   return "pending";
 }
 
+function isComplete(installStatus) {
+  return ["success", "fail"].includes(toState(installStatus));
+}
+
 /**
  * The step that installs the selected plugins.
  */
@@ -94,6 +101,8 @@ export default function createInstallation({
   let installing = [];
   let failed = new Set();
   let resuming = false;
+  // the ID of the row that was last scrolled to
+  let followed;
 
   function initInstalling() {
     installing = plugins.selected
@@ -136,71 +145,72 @@ export default function createInstallation({
     pluginManager.installStatus(
       guard(({ jobs, state }) => {
         const complete = jobs.filter(({ installStatus }) =>
-          ["success", "fail"].includes(toState(installStatus)),
+          isComplete(installStatus),
         ).length;
         // there may be no jobs yet for the plugins that are pending
         const total = jobs.length || installing.length;
 
-        jobs.forEach((job) => {
-          trackFailure(job);
-          updateInstalling(job);
-        });
+        jobs.forEach(trackFailure);
+        updateInstalling(jobs);
 
         if (complete < total && state === "INITIAL_PLUGINS_INSTALLING") {
           panels.setPanel(progressPanel, { installing });
-          showJobs(jobs, (100 * complete) / total);
+          showCompleted(complete, total);
+          follow();
           setTimeout(updateProgress, POLL_INTERVAL);
         } else {
-          showJobs(jobs, 100);
+          showCompleted(total, total);
           showStatePanel(state);
         }
       }),
     );
   }
 
-  function updateInstalling({ name, installStatus }) {
-    const state = toState(installStatus);
-    if (state === "pending") {
-      return;
-    }
-    installing.forEach((plugin) => {
-      if (plugin.name === name) {
-        plugin.installStatus = state;
-      } else if (
-        plugin.installStatus === "pending" &&
-        state !== "fail" &&
-        plugins.dependenciesOf(plugin.name).includes(name)
-      ) {
-        // a plugin is being installed once its dependencies are
-        plugin.installStatus = "installing";
+  /**
+   * Updates the state of the selected plugins.
+   *
+   * Jobs run one at a time and in order, and the dependencies that a plugin still needs come right before it.
+   */
+  function updateInstalling(jobs) {
+    const current = jobs.find(
+      ({ installStatus }) => !isComplete(installStatus),
+    );
+    let dependencies = [];
+    jobs.forEach((job) => {
+      const plugin = installing.find(({ name }) => name === job.name);
+      if (!plugin) {
+        dependencies.push(job);
+        return;
       }
+      const isCurrent = job === current || dependencies.includes(current);
+      plugin.installStatus = isCurrent
+        ? "installing"
+        : toState(job.installStatus);
+      plugin.currentDependency = dependencies.includes(current)
+        ? current.title
+        : undefined;
+      dependencies = [];
     });
   }
 
-  /** Updates the progress bar and the log of plugins. */
-  function showJobs(jobs, percentage) {
+  function showCompleted(complete, total) {
     const bar = wizard.querySelector(".progress-bar");
-    const log = wizard.querySelector(".install-console-scroll");
-    if (!bar || !log) {
+    if (!bar) {
       return;
     }
+    const percentage = (100 * complete) / total;
     bar.style.width = percentage + "%";
     bar.setAttribute("aria-valuenow", Math.round(percentage));
+    wizard.querySelector(".app-setup-wizard__progress-count").textContent =
+      `${complete} / ${total}`;
+  }
 
-    // follow the log, unless the user has scrolled up
-    const following = log.scrollTop + log.clientHeight >= log.scrollHeight - 1;
-    const text = log.querySelector(".install-text");
-    text.replaceChildren();
-    jobs
-      .filter(({ installStatus }) => toState(installStatus) !== "pending")
-      .forEach(({ name, title }) => {
-        const line = document.createElement("div");
-        line.className = plugins.isSelected(name) ? "selected" : "dependent";
-        line.textContent = title;
-        text.append(line);
-      });
-    if (following) {
-      log.scrollTop = log.scrollHeight;
+  /** Scrolls to the plugin that is being installed, once for each plugin so that the user can still scroll. */
+  function follow() {
+    const row = wizard.querySelector(".selected-plugin.installing");
+    if (row && row.id !== followed) {
+      followed = row.id;
+      row.scrollIntoView?.({ block: "nearest" });
     }
   }
 

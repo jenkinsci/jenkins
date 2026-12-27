@@ -124,6 +124,12 @@ const posted = (path) => requests.filter((r) => r.path === path);
 const installed = () =>
   posted("/pluginManager/installPlugins").map((r) => JSON.parse(r.body));
 
+/** Gets the texts of the innermost elements, which are on lines of their own. */
+const lines = (element) =>
+  Array.from(element.querySelectorAll("*"))
+    .filter((e) => e.children.length === 0 && e.textContent)
+    .map((e) => e.textContent);
+
 async function shown(selector) {
   return vi.waitFor(
     () => {
@@ -318,12 +324,7 @@ describe("setup wizard", () => {
       expect(installed()[0].plugins).toEqual(["ant", "timestamper"]);
       expect($("#installing-timestamper.pending")).not.toBeNull();
       expect($(".progress-bar").style.width).toMatch(/^33\.3/);
-      expect($$(".install-text .dependent").map((e) => e.textContent)).toEqual([
-        "Structs",
-      ]);
-      expect($$(".install-text .selected").map((e) => e.textContent)).toEqual([
-        "Ant",
-      ]);
+      expect($(".app-setup-wizard__progress-count").textContent).toBe("1 / 3");
 
       routes["/updateCenter/installStatus"] = status("CREATE_ADMIN_USER", {
         structs: "Success",
@@ -331,6 +332,29 @@ describe("setup wizard", () => {
         timestamper: "SuccessButRequiresRestart",
       });
       await shown("#setup-first-user");
+    });
+
+    it("shows the dependencies of the plugin that needs them", async () => {
+      const row = () => lines($("#installing-ant"));
+      await start();
+      await shown(".install-recommended");
+      routes["/updateCenter/installStatus"] = status(
+        "INITIAL_PLUGINS_INSTALLING",
+        { structs: "Installing", ant: "Pending", timestamper: "Pending" },
+      );
+      await click(".install-recommended");
+
+      await shown("#installing-ant.installing");
+      expect(row()).toEqual(["Ant", "Structs"]);
+      expect($("#installing-timestamper.pending")).not.toBeNull();
+
+      routes["/updateCenter/installStatus"] = status(
+        "INITIAL_PLUGINS_INSTALLING",
+        { structs: "Success", ant: "Success", timestamper: "Installing" },
+      );
+      await shown("#installing-ant.success");
+      expect(row()).toEqual(["Ant"]);
+      expect($("#installing-timestamper.installing")).not.toBeNull();
     });
 
     it("shows progress when Jenkins responds instantly", async () => {

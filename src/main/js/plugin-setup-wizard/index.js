@@ -50,7 +50,7 @@ export default function createPluginSetupWizard(parent) {
   parent.append(wizard);
 
   const panels = createPanelHost(
-    wizard.querySelector(".app-setup-wizard__dialog"),
+    wizard.querySelector(".app-setup-wizard__content"),
   );
   const plugins = createPlugins();
 
