@@ -108,8 +108,9 @@ public class CLIAction implements UnprotectedRootAction, StaplerProxy {
         final Jenkins jenkins = Jenkins.get();
         jenkins.checkPermission(Jenkins.READ);
 
-        // Strip trailing slash
-        final String commandName = req.getRestOfPath().substring(1);
+        final String restOfPath = req.getRestOfPath();
+        // Strip leading slash; an empty path (/cli/command) is handled as an unknown command below
+        final String commandName = restOfPath.isEmpty() ? "" : restOfPath.substring(1);
         CLICommand command = CLICommand.clone(commandName);
         if (command == null) {
             rsp.sendError(HttpServletResponse.SC_NOT_FOUND, "No such command");

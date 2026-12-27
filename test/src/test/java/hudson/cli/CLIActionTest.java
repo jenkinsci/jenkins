@@ -90,6 +90,14 @@ class CLIActionTest {
         wc.goTo("cli");
     }
 
+    @Test
+    void commandWithoutNameIsNotFound() throws Exception {
+        JenkinsRule.WebClient wc = j.createWebClient();
+        wc.assertFails("cli/command", HttpURLConnection.HTTP_NOT_FOUND);
+        wc.assertFails("cli/command/", HttpURLConnection.HTTP_NOT_FOUND);
+        wc.assertFails("cli/command/nosuch", HttpURLConnection.HTTP_NOT_FOUND);
+    }
+
     @Issue({"JENKINS-12543", "JENKINS-41745"})
     @Test
     void authentication() throws Exception {

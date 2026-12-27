@@ -60,6 +60,13 @@ Dialog.prototype.init = function () {
     if (this.options.content != null) {
       content.appendChild(this.options.content);
     }
+    if (this.options.titleActions && this.options.titleActions.length > 0) {
+      const actions = createElementFromHtml(
+        `<div class='jenkins-dialog__title__actions'></div>`,
+      );
+      this.options.titleActions.forEach((action) => actions.append(action));
+      title.append(actions);
+    }
     if (this.options.hideCloseButton !== true) {
       const closeButton = createElementFromHtml(`
           <button class="jenkins-dialog__title__button jenkins-dialog__title__close-button jenkins-button">
@@ -212,6 +219,9 @@ Dialog.prototype.show = function () {
           "animationend",
           () => {
             this.dialog.removeAttribute("closing");
+            // Close the dialog before removing it: this restores the focus
+            // to the previously focused element and fires the close event
+            this.dialog.close();
             this.dialog.remove();
           },
           { once: true },
@@ -248,6 +258,18 @@ Dialog.prototype.show = function () {
       );
     }
   });
+};
+
+/**
+ * Shows the dialog and returns a promise that resolves once the dialog has
+ * been closed, regardless of how it has been closed.
+ */
+Dialog.prototype.showUntilClosed = function () {
+  const closed = new Promise((resolve) => {
+    this.dialog.addEventListener("close", () => resolve(), { once: true });
+  });
+  this.show().catch(() => {});
+  return closed;
 };
 
 function renderOnDemandDialog(dialogId) {
@@ -295,10 +317,7 @@ function init() {
       };
       options = Object.assign({}, defaults, options);
       let dialog = new Dialog("modal", options);
-      dialog
-        .show()
-        .then()
-        .catch(() => {});
+      return dialog.showUntilClosed();
     },
 
     alert: function (title, options) {
@@ -308,10 +327,7 @@ function init() {
       };
       options = Object.assign({}, defaults, options);
       let dialog = new Dialog("alert", options);
-      dialog
-        .show()
-        .then()
-        .catch(() => {});
+      return dialog.showUntilClosed();
     },
 
     confirm: function (title, options) {
@@ -372,11 +388,12 @@ function init() {
     },
   );
 
-  // Open the relevant dialog if the hash is set
+  // Open the relevant dialog if the hash is set. The hash is not used in a CSS selector, since the hash of other
+  // pages might contain characters that are not valid in a selector (e.g., "#tool=cpd&show=all").
   if (window.location.hash) {
-    const element = document.querySelector(
-      ".dialog-" + window.location.hash.substring(1) + "-hash",
-    );
+    const element = document.getElementsByClassName(
+      "dialog-" + window.location.hash.substring(1) + "-hash",
+    )[0];
     if (element) {
       renderOnDemandDialog(
         element.className.match(/dialog-(id\d+)-template/)[1],
