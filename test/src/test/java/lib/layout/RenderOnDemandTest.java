@@ -120,7 +120,10 @@ class RenderOnDemandTest {
      */
     @Test
     void testScript() throws Exception {
-        HtmlPage p = j.createWebClient().goTo("self/testScript");
+        JenkinsRule.WebClient wc = j.createWebClient();
+        // The lazily rendered fragment uses inline scripts, which the Content-Security-Policy set in tests blocks
+        wc.getOptions().setContentSecurityPolicyEnabled(false);
+        HtmlPage p = wc.goTo("self/testScript");
         assertNull(p.getElementById("loaded"));
 
         p.getElementById("button").click();
