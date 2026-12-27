@@ -1187,66 +1187,6 @@ function labelAttachPreviousOnClick() {
   }
 }
 
-function helpButtonOnClick() {
-  let helpArea;
-
-  // Custom condition for repeatable chunks
-  if (this.parentNode.classList.contains("repeated-chunk__header")) {
-    helpArea = this.closest(".repeated-chunk").querySelector(".help-area");
-  } else {
-    helpArea =
-      findFollowingTR(this, "help-area", "help-sibling") ||
-      findFollowingTR(this, "help-area", "setting-help") ||
-      findFollowingTR(this, "help-area");
-  }
-
-  var div = helpArea.firstElementChild;
-  if (!div.classList.contains("help")) {
-    div = div.nextElementSibling.firstElementChild;
-  }
-
-  if (helpArea.style.display !== "block") {
-    helpArea.style.display = "block";
-    // make it visible
-
-    fetch(this.getAttribute("helpURL")).then((rsp) => {
-      rsp.text().then((responseText) => {
-        if (rsp.ok) {
-          var from = rsp.headers.get("X-Plugin-From");
-          // Which plugin is this from?
-          div.innerHTML =
-            responseText +
-            (from ? "<div class='from-plugin'>" + from + "</div>" : "");
-
-          // Ensure links open in new window unless explicitly specified otherwise
-          var links = div.getElementsByTagName("a");
-          for (var i = 0; i < links.length; i++) {
-            var link = links[i];
-            if (link.hasAttribute("href")) {
-              // ignore document anchors
-              if (!link.hasAttribute("target")) {
-                link.setAttribute("target", "_blank");
-              }
-              if (!link.hasAttribute("rel")) {
-                link.setAttribute("rel", "noopener noreferrer");
-              }
-            }
-          }
-        } else {
-          div.innerHTML =
-            "<b>ERROR</b>: Failed to load help file: " + rsp.statusText;
-        }
-        layoutUpdateCallback.call();
-      });
-    });
-  } else {
-    helpArea.style.display = "none";
-    layoutUpdateCallback.call();
-  }
-
-  return false;
-}
-
 function isCommandKey(event) {
   return event.key === "Meta";
 }
@@ -1429,22 +1369,6 @@ function rowvgStartEachRow(recursive, f) {
       registerRegexpValidator(e, /^[1-9]\d*$/, "Not a positive integer");
     },
   );
-
-  Behaviour.specify(
-    "A.jenkins-help-button",
-    "a-jenkins-help-button",
-    ++p,
-    function (e) {
-      e.onclick = helpButtonOnClick;
-      e.tabIndex = 9999; // make help link unnavigable from keyboard
-    },
-  );
-
-  // legacy class name
-  Behaviour.specify("A.help-button", "a-help-button", ++p, function (e) {
-    e.onclick = helpButtonOnClick;
-    e.tabIndex = 9999; // make help link unnavigable from keyboard
-  });
 
   // Script Console : settings and shortcut key
   Behaviour.specify("TEXTAREA.script", "textarea-script", ++p, function (e) {

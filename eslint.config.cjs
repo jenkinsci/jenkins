@@ -57,6 +57,7 @@ module.exports = [
         findAncestor: "readonly",
         findAncestorClass: "readonly",
         findElementsBySelector: "readonly",
+        findFollowingTR: "readonly",
         findFormParent: "readonly",
         fireEvent: "readonly",
         Form: "readonly",
