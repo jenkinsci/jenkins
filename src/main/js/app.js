@@ -1,4 +1,5 @@
 import AppBar from "@/components/app-bar";
+import CodeEditor from "@/components/code-editor";
 import Dropdowns from "@/components/dropdowns";
 import CommandPalette from "@/components/command-palette";
 import Notifications from "@/components/notifications";
@@ -14,6 +15,7 @@ import BuildProgress from "@/components/build-progress";
 import Tabs from "@/components/tabs";
 
 AppBar.init();
+CodeEditor.init();
 Dropdowns.init();
 CommandPalette.init();
 Defer.init();
