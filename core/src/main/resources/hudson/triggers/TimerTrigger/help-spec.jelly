@@ -85,21 +85,19 @@ H H 1,15 1-11 *
 <h3>Time zone specification</h3>
 <j:invokeStatic className="java.util.TimeZone" method="getDefault" var="currentTimeZone"/>
 <p>
-  Periodic tasks are normally executed at the scheduled time in the time zone of
-  the Jenkins master JVM (currently <strong>${currentTimeZone.getID()}</strong>).
-  This behavior can optionally be changed by specifying an alternative time zone in the
-  first line of the field.
-  Time zone specification starts with <code>TZ=</code>, followed by the ID of a time zone.
+  By default, Jenkins uses the controller's time zone (currently <strong>${currentTimeZone.getID()}</strong>).
+  To use a different time zone, put <code>TZ=</code> followed by a time zone ID on its own line.
+  This setting applies to the following five-field entries until the next <code>TZ=</code> line.
 </p>
   <p>
-    Complete example of a schedule with a time zone specification:
+    This schedule runs once between 8:00 and 8:59 each morning in London
+    and once during the same local hour in New York.
   </p>
   <pre>
     TZ=Europe/London
-    # This job needs to be run in the morning, London time
     H 8 * * *
-    # Butlers do not have a five o'clock, so we run the job again
-    H(0-30) 17 * * *
+    TZ=America/New_York
+    H 8 * * *
   </pre>
 <p>
   The supported time zones depend on the Java runtime Jenkins is running on. The list of supported time zone IDs on this instance is:

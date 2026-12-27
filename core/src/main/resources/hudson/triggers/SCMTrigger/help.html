@@ -12,15 +12,17 @@
   </p>
 
   <p>
-    The schedule is evaluated in the time zone of the Jenkins controller by
-    default. To use a different time zone, specify it on the first line of the
-    schedule field using
+    By default, Jenkins uses the controller's time zone. To use a different time
+    zone, put
     <code>TZ=</code>
-    followed by a time zone ID, for example:
+    followed by a time zone ID on its own line. This setting applies to the
+    following five-field entries until the next
+    <code>TZ=</code>
+    line. This example polls every 15 minutes during working hours in London.
   </p>
   <pre>
 TZ=Europe/London
-H/15 * * * *
+H/15 9-17 * * 1-5
 </pre>
   <p>
     See the help for the "Build periodically" trigger for the full schedule

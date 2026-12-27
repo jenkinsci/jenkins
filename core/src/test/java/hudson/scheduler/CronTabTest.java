@@ -340,6 +340,41 @@ class CronTabTest {
         }
     }
 
+    @Issue("JENKINS-69919")
+    @Test
+    void timeZoneAppliesToFollowingEntriesUntilChanged() {
+        CronTabList tabs = CronTabList.create("""
+                0 6 * * *
+                TZ=Asia/Tokyo
+                0 9 * * *
+                # Still in Tokyo
+                0 10 * * *
+                TZ=America/New_York
+                0 9 * * *
+                """);
+        var calendar = new GregorianCalendar(TimeZone.getTimeZone("UTC"));
+        List<Integer> hours = new ArrayList<>();
+        for (int hour = 0; hour < 24; hour++) {
+            calendar.set(2025, Calendar.JANUARY, 15, hour, 0, 0);
+            if (tabs.check(calendar)) {
+                hours.add(hour);
+            }
+        }
+        assertEquals(List.of(0, 1, 6, 14), hours);
+    }
+
+    @Issue("JENKINS-69919")
+    @Test
+    void invalidTimeZoneAfterEntryIsRejected() {
+        ANTLRException first = assertThrows(ANTLRException.class, () -> CronTabList.create("TZ=Invalid/Zone\n0 6 * * *"));
+        assertEquals("Invalid or unsupported timezone 'Invalid/Zone'", first.getMessage());
+        for (String zone : List.of("Invalid/Zone", "TZ=UTC")) {
+            ANTLRException e = assertThrows(ANTLRException.class, () ->
+                    CronTabList.create("TZ=UTC\n0 6 * * *\nTZ=" + zone + "\n0 9 * * *"));
+            assertEquals("line 3: Invalid or unsupported timezone '" + zone + "'", e.getMessage());
+        }
+    }
+
     @Issue("JENKINS-9283")
     @Test
     void testTimezone() {
