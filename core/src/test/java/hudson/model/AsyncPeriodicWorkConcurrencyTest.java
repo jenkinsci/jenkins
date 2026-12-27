@@ -2,6 +2,7 @@ package hudson.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.util.StreamTaskListener;
@@ -15,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
+import jenkins.util.Timer;
 import org.junit.jupiter.api.Test;
 
 class AsyncPeriodicWorkConcurrencyTest {
@@ -926,6 +928,231 @@ class AsyncPeriodicWorkConcurrencyTest {
             assertEquals(1, executions.get());
         } finally {
             work.cleanupWorkers();
+        }
+    }
+
+    @Test
+    void aperiodicSuccessorInstancesCannotOverlap() throws Exception {
+        CountDownLatch firstEntered = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        CountDownLatch successorAttempted = new CountDownLatch(1);
+        CountDownLatch secondCompleted = new CountDownLatch(1);
+        AtomicInteger workerCreations = new AtomicInteger();
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maxActive = new AtomicInteger();
+        AtomicInteger executions = new AtomicInteger();
+        List<Thread> createdWorkers = new CopyOnWriteArrayList<>();
+        List<Throwable> unexpectedFailures = new CopyOnWriteArrayList<>();
+
+        class ChainedAsyncAperiodicWork extends AsyncAperiodicWork {
+            private final long recurrencePeriodMs;
+            private final CountDownLatch onPeriodCheck;
+            private AperiodicWork nextInstance;
+
+            ChainedAsyncAperiodicWork(long recurrencePeriodMs, CountDownLatch onPeriodCheck) {
+                super("ChainedAsyncAperiodicWork");
+                this.recurrencePeriodMs = recurrencePeriodMs;
+                this.onPeriodCheck = onPeriodCheck;
+            }
+
+            void setNextInstance(AperiodicWork nextInstance) {
+                this.nextInstance = nextInstance;
+            }
+
+            @Override
+            public long getRecurrencePeriod() {
+                if (onPeriodCheck != null) {
+                    onPeriodCheck.countDown();
+                }
+                return recurrencePeriodMs;
+            }
+
+            @Override
+            public AperiodicWork getNewInstance() {
+                return nextInstance;
+            }
+
+            @Override
+            Thread createWorkerThread(Runnable target) {
+                workerCreations.incrementAndGet();
+                Thread worker = new Thread(() -> {
+                    try {
+                        target.run();
+                    } catch (Throwable t) {
+                        unexpectedFailures.add(t);
+                        throw t;
+                    }
+                }, name + " thread");
+                createdWorkers.add(worker);
+                return worker;
+            }
+
+            @Override
+            protected void execute(TaskListener listener) throws InterruptedException {
+                int current = active.incrementAndGet();
+                maxActive.accumulateAndGet(current, Math::max);
+                try {
+                    int run = executions.incrementAndGet();
+                    if (run == 1) {
+                        firstEntered.countDown();
+                        assertTrue(releaseFirst.await(5, TimeUnit.SECONDS));
+                    } else {
+                        secondCompleted.countDown();
+                    }
+                } finally {
+                    active.decrementAndGet();
+                }
+            }
+
+            @Override
+            protected StreamTaskListener createListener() {
+                return new StreamTaskListener(OutputStream.nullOutputStream(), StandardCharsets.UTF_8);
+            }
+        }
+
+        ChainedAsyncAperiodicWork root = new ChainedAsyncAperiodicWork(1L, null);
+        ChainedAsyncAperiodicWork successor1 = new ChainedAsyncAperiodicWork(Long.MAX_VALUE, successorAttempted);
+        ChainedAsyncAperiodicWork successor2 = new ChainedAsyncAperiodicWork(Long.MAX_VALUE, null);
+        ChainedAsyncAperiodicWork successor3 = new ChainedAsyncAperiodicWork(Long.MAX_VALUE, null);
+        root.setNextInstance(successor1);
+        successor1.setNextInstance(successor2);
+        successor2.setNextInstance(successor3);
+        successor3.setNextInstance(successor3);
+
+        assertNotSame(root, successor1);
+        assertNotSame(successor1, successor2);
+        assertNotSame(successor2, successor3);
+
+        try {
+            root.doRun();
+            assertTrue(firstEntered.await(5, TimeUnit.SECONDS));
+
+            // successor1 is scheduled by root.doRun() after 1 ms; onPeriodCheck fires in AperiodicWork#doRun()
+            // immediately after successor1.doAperiodicRun() completes while root's worker is still active.
+            assertTrue(successorAttempted.await(5, TimeUnit.SECONDS));
+            assertEquals(1, workerCreations.get());
+            assertEquals(1, executions.get());
+            assertEquals(1, maxActive.get());
+
+            releaseFirst.countDown();
+            for (Thread worker : createdWorkers) {
+                worker.join(5000);
+                assertFalse(worker.isAlive());
+            }
+            assertNoUnexpectedFailures(unexpectedFailures);
+
+            // Once root's worker completes, a subsequent distinct successor executes cleanly
+            successor2.doRun();
+            assertTrue(secondCompleted.await(5, TimeUnit.SECONDS));
+            for (Thread worker : createdWorkers) {
+                worker.join(5000);
+                assertFalse(worker.isAlive());
+            }
+            assertNoUnexpectedFailures(unexpectedFailures);
+
+            assertEquals(2, workerCreations.get());
+            assertEquals(2, executions.get());
+            assertEquals(1, maxActive.get());
+        } finally {
+            releaseFirst.countDown();
+            Timer.shutdown();
+            for (Thread worker : createdWorkers) {
+                worker.join(5000);
+            }
+        }
+    }
+
+    @Test
+    void aperiodicSuccessorRecoversAfterStartupFailure() throws Exception {
+        CountDownLatch successorCompleted = new CountDownLatch(1);
+        AtomicInteger workerCreations = new AtomicInteger();
+        AtomicInteger executions = new AtomicInteger();
+        List<Thread> createdWorkers = new CopyOnWriteArrayList<>();
+        List<Throwable> unexpectedFailures = new CopyOnWriteArrayList<>();
+
+        class RecoveryChainedWork extends AsyncAperiodicWork {
+            private final long recurrencePeriodMs;
+            private AperiodicWork nextInstance;
+
+            RecoveryChainedWork(long recurrencePeriodMs) {
+                super("RecoveryChainedWork");
+                this.recurrencePeriodMs = recurrencePeriodMs;
+            }
+
+            void setNextInstance(AperiodicWork nextInstance) {
+                this.nextInstance = nextInstance;
+            }
+
+            @Override
+            public long getRecurrencePeriod() {
+                return recurrencePeriodMs;
+            }
+
+            @Override
+            public AperiodicWork getNewInstance() {
+                return nextInstance;
+            }
+
+            @Override
+            Thread createWorkerThread(Runnable target) {
+                Runnable guarded = () -> {
+                    try {
+                        target.run();
+                    } catch (Throwable t) {
+                        unexpectedFailures.add(t);
+                        throw t;
+                    }
+                };
+                if (workerCreations.incrementAndGet() == 1) {
+                    Thread failing = new Thread(guarded, "failing-chained-aperiodic-worker") {
+                        @Override
+                        public synchronized void start() {
+                            throw new IllegalStateException("simulated chained startup failure");
+                        }
+                    };
+                    createdWorkers.add(failing);
+                    return failing;
+                }
+                Thread worker = new Thread(guarded, name + " thread");
+                createdWorkers.add(worker);
+                return worker;
+            }
+
+            @Override
+            protected void execute(TaskListener listener) {
+                executions.incrementAndGet();
+                successorCompleted.countDown();
+            }
+
+            @Override
+            protected StreamTaskListener createListener() {
+                return new StreamTaskListener(OutputStream.nullOutputStream(), StandardCharsets.UTF_8);
+            }
+        }
+
+        RecoveryChainedWork root = new RecoveryChainedWork(1L);
+        RecoveryChainedWork successor1 = new RecoveryChainedWork(Long.MAX_VALUE);
+        RecoveryChainedWork successor2 = new RecoveryChainedWork(Long.MAX_VALUE);
+        root.setNextInstance(successor1);
+        successor1.setNextInstance(successor2);
+        successor2.setNextInstance(successor2);
+
+        try {
+            root.doRun();
+            assertTrue(successorCompleted.await(5, TimeUnit.SECONDS));
+            for (Thread worker : createdWorkers) {
+                worker.join(5000);
+                assertFalse(worker.isAlive());
+            }
+            assertNoUnexpectedFailures(unexpectedFailures);
+
+            assertEquals(2, workerCreations.get());
+            assertEquals(1, executions.get());
+        } finally {
+            Timer.shutdown();
+            for (Thread worker : createdWorkers) {
+                worker.join(5000);
+            }
         }
     }
 

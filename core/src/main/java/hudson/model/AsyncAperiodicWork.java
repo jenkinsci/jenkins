@@ -40,8 +40,8 @@ import jenkins.util.SystemProperties;
  * {@link AperiodicWork} that takes a long time to run. Similar to {@link AsyncPeriodicWork}, see {@link AsyncPeriodicWork} for
  * details and {@link AperiodicWork} for differences between {@link AperiodicWork} and {@link PeriodicWork}.
  *
- * <p>Concurrent executions are prevented for the same instance of this class; separate instances returned by
- * {@link AperiodicWork#getNewInstance()} are not coordinated.
+ * <p>Concurrent executions are prevented across invocations of the same instance and successor instances returned
+ * by {@link AperiodicWork#getNewInstance()}.
  *
  * @author vjuranek
  * @since 1.410
@@ -93,15 +93,44 @@ public abstract class AsyncAperiodicWork extends AperiodicWork {
      */
     public final String name;
 
-    private final Object lock = new Object();
+    private static final class ExecutionState {
+        private boolean running;
+    }
 
-    private boolean running;
+    private final Object stateLock = new Object();
+
+    private ExecutionState executionState = new ExecutionState();
+
+    private boolean stateBound;
 
     protected AsyncAperiodicWork(String name) {
         this.name = name;
         this.logRotateMillis = TimeUnit.MINUTES.toMillis(
                 SystemProperties.getLong(getClass().getName() + ".logRotateMinutes", LOG_ROTATE_MINUTES));
         this.logRotateSize = SystemProperties.getLong(getClass().getName() + ".logRotateSize", LOG_ROTATE_SIZE);
+    }
+
+    @Override
+    void prepareNextInstance(AperiodicWork next) {
+        if (next instanceof AsyncAperiodicWork successor && successor != this) {
+            successor.inheritExecutionState(acquireExecutionState());
+        }
+    }
+
+    private ExecutionState acquireExecutionState() {
+        synchronized (stateLock) {
+            stateBound = true;
+            return executionState;
+        }
+    }
+
+    private void inheritExecutionState(ExecutionState parentState) {
+        synchronized (stateLock) {
+            if (!stateBound) {
+                executionState = parentState;
+                stateBound = true;
+            }
+        }
     }
 
     /**
@@ -117,11 +146,12 @@ public abstract class AsyncAperiodicWork extends AperiodicWork {
     @Override
     public final void doAperiodicRun() {
         try {
+            final ExecutionState state = acquireExecutionState();
             boolean alreadyRunning;
-            synchronized (lock) {
-                alreadyRunning = running;
+            synchronized (state) {
+                alreadyRunning = state.running;
                 if (!alreadyRunning) {
-                    running = true;
+                    state.running = true;
                 }
             }
             if (alreadyRunning) {
@@ -150,15 +180,15 @@ public abstract class AsyncAperiodicWork extends AperiodicWork {
                         logger.log(Level.FINE, "Finished {0}. {1,number} ms",
                                 new Object[]{name, stopTime - startTime});
                     } finally {
-                        synchronized (lock) {
-                            running = false;
+                        synchronized (state) {
+                            state.running = false;
                         }
                     }
                 });
                 worker.start();
             } catch (Throwable t) {
-                synchronized (lock) {
-                    running = false;
+                synchronized (state) {
+                    state.running = false;
                 }
                 throw t;
             }
