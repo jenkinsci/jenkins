@@ -1,6 +1,5 @@
 module.exports = {
   extends: "stylelint-config-standard-scss",
-  ignoreFiles: ["src/main/scss/_bootstrap.scss"],
   rules: {
     "no-descending-specificity": null,
     "selector-class-pattern": "[a-z]",

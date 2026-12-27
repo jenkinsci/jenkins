@@ -83,12 +83,15 @@ export default function createForms({
   /** @param {Object} errors messages by the name of the field */
   function showFieldErrors(errors) {
     Object.entries(errors || {}).forEach(([name, message]) => {
-      const row = frame()
-        .contentDocument.querySelector(`[name="${CSS.escape(name)}"]`)
-        ?.closest("tr");
-      const error = row?.querySelector(".error-panel");
+      const field = frame().contentDocument.querySelector(
+        `[name="${CSS.escape(name)}"]`,
+      );
+      const error = field
+        ?.closest(".jenkins-form-item")
+        ?.querySelector(".error-panel");
       if (error) {
-        row.classList.add("has-error");
+        field.classList.add("jenkins-input--error");
+        field.setAttribute("aria-invalid", true);
         error.textContent = message;
       }
     });

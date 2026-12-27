@@ -23,9 +23,7 @@ node/
 .git
 
 # libraries / external deps / generated files
-src/main/js/plugin-setup-wizard/bootstrap-detached.js
 war/src/main/webapp/jsbundles/
-src/main/scss/_bootstrap.scss
 
 # test files that we don't need formatted
 test/src/test/resources

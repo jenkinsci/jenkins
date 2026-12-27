@@ -56,11 +56,11 @@ import jenkins.util.Timer;
  * <pre>{@code
  * <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:wizard="/jenkins/install/SetupWizard">
  *   <wizard:panel id="acme-step" title="${%title}">
- *     <div class="modal-body">
- *       <input type="text" class="acme-name" aria-label="${%name}" />
+ *     <div class="app-setup-wizard__body app-setup-wizard__message">
+ *       <input type="text" class="jenkins-input acme-name" aria-label="${%name}" />
  *     </div>
  *     <wizard:panelFooter>
- *       <button type="button" class="btn btn-primary acme-save">${%save}</button>
+ *       <button type="button" class="jenkins-button jenkins-button--primary acme-save">${%save}</button>
  *     </wizard:panelFooter>
  *   </wizard:panel>
  *   <st:adjunct includes="com.acme.AcmeState.acme-step" />

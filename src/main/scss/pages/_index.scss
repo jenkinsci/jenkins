@@ -8,5 +8,4 @@
 @use "log-recorder";
 @use "manage-jenkins";
 @use "plugin-manager";
-@use "setupWizardFirstUser";
-@use "setupWizardConfigureInstance";
+@use "setup-wizard-form";
