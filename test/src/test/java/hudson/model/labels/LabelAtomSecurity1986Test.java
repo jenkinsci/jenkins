@@ -118,7 +118,7 @@ class LabelAtomSecurity1986Test {
     @Test
     @Issue("SECURITY-1986")
     void startsWithDoubleDotBackslash() {
-        FailingHttpStatusCodeException e = assertThrows(FailingHttpStatusCodeException.class, () -> j.submit(j.createWebClient().goTo("labelAtom/..\\foo/configure").getFormByName("config")), "Should have rejected label.");
+        FailingHttpStatusCodeException e = assertThrows(FailingHttpStatusCodeException.class, () -> j.submit(j.createWebClient().goTo("labelAtom/..%5Cfoo/configure").getFormByName("config")), "Should have rejected label.");
         assertThat(e.getStatusCode(), is(HttpURLConnection.HTTP_BAD_REQUEST));
         LabelAtom foo = j.jenkins.getLabelAtom("..\\foo");
         XmlFile configFile = foo.getConfigFile();
@@ -128,7 +128,7 @@ class LabelAtomSecurity1986Test {
     @Test
     @Issue("SECURITY-1986")
     void endsWithDoubleDotBackslash() {
-        FailingHttpStatusCodeException e = assertThrows(FailingHttpStatusCodeException.class, () -> j.submit(j.createWebClient().goTo("labelAtom/foo..\\/configure").getFormByName("config")), "Should have rejected label.");
+        FailingHttpStatusCodeException e = assertThrows(FailingHttpStatusCodeException.class, () -> j.submit(j.createWebClient().goTo("labelAtom/foo..%5C/configure").getFormByName("config")), "Should have rejected label.");
         assertThat(e.getStatusCode(), is(HttpURLConnection.HTTP_BAD_REQUEST));
         LabelAtom foo = j.jenkins.getLabelAtom("foo..\\");
         XmlFile configFile = foo.getConfigFile();
@@ -148,9 +148,9 @@ class LabelAtomSecurity1986Test {
     @Test
     @Issue("SECURITY-1986")
     void middleDotsBackslashes() {
-        FailingHttpStatusCodeException e = assertThrows(FailingHttpStatusCodeException.class, () -> j.submit(j.createWebClient().goTo("labelAtom/foo%\\..\\goo/configure").getFormByName("config")), "Should have rejected label.");
+        FailingHttpStatusCodeException e = assertThrows(FailingHttpStatusCodeException.class, () -> j.submit(j.createWebClient().goTo("labelAtom/foo%5C..%5Cgoo/configure").getFormByName("config")), "Should have rejected label.");
         assertThat(e.getStatusCode(), is(HttpURLConnection.HTTP_BAD_REQUEST));
-        LabelAtom foo = j.jenkins.getLabelAtom("foo\\..\\");
+        LabelAtom foo = j.jenkins.getLabelAtom("foo\\..\\goo");
         XmlFile configFile = foo.getConfigFile();
         assertFalse(configFile.getFile().exists());
     }

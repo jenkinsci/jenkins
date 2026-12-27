@@ -41,9 +41,13 @@ THE SOFTWARE.
   </st:documentation>
 
   <j:set var="job" value="${attrs.job}"/>
+  <j:set var="lastBuild" value="${job.lastBuild}" />
   <div class="jenkins-item-list__item" data-id="${job.fullName}">
     <div class="app-build-item">
-      <div class="app-build-item__icon">
+      <div class="app-build-item__icon"
+           data-build-progress="${lastBuild.building ? lastBuild.executor.progress : null}"
+           data-build-progress-url="${lastBuild.building ? rootURL + '/' + job.url + 'lastBuild/statusIcon' : null}"
+           data-build-progress-job="${rootURL}/${job.url}">
         <j:choose>
           <j:when test="${job.iconColor.iconName != null}">
             <l:icon src="symbol-status-${job.iconColor.iconName}" alt="${job.iconColor.description}" />
@@ -73,7 +77,6 @@ THE SOFTWARE.
             </j:otherwise>
           </j:choose>
 
-          <j:set var="lastBuild" value="${job.lastBuild}" />
           <j:if test="${lastBuild != null}">
             <div class="jenkins-item-list__item__description">
               ${%Description(lastBuild.timestampString, lastBuild.durationString)}

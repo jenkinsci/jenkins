@@ -4,6 +4,7 @@ import com.sun.jna.Library;
 import com.sun.jna.Native;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -47,7 +48,12 @@ public class SystemdLifecycle extends ExitLifecycle {
     @Override
     public void onExtendTimeout(long timeout, @NonNull TimeUnit unit) {
         super.onExtendTimeout(timeout, unit);
-        notify(String.format("EXTEND_TIMEOUT_USEC=%d", unit.toMicros(timeout)));
+        notify(extendTimeoutMessage(timeout, unit));
+    }
+
+    static String extendTimeoutMessage(long timeout, @NonNull TimeUnit unit) {
+        // systemd only parses ASCII digits, so do not use the default locale's digits
+        return String.format(Locale.ROOT, "EXTEND_TIMEOUT_USEC=%d", unit.toMicros(timeout));
     }
 
     @Override

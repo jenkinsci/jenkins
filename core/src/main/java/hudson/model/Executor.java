@@ -842,9 +842,19 @@ public class Executor extends Thread implements ModelObject, IExecutor {
         return doStopBuild(null);
     }
 
+    @CheckForNull
+    private static Run<?, ?> runOf(@NonNull Executable executable) {
+        for (Executable e = executable; e != null; e = e.getParentExecutable()) {
+            if (e instanceof Run<?, ?> run) {
+                return run;
+            }
+        }
+        return null;
+    }
+
     /**
      * Stops the current build, if matching the specified external id
-     * (or no id is specified, or the current {@link Executable} is not a {@link Run}).
+     * (or no id is specified, or the current {@link Executable} doesn't belong to a {@link Run}).
      *
      * @param runExtId
      *      if not null, the externalizable id ({@link Run#getExternalizableId()})
@@ -857,8 +867,11 @@ public class Executor extends Thread implements ModelObject, IExecutor {
         lock.writeLock().lock(); // need write lock as interrupt will change the field
         try {
             if (executable != null) {
-                if (runExtId == null || runExtId.isEmpty() || ! (executable instanceof Run)
-                        || (runExtId.equals(((Run<?, ?>) executable).getExternalizableId()))) {
+                // The build the work belongs to, such as the Pipeline build of a node block, as another build may
+                // have taken this executor since the caller looked
+                Run<?, ?> run = runOf(executable);
+                if (runExtId == null || runExtId.isEmpty() || run == null
+                        || runExtId.equals(run.getExternalizableId())) {
                     final Queue.Task ownerTask = getParentOf(executable).getOwnerTask();
                     boolean canAbort = ownerTask.hasAbortPermission();
                     if (canAbort && ownerTask instanceof AccessControlled) {

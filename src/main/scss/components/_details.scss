@@ -60,12 +60,16 @@ $icon-size: 1rem;
     color: var(--text-color-secondary);
     opacity: 0.5;
     margin-inline: -0.5rem;
+
+    @media (width < 740px) {
+      display: none;
+    }
   }
 
   &__button {
     --button-background: transparent !important;
 
-    min-width: 3.25rem;
+    min-width: 3rem;
     min-height: 2rem;
     padding-block: 0;
     color: var(--text-color-secondary) !important;

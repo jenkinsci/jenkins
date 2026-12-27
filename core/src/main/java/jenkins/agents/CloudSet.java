@@ -29,6 +29,8 @@ import hudson.ExtensionList;
 import hudson.Functions;
 import hudson.Util;
 import hudson.model.AbstractModelObject;
+import hudson.model.Action;
+import hudson.model.Actionable;
 import hudson.model.AutoCompletionCandidates;
 import hudson.model.Describable;
 import hudson.model.Descriptor;
@@ -52,8 +54,11 @@ import java.util.logging.Logger;
 import jenkins.model.Jenkins;
 import jenkins.model.ModelObjectWithChildren;
 import jenkins.model.ModelObjectWithContextMenu;
+import jenkins.model.TransientActionFactory;
+import jenkins.model.menu.MenuActions;
 import net.sf.json.JSONObject;
 import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.DoNotUse;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.QueryParameter;
@@ -64,7 +69,7 @@ import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 import org.kohsuke.stapler.verb.POST;
 
-@Restricted(NoExternalUse.class)
+@Restricted(Beta.class) // plugins add actions to the clouds page with a TransientActionFactory of CloudSet
 public class CloudSet extends AbstractModelObject implements Describable<CloudSet>, ModelObjectWithChildren, RootAction, StaplerProxy {
     private static final Logger LOGGER = Logger.getLogger(CloudSet.class.getName());
 
@@ -154,14 +159,51 @@ public class CloudSet extends AbstractModelObject implements Describable<CloudSe
         return m;
     }
 
-    public Cloud getDynamic(String name, StaplerRequest2 req, StaplerResponse2 rsp) throws IOException, ServletException {
-        return Jenkins.get().clouds.getByName(name);
+    public Object getDynamic(String name, StaplerRequest2 req, StaplerResponse2 rsp) throws IOException, ServletException {
+        Cloud cloud = Jenkins.get().clouds.getByName(name);
+        if (cloud != null) {
+            return cloud;
+        }
+        // the pages of actions that plugins add, at URLs relative to this page
+        for (Action action : getPluginActions()) {
+            if (name.equals(action.getUrlName())) {
+                return action;
+            }
+        }
+        return null;
     }
 
     @SuppressWarnings("unused") // stapler
     @Restricted(DoNotUse.class) // stapler
     public Jenkins.CloudList getClouds() {
         return Jenkins.get().clouds;
+    }
+
+    /**
+     * Actions that plugins add to the clouds page with a {@link TransientActionFactory} of {@link CloudSet}, such as a
+     * report on all clouds. An action with a relative URL is served below the clouds page, unless a cloud has the same
+     * name, even without an icon.
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private List<Action> getPluginActions() {
+        List<Action> actions = new ArrayList<>();
+        for (TransientActionFactory<?> taf : TransientActionFactory.factoriesFor(CloudSet.class, Action.class)) {
+            actions.addAll(((TransientActionFactory) taf).createFor(this));
+        }
+        return actions;
+    }
+
+    /**
+     * The actions that plugins add to the clouds page, shown as buttons in its app bar.
+     */
+    @Restricted(NoExternalUse.class)
+    public List<Action> getAppBarActions() {
+        // an action without an icon is hidden, as in the app bar of other pages
+        return getPluginActions().stream()
+                .filter(Actionable::isAppBarAction)
+                .filter(MenuActions::hasIcon)
+                .sorted(Actionable.APP_BAR_ORDER)
+                .toList();
     }
 
     @SuppressWarnings("unused") // stapler
