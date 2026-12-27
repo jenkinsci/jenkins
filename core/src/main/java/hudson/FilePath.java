@@ -3194,11 +3194,6 @@ public final class FilePath implements SerializableOnlyOverRemoting {
                             requireNoSymlinkInAncestors(parent, absoluteBaseDir, name, entryName, "during write");
                         }
 
-                        if (f.exists() && !Files.isWritable(Util.fileToPath(f))) {
-                            // A previous extraction may have preserved read-only permissions, for example
-                            // when a failed transfer is retried; replace the file instead of failing.
-                            Files.delete(Util.fileToPath(f));
-                        }
                         IOUtils.copy(t, f);
 
                         Files.setLastModifiedTime(Util.fileToPath(f), FileTime.from(te.getModTime().toInstant()));

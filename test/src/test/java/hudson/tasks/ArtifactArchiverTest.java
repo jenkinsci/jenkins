@@ -602,7 +602,7 @@ class ArtifactArchiverTest {
     }
 
     @Test
-    void archiveNotReadableRetriesReadOnlyArtifact() throws Exception {
+    void archiveNotReadableArchivesReadOnlyArtifact() throws Exception {
         assumeFalse(Functions.isWindows()); // No permission support
 
         ArtifactArchiver aa = new ArtifactArchiver("readable, unreadable");

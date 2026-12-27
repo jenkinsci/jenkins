@@ -360,38 +360,33 @@ public class ArtifactArchiver extends Recorder implements SimpleBuildStep {
      * @return the files that could not be archived and were skipped
      */
     private List<String> archive(Run<?, ?> build, FilePath ws, Launcher launcher, TaskListener listener, Set<String> files) throws IOException, InterruptedException {
-        Map<String, String> artifacts = files.stream().collect(Collectors.toMap(f -> f, f -> f));
         if (!handleUnarchivableArtifacts) {
+            Map<String, String> artifacts = files.stream().collect(Collectors.toMap(f -> f, f -> f));
             build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), artifacts);
             return Collections.emptyList();
         }
-        try {
-            build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), artifacts);
-            return Collections.emptyList();
-        } catch (IOException e) {
-            // The transfer cannot skip an individual file, so redo it one file at a time to archive
-            // everything that is readable and to report only the files that actually failed.
-            LOG.log(Level.FINE, "Failed to archive " + files.size() + " files at once, retrying file by file", e);
-            List<String> failed = new ArrayList<>();
-            for (String file : files) {
-                try {
-                    build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), Collections.singletonMap(file, file));
-                } catch (IOException e2) {
-                    LOG.log(Level.FINE, "Failed to archive " + file, e2);
-                    failed.add(file);
-                    listener.getLogger().println(Messages.ArtifactArchiver_ArchiveFailedSkipping(file, describe(e2, ws)));
+        // Archive one file at a time so that a failure does not discard the files that can be archived.
+        List<String> failed = new ArrayList<>();
+        IOException firstFailure = null;
+        for (String file : files) {
+            try {
+                build.pickArtifactManager().archive(ws, launcher, BuildListenerAdapter.wrap(listener), Collections.singletonMap(file, file));
+            } catch (IOException e) {
+                LOG.log(Level.FINE, "Failed to archive " + file, e);
+                if (firstFailure == null) {
+                    firstFailure = e;
                 }
+                failed.add(file);
+                listener.getLogger().println(Messages.ArtifactArchiver_ArchiveFailedSkipping(file, describe(e, ws)));
             }
-            if (!failed.isEmpty()) {
-                addWarning(build, failed, null);
-            } else if (!doNotFailOnUnarchivableArtifacts) {
-                addWarning(build, Collections.emptyList(), describe(e, ws));
-            }
-            if (!doNotFailOnUnarchivableArtifacts) {
-                throw e;
-            }
-            return failed;
         }
+        if (!failed.isEmpty()) {
+            addWarning(build, failed, null);
+            if (!doNotFailOnUnarchivableArtifacts) {
+                throw firstFailure;
+            }
+        }
+        return failed;
     }
 
     private void addWarning(Run<?, ?> build, List<String> files, String reason) {
