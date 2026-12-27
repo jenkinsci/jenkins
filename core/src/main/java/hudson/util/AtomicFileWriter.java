@@ -82,6 +82,7 @@ public class AtomicFileWriter extends Writer {
     private final FileChannelWriter core;
     private final Path tmpPath;
     private final Path destPath;
+    private final Path destDir;
 
     /**
      * Writes with UTF-8 encoding.
@@ -140,7 +141,12 @@ public class AtomicFileWriter extends Writer {
             throw new IllegalArgumentException("charset is null");
         }
         this.destPath = destinationPath;
-        Path dir = this.destPath.getParent();
+        // A relative path with a single name element (e.g. "config.xml") has no parent, so resolve it first.
+        Path dir = this.destPath.toAbsolutePath().getParent();
+        if (dir == null) {
+            throw new IOException(destPath + " does not have a parent directory");
+        }
+        this.destDir = dir;
 
         if (Files.exists(dir) && !Files.isDirectory(dir)) {
             throw new IOException(dir + " exists and is neither a directory nor a symlink to a directory");
@@ -231,7 +237,7 @@ public class AtomicFileWriter extends Writer {
          *     reached disk. For that an explicit fsync() on a file descriptor for the directory is also needed.
          */
         if (!DISABLE_FORCED_FLUSH && REQUIRES_DIR_FSYNC) {
-            try (FileChannel parentChannel = FileChannel.open(destPath.getParent())) {
+            try (FileChannel parentChannel = FileChannel.open(destDir)) {
                 parentChannel.force(true);
             }
         }

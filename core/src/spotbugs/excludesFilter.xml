@@ -120,7 +120,6 @@
           <Class name="hudson.tasks.Maven$MavenInstallation"/>
           <Class name="hudson.tools.DownloadFromUrlInstaller$DescriptorImpl"/>
           <Class name="hudson.tools.ToolInstallation"/>
-          <Class name="hudson.util.AtomicFileWriter"/>
           <Class name="hudson.util.KeyedDataStorage"/>
           <Class name="jenkins.fingerprints.FileFingerprintStorage"/>
           <Class name="jenkins.fingerprints.FingerprintStorage"/>

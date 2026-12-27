@@ -183,6 +183,26 @@ class AtomicFileWriterTest {
         assertThat(Files.getPosixFilePermissions(filePath), equalTo(DEFAULT_GIVEN_PERMISSIONS));
     }
 
+    @Test
+    void relativePathWithoutParent() throws Exception {
+        // given a relative path with a single name element, whose Path#getParent() is null
+        Path relativePath = Paths.get("AtomicFileWriterTest-" + System.nanoTime() + ".txt");
+        assertThat(relativePath.getParent(), is((Path) null));
+
+        try {
+            // when
+            AtomicFileWriter w = new AtomicFileWriter(relativePath, StandardCharsets.UTF_8);
+            w.write(expectedContent);
+            w.commit();
+
+            // then
+            assertFalse(Files.exists(w.getTemporaryPath()));
+            assertEquals(expectedContent, Files.readString(relativePath));
+        } finally {
+            Files.deleteIfExists(relativePath);
+        }
+    }
+
     private static File newFolder(File root, String... subDirs) throws IOException {
         String subFolder = String.join("/", subDirs);
         File result = new File(root, subFolder);
