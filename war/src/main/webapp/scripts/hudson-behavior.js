@@ -1166,13 +1166,6 @@ function sequencer(fs) {
   return next();
 }
 
-function progressBarOnClick() {
-  var href = this.getAttribute("href");
-  if (href != null) {
-    window.location = href;
-  }
-}
-
 function labelAttachPreviousOnClick() {
   var e = this.previousElementSibling;
   while (e != null) {
@@ -1332,16 +1325,6 @@ function rowvgStartEachRow(recursive, f) {
     // sortable table
     e.sortable = new Sortable.Sortable(e);
   });
-
-  Behaviour.specify(
-    "TABLE.progress-bar, div.app-progress-bar",
-    "table-progress-bar",
-    ++p,
-    function (e) {
-      // progressBar.jelly
-      e.onclick = progressBarOnClick;
-    },
-  );
 
   // <label> that doesn't use ID, so that it can be copied in <repeatable>
   Behaviour.specify(
@@ -1835,31 +1818,10 @@ function rowvgStartEachRow(recursive, f) {
     },
   );
 
-  Behaviour.specify("A.showDetails", "a-showdetails", ++p, function (e) {
-    e.onclick = function () {
-      this.style.display = "none";
-      this.nextElementSibling.style.display = "block";
-      layoutUpdateCallback.call();
-      return false;
-    };
-    /* eslint-disable-next-line no-useless-assignment */
-    e = null; // avoid memory leak
-  });
-
-  Behaviour.specify(
-    "DIV.jenkins-form-skeleton, DIV.jenkins-side-panel-skeleton",
-    "div-jenkins-form-skeleton",
-    ++p,
-    function (e) {
-      e.remove();
-    },
-  );
-
   Behaviour.specify(
     "DIV.behavior-loading",
     "div-behavior-loading",
-    // Useless assignment retained for consistency with preceding use in
-    // Behaviour.specify("DIV.jenkins-form-skeleton" and earlier
+    // Useless assignment retained for consistency with the preceding rules
     /* eslint-disable-next-line no-useless-assignment */
     ++p,
     function (e) {
