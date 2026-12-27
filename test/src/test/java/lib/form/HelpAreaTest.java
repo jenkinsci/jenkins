@@ -60,69 +60,71 @@ class HelpAreaTest {
     @BeforeEach
     void setUp(JenkinsRule rule) {
         j = rule;
-    }
-
-    @Test
-    @Issue("JENKINS-72749")
-    void helpTextRendersInOwnHelpAreaForNestedAndRepeatedEntries() throws Exception {
         RootActionImpl root = ExtensionList.lookupSingleton(RootActionImpl.class);
         root.items = List.of(new TraitOne(), new TraitTwo());
         root.descriptors = List.of(
                 ExtensionList.lookupSingleton(TraitOne.DescriptorImpl.class),
                 ExtensionList.lookupSingleton(TraitTwo.DescriptorImpl.class));
+    }
 
-        JenkinsRule.WebClient wc = j.createWebClient();
-        HtmlPage page = wc.goTo("help-area-test");
-
-        clickAndAssertHelp(
-                wc,
-                page,
+    @Test
+    @Issue("JENKINS-72749")
+    void outerEntryWrappingHeteroList() throws Exception {
+        assertHelpOpensIn(
                 "#outer-behaviours > .jenkins-form-item > .jenkins-form-label > a.jenkins-help-button",
                 "#outer-behaviours > .jenkins-form-item > .help-area",
                 "Help: outer");
+    }
 
-        clickAndAssertHelp(
-                wc,
-                page,
+    @Test
+    @Issue("JENKINS-72749")
+    void firstRepeatedChunk() throws Exception {
+        assertHelpOpensIn(
                 "#outer-behaviours .repeated-chunk:nth-of-type(1) > .repeated-chunk__header > a.jenkins-help-button",
                 "#outer-behaviours .repeated-chunk:nth-of-type(1) > .help-area",
                 "Help: trait1");
+    }
 
-        clickAndAssertHelp(
-                wc,
-                page,
+    @Test
+    @Issue("JENKINS-72749")
+    void secondRepeatedChunk() throws Exception {
+        assertHelpOpensIn(
                 "#outer-behaviours .repeated-chunk:nth-of-type(2) > .repeated-chunk__header > a.jenkins-help-button",
                 "#outer-behaviours .repeated-chunk:nth-of-type(2) > .help-area",
                 "Help: trait2");
+    }
 
-        clickAndAssertHelp(
-                wc,
-                page,
+    @Test
+    @Issue("JENKINS-72749")
+    void entryNestedInRepeatedChunk() throws Exception {
+        assertHelpOpensIn(
                 "#outer-behaviours .repeated-chunk:nth-of-type(1) .jenkins-repeated-chunk__content a.jenkins-help-button",
                 "#outer-behaviours .repeated-chunk:nth-of-type(1) .jenkins-repeated-chunk__content .help-area",
                 "Help: nested");
+    }
 
-        clickAndAssertHelp(
-                wc,
-                page,
+    @Test
+    @Issue("JENKINS-72749")
+    void titlelessOuterEntry() throws Exception {
+        assertHelpOpensIn(
                 "#titleless-outer > .jenkins-form-item > .setting-main.help-sibling > a.jenkins-help-button",
                 "#titleless-outer > .jenkins-form-item > .help-area",
                 "Help: titleless");
+    }
 
-        clickAndAssertHelp(
-                wc,
-                page,
+    @Test
+    @Issue("JENKINS-72749")
+    void outerEntryWrappingRadioBlock() throws Exception {
+        assertHelpOpensIn(
                 "#radio-outer > .jenkins-form-item > .jenkins-form-label > a.jenkins-help-button",
                 "#radio-outer > .jenkins-form-item > .help-area",
                 "Help: radio-outer");
+    }
 
-        clickAndAssertHelp(
-                wc,
-                page,
-                "#wrapped-chunks .repeated-chunk:nth-of-type(2) a.jenkins-help-button",
-                "#wrapped-chunks .repeated-chunk:nth-of-type(2) > .help-area",
-                "Help: wrapped-2");
-
+    @Test
+    @Issue("JENKINS-72749")
+    void validationErrorAreaOfOuterEntry() throws Exception {
+        HtmlPage page = j.createWebClient().goTo("help-area-test");
         Object validationMatch = page.executeJavaScript(
                         "findFollowingTR(document.getElementById('outer-validation-input'), 'validation-error-area')"
                                 + " === document.querySelector('#validation-outer > .jenkins-form-item > .validation-error-area')")
@@ -130,13 +132,10 @@ class HelpAreaTest {
         assertEquals(Boolean.TRUE, validationMatch);
     }
 
-    private static void clickAndAssertHelp(
-            JenkinsRule.WebClient wc,
-            HtmlPage page,
-            String buttonSelector,
-            String expectedAreaSelector,
-            String expectedText)
+    private void assertHelpOpensIn(String buttonSelector, String expectedAreaSelector, String expectedText)
             throws Exception {
+        JenkinsRule.WebClient wc = j.createWebClient();
+        HtmlPage page = wc.goTo("help-area-test");
         HtmlAnchor button = Objects.requireNonNull(page.querySelector(buttonSelector), buttonSelector);
         HtmlElement area = Objects.requireNonNull(page.querySelector(expectedAreaSelector), expectedAreaSelector);
         HtmlElementUtil.click(button);

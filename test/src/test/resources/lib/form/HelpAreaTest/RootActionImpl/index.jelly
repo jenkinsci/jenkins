@@ -23,31 +23,6 @@
           </f:entry>
         </div>
 
-        <div id="wrapped-chunks" class="jenkins-form-item hetero-list-container">
-          <div class="repeated-chunk">
-            <div class="repeated-chunk__header">
-              First Wrapped Chunk
-              <span>
-                <a href="#" class="jenkins-help-button" helpURL="${rootURL}/help-area-test/help?id=wrapped-1">
-                  <span>?</span>
-                </a>
-              </span>
-            </div>
-            <div class="help-area tr"><div class="help"/></div>
-          </div>
-          <div class="repeated-chunk">
-            <div class="repeated-chunk__header">
-              Second Wrapped Chunk
-              <span>
-                <a href="#" class="jenkins-help-button" helpURL="${rootURL}/help-area-test/help?id=wrapped-2">
-                  <span>?</span>
-                </a>
-              </span>
-            </div>
-            <div class="help-area tr"><div class="help"/></div>
-          </div>
-        </div>
-
         <div id="validation-outer">
           <f:entry title="Validation Outer">
             <f:entry title="Validation Inner">

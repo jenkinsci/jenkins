@@ -478,10 +478,6 @@ function isTR(tr, nodeClass) {
 }
 
 function isDirectRowChild(container, element) {
-  if (container.classList.contains("setting-main")) {
-    return false;
-  }
-
   for (
     var parent = element.parentElement;
     parent && parent !== container;
