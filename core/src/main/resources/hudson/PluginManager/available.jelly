@@ -79,7 +79,7 @@ THE SOFTWARE.
                   <span class="jenkins-visually-hidden">${%Install}</span>
                 </th>
               </l:isAdmin>
-              <th initialSortDir="down">${%Name}</th>
+              <th>${%Name}</th>
               <th>${%Released}</th>
               <j:if test="${app.updateCenter.healthScoresAvailable}">
                 <th>
