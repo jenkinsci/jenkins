@@ -54,7 +54,6 @@ module.exports = [
         dialog: "readonly",
         escapeHTML: "readonly",
         findAncestor: "readonly",
-        findAncestorClass: "readonly",
         findElementsBySelector: "readonly",
         findFollowingTR: "readonly",
         findFormParent: "readonly",

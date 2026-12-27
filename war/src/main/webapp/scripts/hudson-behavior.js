@@ -469,15 +469,6 @@ function findAncestor(e, tagName) {
   return e.closest(tagName);
 }
 
-// @deprecated Use standard javascript method `e.closest(className)` instead
-// eslint-disable-next-line no-unused-vars
-function findAncestorClass(e, cssClass) {
-  console.warn(
-    "Deprecated call to findAncestorClass - use standard javascript method `e.closest(className)` instead",
-  );
-  return e.closest("." + cssClass);
-}
-
 function isTR(tr, nodeClass) {
   return (
     tr.tagName == "TR" ||
@@ -1590,46 +1581,6 @@ function rowvgStartEachRow(recursive, f) {
     },
   );
 
-  // image that shows [+] or [-], with hover effect.
-  // oncollapsed and onexpanded will be called when the button is triggered.
-  Behaviour.specify("IMG.fold-control", "img-fold-control", ++p, function (e) {
-    function changeTo(e, img) {
-      var src = e.src;
-      e.src =
-        src.substring(0, src.lastIndexOf("/")) +
-        "/" +
-        e.getAttribute("state") +
-        img;
-    }
-    e.onmouseover = function () {
-      changeTo(this, "-hover.png");
-    };
-    e.onmouseout = function () {
-      changeTo(this, ".png");
-    };
-    e.parentNode.onclick = function (event) {
-      var e = this.firstElementChild;
-      var s = e.getAttribute("state");
-      if (s == "plus") {
-        e.setAttribute("state", "minus");
-        if (e.onexpanded) {
-          e.onexpanded();
-        }
-      } else {
-        e.setAttribute("state", "plus");
-        if (e.oncollapsed) {
-          e.oncollapsed();
-        }
-      }
-      changeTo(e, "-hover.png");
-      event.stopPropagation();
-      event.preventDefault();
-      return false;
-    };
-    /* eslint-disable-next-line no-useless-assignment */
-    e = null; // memory leak prevention
-  });
-
   // editableComboBox.jelly
   Behaviour.specify("INPUT.combobox", "input-combobox", ++p, function (c) {
     // Next element after <input class="combobox"/> should be <div class="combobox-values">
@@ -2519,44 +2470,29 @@ function validateButton(checkUrl, paramList, button) {
 }
 
 // create a combobox.
-// @param idOrField
-//      ID of the <input type=text> element that becomes a combobox, or the field itself.
-//      Passing an ID is @deprecated since 1.350; use <input class="combobox"/> instead.
+// @param field
+//      The <input type=text> element that becomes a combobox.
 // @param valueFunction
 //      Function that returns all the candidates as an array
-function createComboBox(idOrField, valueFunction) {
+function createComboBox(field, valueFunction) {
   var candidates = valueFunction();
-  var creator = function () {
-    if (typeof idOrField == "string") {
-      idOrField = document.getElementById(idOrField);
-    }
-    if (!idOrField) {
-      return;
-    }
-    new ComboBox(idOrField, function (value /*, comboBox*/) {
-      var items = new Array();
-      if (value.length > 0) {
-        // if no value, we'll not provide anything
-        value = value.toLowerCase();
-        for (var i = 0; i < candidates.length; i++) {
-          if (candidates[i].toLowerCase().indexOf(value) >= 0) {
-            items.push(candidates[i]);
-            if (items.length > 20) {
-              // 20 items in the list should be enough
-              break;
-            }
+  new ComboBox(field, function (value /*, comboBox*/) {
+    var items = new Array();
+    if (value.length > 0) {
+      // if no value, we'll not provide anything
+      value = value.toLowerCase();
+      for (var i = 0; i < candidates.length; i++) {
+        if (candidates[i].toLowerCase().indexOf(value) >= 0) {
+          items.push(candidates[i]);
+          if (items.length > 20) {
+            // 20 items in the list should be enough
+            break;
           }
         }
       }
-      return items; // equiv to: comboBox.setItems(items);
-    });
-  };
-  // If an ID given, create when page has loaded (backward compatibility); otherwise now.
-  if (typeof idOrField == "string") {
-    Behaviour.addLoadEvent(creator);
-  } else {
-    creator();
-  }
+    }
+    return items; // equiv to: comboBox.setItems(items);
+  });
 }
 
 // event callback when layouts/visibility are updated and elements might have moved around
