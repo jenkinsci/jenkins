@@ -244,7 +244,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>junit</artifactId>
-      <version>1479.v02a_6b_e637255</version>
+      <version>1481.ve00b_f8b_438b_9</version>
       <scope>test</scope>
     </dependency>
     <dependency>
