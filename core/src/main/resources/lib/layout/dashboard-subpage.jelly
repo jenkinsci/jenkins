@@ -67,7 +67,7 @@ THE SOFTWARE.
                     tooltip="${%Customize}">
               <l:icon src="symbol-add" />
             </button>
-            <template id="dashboard-pin-views-template" data-title="${%Customize views}"
+            <template id="dashboard-pin-views-template" data-title="${%Customize}"
                       data-moved="${%movedView}">
               <j:if test="${canCreateView}">
                 <!-- Moved into the dialog's title bar by the script -->
