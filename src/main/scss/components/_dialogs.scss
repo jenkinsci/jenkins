@@ -48,8 +48,16 @@
       align-self: start;
     }
 
-    &__close-button {
+    &__close-button:not(.jenkins-dialog__title__actions + *) {
       margin-left: auto !important;
+    }
+
+    // Buttons for the dialog's content, beside the close button
+    &__actions {
+      display: flex;
+      gap: 0.375rem;
+      margin-left: auto;
+      align-self: start;
     }
   }
 

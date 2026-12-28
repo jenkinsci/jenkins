@@ -109,9 +109,12 @@ public class RecentTab extends Tab implements Dashboard.ShownInItemGroups {
         return Messages.RecentTab_DisplayName();
     }
 
+    /**
+     * The tab is also shown at the URL of the dashboard, unless the user chose another tab to open on.
+     */
     @Override
     public String getUrlName() {
-        return null;
+        return "recent";
     }
 
     @Override

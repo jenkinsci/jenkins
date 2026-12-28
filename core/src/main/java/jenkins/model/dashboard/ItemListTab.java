@@ -228,8 +228,8 @@ public abstract class ItemListTab extends Tab {
         if (query != null && query.length() > MAX_QUERY_LENGTH) {
             query = query.substring(0, MAX_QUERY_LENGTH);
         }
-        return slice(query == null ? getItems() : search(query), start, after, PAGE_SIZE, getDashboard().getOwner(),
-                null);
+        return slice(query == null ? getItems() : search(query), start, after, DashboardUserProperty.pageSize(PAGE_SIZE),
+                getDashboard().getOwner(), null);
     }
 
     /**
@@ -272,7 +272,9 @@ public abstract class ItemListTab extends Tab {
             return null;
         }
         ItemGroup<?> group = (ItemGroup<?>) item;
-        int size = Math.min(Math.max(start, CHILDREN_PAGE_SIZE), PAGE_SIZE);
+        int pageSize = DashboardUserProperty.pageSize(PAGE_SIZE);
+        // A user who loads every item at once loads every item of a folder too
+        int size = pageSize == Integer.MAX_VALUE ? pageSize : Math.min(Math.max(start, CHILDREN_PAGE_SIZE), pageSize);
         return slice(group.getItems(), start, after, size, group, folder);
     }
 
@@ -282,7 +284,7 @@ public abstract class ItemListTab extends Tab {
      * @param start the index of the first item to return, used when {@code after} is not listed
      * @param after the full name of the last item already shown, or {@code null}. The page continues
      *     after it, so items removed from earlier in the list don't shift the page past items not yet shown.
-     * @param size the number of items on a page
+     * @param size the number of items on a page, or {@link Integer#MAX_VALUE} for all of them
      * @param group the item group from which items are named
      * @param folder the full name of the expanded folder whose items these are, or {@code null}
      */
@@ -291,7 +293,7 @@ public abstract class ItemListTab extends Tab {
         String anchor = Util.fixEmpty(after);
         int from = Math.max(start, 0);
         // The page at the offset, used if the anchor isn't listed
-        List<Item> atOffset = new ArrayList<>(size + 1);
+        List<Item> atOffset = new ArrayList<>();
         // The page after the anchor, once it has been seen
         List<Item> afterAnchor = null;
         int anchorIndex = -1;
@@ -316,7 +318,7 @@ public abstract class ItemListTab extends Tab {
                 afterAnchor.add(item);
                 complete = afterAnchor.size() > size;
             } else if (anchor != null && anchor.equals(item.getFullName())) {
-                afterAnchor = new ArrayList<>(size + 1);
+                afterAnchor = new ArrayList<>();
                 anchorIndex = i;
             } else if (i >= from && atOffset.size() <= size) {
                 atOffset.add(item);

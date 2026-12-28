@@ -326,3 +326,25 @@
     flex-basis: auto !important;
   }
 }
+
+.app-disabled-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.875rem;
+  margin-bottom: 0;
+
+  & > svg {
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  &__title {
+    flex-grow: 1;
+  }
+
+  form {
+    display: contents;
+  }
+}

@@ -25,6 +25,14 @@ THE SOFTWARE.
 <!-- This page have not existed historically so plugins might well not provide any views. -->
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
+  <j:choose>
+    <j:when test="${!it.hasOwnSidePanel()}">
+      <j:new className="jenkins.agents.CloudOverviewTab" var="overviewTab">
+        <j:arg value="${it}"/>
+      </j:new>
+      <st:include page="index.jelly" from="${overviewTab}" it="${overviewTab}"/>
+    </j:when>
+    <j:otherwise>
     <l:layout title="${%Cloud(it.name)}" permission="${app.SYSTEM_READ}">
         <st:include page="sidepanel.jelly" it="${it}"/>
         <!-- no need for additional breadcrumb here as we're on an index page already including breadcrumb -->
@@ -40,4 +48,6 @@ THE SOFTWARE.
             <st:include page="main.jelly" optional="true"/>
         </l:main-panel>
     </l:layout>
+    </j:otherwise>
+  </j:choose>
 </j:jelly>

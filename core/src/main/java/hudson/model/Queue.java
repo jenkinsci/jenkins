@@ -776,6 +776,14 @@ public class Queue extends ResourceController implements Saveable {
     }
 
     /**
+     * The build queue is shown on a page under the nodes, {@link jenkins.model.queue.QueueOverview}.
+     */
+    @Restricted(NoExternalUse.class)
+    public HttpResponse doIndex() {
+        return HttpResponses.redirectViaContextPath("computer/queue/");
+    }
+
+    /**
      * Called from {@code queue.jelly} and {@code queue-items.jelly}.
      */
     @RequirePOST
@@ -2491,7 +2499,7 @@ public class Queue extends ResourceController implements Saveable {
             return Collections.emptyMap();
         }
 
-        @Restricted(DoNotUse.class) // used from Jelly
+        @Restricted(NoExternalUse.class) // used from Jelly and the queue page
         @Override
         public String getCausesDescription() {
             Map<Cause, Integer> causeCounts = getCauseCounts();
