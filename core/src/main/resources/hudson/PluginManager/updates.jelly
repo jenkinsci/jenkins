@@ -63,7 +63,7 @@ THE SOFTWARE.
               <thead>
                 <tr>
                   <l:isAdmin>
-                    <th data-sort-disable="true">
+                    <th class="jenkins-table__cell--checkbox" data-sort-disable="true">
                       <l:rowSelectionController class="app-checkbox-install-plugin">
                         <j:if test="${app.updateCenter.hasIncompatibleUpdates(cache)}">
                           <button tooltip="${%CompatibleTooltip}" type="button" data-select="compatible" class="jenkins-button jenkins-button--tertiary">
@@ -109,17 +109,17 @@ THE SOFTWARE.
                           </span>
                         </td>
                       </l:isAdmin>
-                      <td class="details"
+                      <td class="app-plugin-manager__details"
                           data="${h.xmlEscape(p.displayName)}"
                           data-id="${h.xmlEscape(p.name+':'+p.version)}">
                         <div>
-                          <a href="${p.wiki}" class="jenkins-table__link" rel="noopener noreferrer" target="_blank">
+                          <a href="${p.wiki}" rel="noopener noreferrer" target="_blank">
                             <span class="app-plugin-manager__name"><st:out value="${p.displayName}"/></span>
-                            <span class="jenkins-label jenkins-label--tertiary" style="margin-left: 1ch;">
-                              <span class="jenkins-visually-hidden">${%Version}</span>
-                              ${p.version}
-                            </span>
                           </a>
+                          <span class="jenkins-label jenkins-label--tertiary">
+                            <span class="jenkins-visually-hidden">${%Version}</span>
+                            ${p.version}
+                          </span>
                         </div>
                         <j:if test="${!p.categories.isEmpty()}">
                           <div class="app-plugin-manager__categories">

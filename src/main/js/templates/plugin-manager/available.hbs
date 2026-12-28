@@ -8,21 +8,15 @@
                 </span>
             </td>
         {{/if}}
-        <td>
+        <td class="app-plugin-manager__details">
             <div>
                 {{#if this.wiki }}
-                    <a href="{{ this.wiki }}" class="jenkins-table__link" target="_blank" rel="noopener noreferrer">
-                        {{ this.displayName }}
-                        <span class="jenkins-visually-hidden">Version</span>
-                        <span class="jenkins-label jenkins-label--tertiary" style="margin-left: 1ch;">{{ this.version }}</span>
-                    </a>
+                    <a href="{{ this.wiki }}" target="_blank" rel="noopener noreferrer">{{ this.displayName }}</a>
                 {{else}}
-                    <span>
-                        {{ this.displayName }}
-                        <span class="jenkins-visually-hidden">Version</span>
-                        <span class="jenkins-label jenkins-label--tertiary" style="margin-left: 1ch;">{{ this.version }}</span>
-                    </span>
+                    {{ this.displayName }}
                 {{/if}}
+                <span class="jenkins-visually-hidden">Version</span>
+                <span class="jenkins-label jenkins-label--tertiary">{{ this.version }}</span>
             </div>
             {{#if this.categories }}
                 <div class="app-plugin-manager__categories">

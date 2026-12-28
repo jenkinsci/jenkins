@@ -39,7 +39,7 @@ function pluginRow({
     : "";
   return `
     <tr class="plugin" data-plugin-id="${id}">
-      <td class="details">
+      <td class="app-plugin-manager__details">
         <a href="#">
           <span class="app-plugin-manager__name">${name}</span>
           <span class="jenkins-label">
