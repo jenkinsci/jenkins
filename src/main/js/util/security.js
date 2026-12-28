@@ -15,4 +15,9 @@ function xmlEscape(str) {
   });
 }
 
-export { xmlEscape };
+/** Escapes a value for use in HTML; missing values become empty. */
+function escapeHtml(value) {
+  return value === undefined || value === null ? "" : xmlEscape(String(value));
+}
+
+export { escapeHtml, xmlEscape };
