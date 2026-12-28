@@ -23,7 +23,7 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:f="/lib/form">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:f="/lib/form" xmlns:local="/hudson/PluginManager">
   <l:settings-subpage permission="${app.SYSTEM_READ}" header="${null}" includeSidepanel="true" width="wide">
     <j:set var="list" value="${app.updateCenter.updates}" />
       <script src="${resURL}/jsbundles/components/row-selection-controller.js" type="text/javascript" defer="true" />
@@ -63,7 +63,7 @@ THE SOFTWARE.
               <thead>
                 <tr>
                   <l:isAdmin>
-                    <th data-sort-disable="true">
+                    <th class="jenkins-table__cell--checkbox" data-sort-disable="true">
                       <l:rowSelectionController class="app-checkbox-install-plugin">
                         <j:if test="${app.updateCenter.hasIncompatibleUpdates(cache)}">
                           <button tooltip="${%CompatibleTooltip}" type="button" data-select="compatible" class="jenkins-button jenkins-button--tertiary">
@@ -109,17 +109,17 @@ THE SOFTWARE.
                           </span>
                         </td>
                       </l:isAdmin>
-                      <td class="details"
+                      <td class="app-plugin-manager__details"
                           data="${h.xmlEscape(p.displayName)}"
                           data-id="${h.xmlEscape(p.name+':'+p.version)}">
                         <div>
-                          <a href="${p.wiki}" class="jenkins-table__link" rel="noopener noreferrer" target="_blank">
+                          <a href="${p.wiki}" rel="noopener noreferrer" target="_blank">
                             <span class="app-plugin-manager__name"><st:out value="${p.displayName}"/></span>
-                            <span class="jenkins-label jenkins-label--tertiary" style="margin-left: 1ch;">
-                              <span class="jenkins-visually-hidden">${%Version}</span>
-                              ${p.version}
-                            </span>
                           </a>
+                          <span class="jenkins-label jenkins-label--tertiary">
+                            <span class="jenkins-visually-hidden">${%Version}</span>
+                            ${p.version}
+                          </span>
                         </div>
                         <j:if test="${!p.categories.isEmpty()}">
                           <div class="app-plugin-manager__categories">
@@ -230,21 +230,13 @@ THE SOFTWARE.
                       </td>
                       <j:if test="${app.updateCenter.healthScoresAvailable}">
                         <td>
-                          <j:choose>
-                            <j:when test="${p.healthScore != null}">
-                              <a href="${p.wiki}/healthScore" class="jenkins-healthScore--badge jenkins-healthScore--${p.healthScoreClass}" target="_blank" rel="noopener noreferrer">
-                                <st:out value="${p.healthScore}"/>
-                              </a>
-                            </j:when>
-                            <j:otherwise>
-                              <l:icon src="symbol-status-aborted" class="icon-lg" tooltip="${%No health score available}"/>
-                            </j:otherwise>
-                          </j:choose>
+                          <local:health-score plugin="${p}" url="${p.wiki}"/>
                         </td>
                       </j:if>
                     </tr>
                   </j:forEach>
             </table>
+            <l:notice id="plugins-no-results" icon="symbol-search" title="${%No results found}" clazz="jenkins-hidden" />
           </j:when>
           <j:otherwise>
             <l:notice icon="symbol-up-to-date" title="${%No updates available}" />
