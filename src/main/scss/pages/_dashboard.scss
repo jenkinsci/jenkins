@@ -476,3 +476,152 @@ div.listview-jobs {
     white-space: nowrap;
   }
 }
+
+// The dashboard's tabs stay on one row, however many views a user pins, and scroll sideways when they don't fit
+.app-build-bar:has(.app-dashboard-tabs) {
+  @media (width >= 740px) {
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(
+        max-content,
+        1fr
+      );
+
+    .app-build-bar__tabs {
+      min-width: 0;
+    }
+  }
+}
+
+.app-dashboard-tabs {
+  --fade-start: 0;
+  --fade-end: 0;
+
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  // Inside the scrolling box, so that it is not cut off
+  padding: 4px;
+  margin: -4px;
+
+  // Fades the edges that have more tabs beyond them, as set by the script
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 calc(var(--fade-start) * 2rem),
+    #000 calc(100% - var(--fade-end) * 2rem),
+    transparent
+  );
+
+  &--fade-start {
+    --fade-start: 1;
+  }
+
+  &--fade-end {
+    --fade-end: 1;
+  }
+
+  & > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+
+.app-dashboard-pin-views-button {
+  flex-shrink: 0;
+  width: var(--control-height);
+  margin-left: 0.25rem;
+  padding: 0;
+  border-radius: 100px;
+
+  &:not(:hover) {
+    color: color-mix(
+      in sRGB,
+      var(--text-color-secondary) 75%,
+      var(--text-color)
+    ) !important;
+  }
+}
+
+.app-dashboard-pin-views {
+  // Fills the dialog, which keeps one height for choosing views and creating one, so that each panel's buttons sit
+  // at the bottom
+  &__pinned,
+  &__create {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+
+  &__body {
+    flex-grow: 1;
+    min-height: 25rem;
+    margin-bottom: calc(var(--section-padding) * 2);
+  }
+
+  &__types {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+
+    legend {
+      padding: 0;
+    }
+  }
+
+  &__new {
+    // As tall as the back and close buttons, so the title bar keeps its height when switching panels
+    min-height: 2rem;
+    padding-block: 0;
+  }
+
+  &__edit {
+    flex-shrink: 0;
+    width: 2rem;
+    margin-inline: 0.5rem;
+    min-height: 2rem;
+    padding: 0;
+  }
+
+  &__list {
+    margin-bottom: 1rem;
+
+    .jenkins-checkbox {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  &__handle {
+    flex-shrink: 0;
+    padding: 0;
+    border: none;
+    border-radius: var(--form-input-border-radius);
+    background: none;
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring--keyboard);
+    }
+  }
+
+  &__personal {
+    margin-left: 0.5rem;
+    color: var(--text-color-secondary);
+  }
+}
+
+.app-dashboard-view-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+
+  &__description {
+    flex: 1;
+    min-width: 0;
+  }
+}
