@@ -119,6 +119,33 @@ $border-radius: 19px;
       var(--elevation-2-box-shadow);
     transition: var(--standard-transition);
     transition-timing-function: ease-out;
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: calc(var(--jenkins-border-width) * -1);
+      border-radius: inherit;
+      box-shadow: var(--focus-ring--hidden);
+      transition: var(--standard-transition);
+      pointer-events: none;
+    }
+  }
+
+  &:hover:not(:has(.jenkins-tabs__tab--selected.jenkins-tabs__current))
+    .jenkins-tabs__pill {
+    background: var(--button-background--hover);
+  }
+
+  &:has(.jenkins-tabs__tab:active) .jenkins-tabs__pill {
+    background: var(--button-background--active);
+
+    &::after {
+      box-shadow: 0 0 0 var(--focus-ring-width) var(--item-box-shadow--focus);
+    }
+  }
+
+  &:has(.jenkins-tabs__tab:focus-visible) .jenkins-tabs__pill::after {
+    box-shadow: var(--focus-ring--keyboard);
   }
 
   &__tab {
@@ -198,7 +225,7 @@ $border-radius: 19px;
     }
 
     &:focus-visible {
-      box-shadow: var(--focus-ring--keyboard);
+      box-shadow: none;
     }
   }
 

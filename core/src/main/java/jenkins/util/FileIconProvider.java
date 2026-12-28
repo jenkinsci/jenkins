@@ -41,7 +41,7 @@ import jenkins.model.Jenkins;
  * They don't read the file: listings may come from remote storage, and are shown without opening any file.
  * Files no implementation has an icon for keep the default document icon.
  *
- * @since TODO
+ * @since 2.596
  */
 public abstract class FileIconProvider implements ExtensionPoint {
 

@@ -334,7 +334,9 @@ $semantics: (
   --elastic-transition: 0.3s cubic-bezier(0, 0.68, 0.5, 1.5);
 
   // Plugin manager
-  --plugin-manager-bg-color-already-upgraded: var(--light-grey);
+  --plugin-manager-bg-color-already-upgraded: oklch(
+    from var(--text-color-secondary) l c h / 0.075
+  );
 
   // Default button
   --button-background: oklch(from var(--text-color-secondary) l c h / 0.075);
