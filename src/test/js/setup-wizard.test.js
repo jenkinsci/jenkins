@@ -739,6 +739,17 @@ describe("setup wizard", () => {
       expect(window.crumb.init).toHaveBeenCalledWith("Jenkins-Crumb", "new");
     });
 
+    it("focuses the first field, unless another one has the focus", async () => {
+      const autofocus = "<input name='username' autofocus><input name='other'>";
+      const frame = await loadFrame("#setup-first-user", autofocus);
+      const focused = () => frame.contentDocument.activeElement.name;
+      expect(focused()).toBe("username");
+
+      frame.contentDocument.querySelector("[name=other]").focus();
+      frame.dispatchEvent(new Event("load"));
+      expect(focused()).toBe("other");
+    });
+
     it("saves the user when pressing Enter, also after the server rejected it", async () => {
       routes["/setupWizard/createAdminUser"] = fail(
         422,

@@ -67,7 +67,12 @@ export default function createForms({
   }
 
   function enable() {
-    frame().contentDocument.addEventListener("keydown", saveOnEnter);
+    const page = frame().contentDocument;
+    page.addEventListener("keydown", saveOnEnter);
+    // the browser ignores autofocus after a click in the frame, even one from before the field was there
+    if (!page.activeElement || page.activeElement === page.body) {
+      page.querySelector("[autofocus]")?.focus();
+    }
     setButtonsDisabled(false);
   }
 
