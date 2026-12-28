@@ -192,10 +192,15 @@ public class EnvVars extends TreeMap<String, String> {
          */
         private static class TraceResolver implements VariableResolver<String> {
             private final Comparator<? super String> comparator;
+            private final Map<String, String> overrideNames;
             public Set<String> referredVariables;
 
-            TraceResolver(Comparator<? super String> comparator) {
+            TraceResolver(Comparator<? super String> comparator, Set<String> names) {
                 this.comparator = comparator;
+                overrideNames = new TreeMap<>(comparator);
+                for (String name : names) {
+                    overrideNames.putIfAbsent(name, name);
+                }
                 clear();
             }
 
@@ -205,7 +210,8 @@ public class EnvVars extends TreeMap<String, String> {
 
             @Override
             public String resolve(String name) {
-                referredVariables.add(name);
+                // The graph sorter compares names case-sensitively, so use the spelling from the override.
+                referredVariables.add(overrideNames.getOrDefault(name, name));
                 return "";
             }
         }
@@ -292,7 +298,7 @@ public class EnvVars extends TreeMap<String, String> {
             refereeSetMap = new TreeMap<>(comparator);
             List<String> extendingVariableNames = new ArrayList<>();
 
-            TraceResolver resolver = new TraceResolver(comparator);
+            TraceResolver resolver = new TraceResolver(comparator, overrides.keySet());
 
             for (Map.Entry<String, String> entry : overrides.entrySet()) {
                 if (entry.getKey().indexOf('+') > 0) {

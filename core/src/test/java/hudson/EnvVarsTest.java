@@ -71,6 +71,24 @@ class EnvVarsTest {
     }
 
     @Test
+    void overrideExpandingAllResolvesMixedCaseReferences() {
+        EnvVars env = new EnvVars("TOOLS", "old");
+        env.overrideExpandingAll(Map.of("BIN", "${Tools}/bin", "TOOLS", "new"));
+
+        assertEquals("new/bin", env.get("BIN"));
+    }
+
+    @Test
+    void overrideExpandingAllAppliesMixedCaseDependencyOnce() {
+        EnvVars env = new EnvVars("PATH", "original");
+        EnvVars overrides = new EnvVars("BUILD_PATH", "${Path}", "PATH", "prefix-${PATH}");
+        env.overrideExpandingAll(overrides);
+
+        assertEquals("prefix-original", env.get("PATH"));
+        assertEquals("prefix-original", env.get("BUILD_PATH"));
+    }
+
+    @Test
     void overrideOrderCalculatorSimple() {
         EnvVars env = new EnvVars();
         EnvVars overrides = new EnvVars();
