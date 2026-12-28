@@ -72,7 +72,6 @@ import org.htmlunit.WebAssert;
 import org.htmlunit.WebRequest;
 import org.htmlunit.WebResponse;
 import org.htmlunit.html.HtmlForm;
-import org.htmlunit.html.HtmlFormUtil;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.util.NameValuePair;
 import org.junit.jupiter.api.BeforeEach;
@@ -539,10 +538,10 @@ class JobTest {
         Page p = wc.goTo("job/testJob/config.xml", "application/xml");
         assertEquals(HttpURLConnection.HTTP_OK, p.getWebResponse().getStatusCode(), "Retrieving config.xml should be ok");
 
-        // This page is a simple form to POST to /job/testJob/config.xml
-        // But it posts invalid data so we expect 500 if we have permission, 403 if not
-        HtmlPage page = wc.goTo("userContent/post.html");
-        p = HtmlFormUtil.submit(page.getForms().getFirst());
+        // POST invalid data to /job/testJob/config.xml, so we expect 500 if we have permission, 403 if not
+        WebRequest post = new WebRequest(new URL(wc.getContextPath() + "job/testJob/config.xml"), HttpMethod.POST);
+        post.setRequestParameters(List.of(new NameValuePair("this_will", "fail")));
+        p = wc.getPage(post);
         assertEquals(status, p.getWebResponse().getStatusCode(), msg);
 
         p = wc.goTo("logout");
