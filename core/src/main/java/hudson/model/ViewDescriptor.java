@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Objects;
 import jenkins.model.DirectlyModifiableTopLevelItemGroup;
 import jenkins.model.Jenkins;
+import org.jenkins.ui.icon.IconSpec;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.DoNotUse;
 import org.kohsuke.stapler.AncestorInPath;
@@ -48,7 +49,7 @@ import org.kohsuke.stapler.StaplerRequest2;
  * @author Kohsuke Kawaguchi
  * @since 1.269
  */
-public abstract class ViewDescriptor extends Descriptor<View> {
+public abstract class ViewDescriptor extends Descriptor<View> implements IconSpec {
     /**
      * Returns the human-readable name of this type of view. Used
      * in the view creation screen. The string should look like
@@ -58,6 +59,17 @@ public abstract class ViewDescriptor extends Descriptor<View> {
     @Override
     public String getDisplayName() {
         return super.getDisplayName();
+    }
+
+    /**
+     * The icon for this type of view, shown when creating a view.
+     *
+     * @return the icon class specification, for example {@code symbol-list}
+     * @since TODO
+     */
+    @Override
+    public String getIconClassName() {
+        return "symbol-list";
     }
 
     /**
