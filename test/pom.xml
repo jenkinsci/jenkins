@@ -192,7 +192,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.main</groupId>
       <artifactId>jenkins-test-harness</artifactId>
-      <version>2597.v2e3cb_c8d3a_8c</version>
+      <version>2598.v5fca_7a_9de678</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>
