@@ -58,10 +58,12 @@ it("selects the clicked section and makes the final sections reachable by scroll
         return { top: positions[index] - scrollY };
       },
     );
-    vi.spyOn(window, "scrollTo").mockImplementation(({ top }) => {
-      scrollY = Math.max(0, Math.min(1200, top));
-      document.dispatchEvent(new Event("scroll"));
-    });
+    const scrollToSpy = vi
+      .spyOn(window, "scrollTo")
+      .mockImplementation(({ top }) => {
+        scrollY = Math.max(0, Math.min(1200, top));
+        document.dispatchEvent(new Event("scroll"));
+      });
 
     await import("@/section-to-sidebar-items");
     window.dispatchEvent(new Event("load"));
@@ -73,24 +75,45 @@ it("selects the clicked section and makes the final sections reachable by scroll
     expect(active()).toBe("General");
     buttons[4].click();
     expect(active()).toBe("Build Steps");
-    // Unrelated key presses or pointer clicks do not cancel the clicked selection.
+    // Unrelated key presses, editable-field scroll keys, or pointer clicks do not cancel the clicked selection.
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
     document.dispatchEvent(new Event("pointerdown"));
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+    );
+    input.remove();
     expect(active()).toBe("Build Steps");
     // Scrolling at the page boundary immediately updates the highlight.
     document.dispatchEvent(new Event("wheel"));
     expect(active()).toBe("Post-build Actions");
     // Interrupting an in-progress smooth scroll before reaching the target clears the override.
-    window.scrollTo = ({ top }) => {
+    scrollToSpy.mockImplementation(({ top }) => {
       scrollY = Math.max(0, Math.min(1200, top));
-    };
+    });
+    scrollY = 0;
+    document.dispatchEvent(new Event("scroll"));
+    expect(active()).toBe("General");
     buttons[4].click();
+    expect(active()).toBe("Build Steps");
+    scrollY = 500;
+    document.dispatchEvent(new Event("scroll"));
     expect(active()).toBe("Build Steps");
     scrollY = 0;
     document.dispatchEvent(new Event("scroll"));
     expect(active()).toBe("General");
+    // Finishing a smooth scroll away from its target via scrollend also clears the override.
+    buttons[4].click();
+    expect(active()).toBe("Build Steps");
+    scrollY = 0;
+    document.dispatchEvent(new Event("scrollend"));
+    expect(active()).toBe("General");
+    // Reaching the target and then scrolling away resumes normal selection.
     buttons[5].click();
     expect(active()).toBe("Post-build Actions");
+    scrollY = 1200;
+    document.dispatchEvent(new Event("scroll"));
     scrollY = 1100;
     document.dispatchEvent(new Event("scroll"));
     expect(active()).toBe("Build Steps");
