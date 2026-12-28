@@ -54,7 +54,7 @@
             color-mix(
               in sRGB,
               var(--text-color-secondary) 20%,
-              var(--card-background)
+              var(--elevation-2-background)
             ),
           0 0 0 0.34375rem
             color-mix(
@@ -62,7 +62,7 @@
               color-mix(
                   in sRGB,
                   var(--text-color-secondary) 15%,
-                  var(--card-background)
+                  var(--elevation-2-background)
                 )
                 65%,
               transparent
