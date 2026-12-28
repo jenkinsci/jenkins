@@ -30,16 +30,19 @@ import hudson.Extension;
 import hudson.ExtensionList;
 import hudson.ExtensionPoint;
 import hudson.model.Cause;
+import hudson.model.Item;
 import hudson.model.Queue;
 import hudson.model.Run;
 import hudson.model.User;
 import hudson.scm.ChangeLogSet;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -62,7 +65,10 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
  * adds its icon, next to the label of the first implementation without one, such as a star for the builds of
  * the user's favorite jobs next to "Started by you".
  *
- * <p>An implementation can also label queued builds with {@link #getQueuedLabel(Queue.Item, User)}.
+ * <p>An implementation can also label queued builds with {@link #getQueuedLabel(Queue.Item, User)}, and name jobs the
+ * user cares about with {@link #getJobsOfInterest(User)}, so that their latest builds are listed even when other
+ * builds finished since. An implementation with an icon can mark items in the dashboard's item lists, such as the
+ * All tab, with {@link #getItemLabel(Item, User)}.
  *
  * <p>The Recent tab asks every implementation about a few hundred builds each time it refreshes, every few
  * seconds, so implementations must be cheap: use what the build and its job already hold in memory, and
@@ -112,6 +118,39 @@ public abstract class RunInvolvement implements ExtensionPoint {
      *     as by default. Other classes after the icon, such as {@code jenkins-!-color-yellow}, apply to the icon.
      */
     public @CheckForNull String getIconClassName() {
+        return null;
+    }
+
+    /**
+     * Names jobs a user cares about, such as their favorites. The latest completed build of each is a candidate
+     * for the recently finished builds of the Recent tab even when it is not among the most recent, and is
+     * labelled by {@link #getLabel(Run, User)} like any other build, so an implementation naming jobs labels
+     * their builds too.
+     *
+     * <p>This is called each time the Recent tab refreshes, so return names already in memory without looking
+     * up the items. The Recent tab skips names of jobs outside the dashboard's folder, that don't exist or that
+     * the user cannot see, and adds the builds of at most a few dozen jobs in total, so return the most important
+     * first.
+     *
+     * @param user the user viewing the dashboard
+     * @return the full names of jobs, most important first; empty by default
+     */
+    public @NonNull Collection<String> getJobsOfInterest(@NonNull User user) {
+        return List.of();
+    }
+
+    /**
+     * Labels an item listed on a dashboard tab, such as the All tab, to mark it with this implementation's icon
+     * with the label as its tooltip, such as a star on the user's favorite jobs. Only implementations with an
+     * icon from {@link #getIconClassName()} are asked.
+     *
+     * <p>This is called for each item on a page of the list, so it must be cheap, like {@link #getLabel(Run, User)}.
+     *
+     * @param item an item the user can see
+     * @param user the user viewing the dashboard
+     * @return the label to mark the item with, or {@code null} to leave it unmarked, as by default
+     */
+    public @CheckForNull String getItemLabel(@NonNull Item item, @NonNull User user) {
         return null;
     }
 
@@ -168,6 +207,29 @@ public abstract class RunInvolvement implements ExtensionPoint {
         return match(involvement -> involvement.getQueuedLabel(item, user), () -> item.toString());
     }
 
+    /**
+     * Finds the icons marking an item for a user, asking each implementation with an icon in turn.
+     */
+    @Restricted(NoExternalUse.class)
+    public static @NonNull List<Marker> markers(@NonNull Item item, @NonNull User user) {
+        List<Marker> markers = new ArrayList<>();
+        for (RunInvolvement involvement : all()) {
+            try {
+                String icon = involvement.getIconClassName();
+                if (icon == null) {
+                    continue;
+                }
+                String label = involvement.getItemLabel(item, user);
+                if (label != null) {
+                    markers.add(Marker.of(icon, label));
+                }
+            } catch (RuntimeException | LinkageError e) {
+                failed(involvement, e, () -> "Failed to check the involvement of " + item.getFullName() + " with " + involvement);
+            }
+        }
+        return List.copyOf(markers);
+    }
+
     private static @NonNull Match match(Function<RunInvolvement, String> label, Supplier<String> subject) {
         String text = null;
         List<Marker> markers = new ArrayList<>();
@@ -192,6 +254,26 @@ public abstract class RunInvolvement implements ExtensionPoint {
             }
         }
         return text == null && markers.isEmpty() ? Match.NONE : new Match(text, List.copyOf(markers));
+    }
+
+    /**
+     * Passes the full names of the jobs a user cares about to an action, from every implementation in turn,
+     * without duplicates, until the action returns {@code false}.
+     */
+    @Restricted(NoExternalUse.class)
+    public static void forEachJobOfInterest(@NonNull User user, @NonNull Predicate<String> action) {
+        Set<String> seen = new HashSet<>();
+        for (RunInvolvement involvement : all()) {
+            try {
+                for (String name : involvement.getJobsOfInterest(user)) {
+                    if (name != null && seen.add(name) && !action.test(name)) {
+                        return;
+                    }
+                }
+            } catch (RuntimeException | LinkageError e) {
+                failed(involvement, e, () -> "Failed to list the jobs of interest to " + user + " from " + involvement);
+            }
+        }
     }
 
     private static void failed(RunInvolvement involvement, Throwable e, Supplier<String> message) {
