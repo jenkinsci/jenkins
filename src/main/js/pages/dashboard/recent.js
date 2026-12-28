@@ -121,6 +121,7 @@ export function initRecent(root, options = {}) {
       entryId: entry ? entry.getAttribute("page-entry-id") : null,
       sectionId: section ? section.dataset.section : null,
       href: focused.getAttribute("href"),
+      tooltip: focused.getAttribute("tooltip"),
       className: focused.className,
     };
   }
@@ -145,9 +146,10 @@ export function initRecent(root, options = {}) {
         );
     const replacement =
       container &&
-      Array.from(container.querySelectorAll("a, button")).find(
+      Array.from(container.querySelectorAll("a, button, [tabindex]")).find(
         (e) =>
           e.getAttribute("href") === control.href &&
+          e.getAttribute("tooltip") === control.tooltip &&
           e.className === control.className,
       );
     replacement?.focus({ preventScroll: true });
