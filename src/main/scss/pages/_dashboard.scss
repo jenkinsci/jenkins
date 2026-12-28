@@ -571,29 +571,17 @@ div.listview-jobs {
     }
   }
 
-  // In the dialog's title bar, before the title
-  &__back {
-    margin-right: -0.5rem;
-  }
-
-  // In the dialog's title bar, before the close button, which otherwise takes the free space to stay on the right
   &__new {
-    margin-left: auto;
-
     // As tall as the back and close buttons, so the title bar keeps its height when switching panels
     min-height: 2rem;
     padding-block: 0;
-
-    &:not(.jenkins-hidden) + .jenkins-dialog__title__close-button {
-      margin-left: 0 !important;
-    }
   }
 
   &__edit {
     flex-shrink: 0;
-    width: 1.875rem;
+    width: 2rem;
     margin-inline: 0.5rem;
-    min-height: 1.875rem;
+    min-height: 2rem;
     padding: 0;
   }
 

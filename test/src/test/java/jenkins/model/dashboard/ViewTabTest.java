@@ -271,10 +271,15 @@ class ViewTabTest {
             HtmlPage page = wc.goTo("");
             ((HtmlElement) page.querySelector("#dashboard-pin-views")).click();
             wc.waitForBackgroundJavaScript(2_000);
-            HtmlForm create = (HtmlForm) page.querySelector("dialog .app-dashboard-pin-views__create");
-            assertThat(create.getAttribute("class"), containsString("jenkins-hidden"));
-            ((HtmlElement) page.querySelector("dialog .app-dashboard-pin-views__new")).click();
-            assertThat(create.getAttribute("class"), not(containsString("jenkins-hidden")));
+            HtmlForm pinnedForm = (HtmlForm) page.querySelector("dialog .app-dashboard-pin-views__pinned");
+            HtmlForm create = openNewView(wc, page);
+            assertThat(pinnedForm.getAttribute("class"), containsString("jenkins-hidden"));
+
+            // Back to the views, and to a new view again
+            ((HtmlElement) page.querySelector("dialog .jenkins-dialog__back-button")).click();
+            assertThat(pinnedForm.getAttribute("class"), not(containsString("jenkins-hidden")));
+            assertThat(page.querySelector("dialog .app-dashboard-pin-views__create"), nullValue());
+            create = openNewView(wc, page);
             // List views first, checked
             HtmlRadioButtonInput firstType = (HtmlRadioButtonInput) create.querySelector("input[name=mode]");
             assertThat(firstType.getValueAttribute() + " " + firstType.isChecked(), is("hudson.model.ListView true"));
@@ -323,8 +328,7 @@ class ViewTabTest {
             HtmlPage page = wc.goTo("");
             ((HtmlElement) page.querySelector("#dashboard-pin-views")).click();
             wc.waitForBackgroundJavaScript(2_000);
-            ((HtmlElement) page.querySelector("dialog .app-dashboard-pin-views__new")).click();
-            HtmlForm create = (HtmlForm) page.querySelector("dialog .app-dashboard-pin-views__create");
+            HtmlForm create = openNewView(wc, page);
             HtmlFieldSet shared = create.querySelector(".app-dashboard-pin-views__types[data-personal=false]");
             HtmlFieldSet personal = create.querySelector(".app-dashboard-pin-views__types[data-personal=true]");
             // A proxy view only makes sense among the user's own views
@@ -349,6 +353,12 @@ class ViewTabTest {
         assertThat(User.getById("alice", false).getProperty(MyViewsProperty.class).getView("Proxy"),
                 instanceOf(ProxyView.class));
         assertThat(pinned("alice"), contains("my-views/Proxy"));
+    }
+
+    private static HtmlForm openNewView(JenkinsRule.WebClient wc, HtmlPage page) throws Exception {
+        ((HtmlElement) page.querySelector("dialog .app-dashboard-pin-views__new")).click();
+        wc.waitForBackgroundJavaScript(2_000);
+        return (HtmlForm) page.querySelector("dialog .app-dashboard-pin-views__create");
     }
 
     private static List<String> typesIn(HtmlFieldSet types) {

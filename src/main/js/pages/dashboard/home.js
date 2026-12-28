@@ -1,7 +1,7 @@
 import behaviorShim from "@/util/behavior-shim";
 import { initItemList } from "@/pages/dashboard/item-list";
 import { initRecent } from "@/pages/dashboard/recent";
-import { initPinViews } from "@/pages/dashboard/pin-views";
+import { initPinViews, initViewTypes } from "@/pages/dashboard/pin-views";
 import { initTabs } from "@/pages/dashboard/tabs";
 
 const applySubtree = (element) => behaviorShim.applySubtree(element, true);
@@ -21,6 +21,13 @@ behaviorShim.specify(
   "dashboard-pin-views",
   1000,
   (button) => initPinViews(button),
+);
+
+behaviorShim.specify(
+  ".app-dashboard-pin-views__create",
+  "dashboard-new-view",
+  1000,
+  (form) => initViewTypes(form),
 );
 
 behaviorShim.specify(".app-dashboard-tabs", "dashboard-tabs", 1000, (tabs) =>

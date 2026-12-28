@@ -13,7 +13,6 @@ export function initPinViews(button) {
   button.addEventListener("click", () => {
     const content = template.content.cloneNode(true);
     const pinned = content.querySelector(".app-dashboard-pin-views__pinned");
-    const create = content.querySelector(".app-dashboard-pin-views__create");
 
     const list = content.querySelector(".app-dashboard-pin-views__list");
     registerSortableDragDrop(list);
@@ -23,72 +22,25 @@ export function initPinViews(button) {
       template.dataset.moved,
     );
 
-    content.querySelectorAll("form").forEach((form) => {
-      form.addEventListener("submit", () => crumb.appendToForm(form));
-    });
-
-    if (create) {
-      initViewTypes(create);
-    }
+    pinned.addEventListener("submit", () => crumb.appendToForm(pinned));
 
     const newButton = content.querySelector(".app-dashboard-pin-views__new");
-    const backButton = content.querySelector(".app-dashboard-pin-views__back");
+    newButton?.addEventListener("click", () => {
+      newButton.disabled = true;
+      dialog.nextPage(newButton.dataset.url).finally(() => {
+        newButton.disabled = false;
+      });
+    });
 
     dialog.modal(content, {
       title: template.dataset.title,
-      // The same width for choosing views and creating one
       minWidth: "480px",
       maxWidth: "480px",
+      titleActions: newButton ? [newButton] : [],
     });
 
-    const dialogElement = pinned.closest("dialog");
-
-    if (create && newButton) {
-      // In the title bar: back on the left, before the title, and New view on the right, before the close button
-      const titleBar = dialogElement.querySelector(".jenkins-dialog__title");
-      const title = titleBar.querySelector("span");
-      title.before(backButton);
-      titleBar
-        .querySelector(".jenkins-dialog__title__close-button")
-        .before(newButton);
-
-      const contents = pinned.closest(".jenkins-dialog__contents");
-      // add and remove rather than toggle, whose second argument is not supported everywhere
-      const hide = (element, hidden) =>
-        element.classList[hidden ? "add" : "remove"]("jenkins-hidden");
-      const toggle = (creating) => {
-        hide(pinned, creating);
-        hide(create, !creating);
-      };
-      const show = (form) => {
-        const creating = form === create;
-        toggle(creating);
-        contents.scrollTop = 0;
-        hide(newButton, creating);
-        hide(backButton, !creating);
-        title.innerText = creating
-          ? template.dataset.newTitle
-          : template.dataset.title;
-      };
-      // The height of the taller panel, so the dialog stays the same size when switching between them
-      const listHeight = contents.offsetHeight;
-      toggle(true);
-      contents.style.height =
-        Math.max(listHeight, contents.offsetHeight) + "px";
-      toggle(false);
-
-      newButton.addEventListener("click", () => {
-        show(create);
-        create.querySelector("input[name=name]").focus();
-      });
-      backButton.addEventListener("click", () => {
-        show(pinned);
-        newButton.focus();
-      });
-    }
-
     // Tooltips, and the shadow of the sticky Save bar, for the dialog's contents and the buttons in its title bar
-    behaviorShim.applySubtree(dialogElement, true);
+    behaviorShim.applySubtree(pinned.closest("dialog"), true);
   });
 }
 
@@ -124,7 +76,7 @@ function initKeyboardReordering(list, status, message) {
  * Shows the types of view for whoever the new view is for, everyone or the user only, as each has its own. The other
  * list is disabled, so that it is not sent.
  */
-function initViewTypes(form) {
+export function initViewTypes(form) {
   const personal = form.querySelector("input[name=personal]");
   personal?.addEventListener("change", () => {
     form

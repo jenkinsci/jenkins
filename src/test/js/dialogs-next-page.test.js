@@ -1,0 +1,99 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import dialogs from "@/components/dialogs";
+
+vi.mock("@/util/behavior-shim", () => ({
+  default: { applySubtree: vi.fn(), specify: vi.fn() },
+}));
+
+vi.mock("@/util/jenkins", () => ({
+  default: { loadTranslations: vi.fn() },
+}));
+
+function form(name, className = "") {
+  return `<form method="post" action="/${name}" class="${className}"><input name="${name}" autofocus></form>`;
+}
+
+describe("dialog.nextPage", () => {
+  const find = (selector) => document.querySelector(`dialog ${selector}`);
+  const title = () => find(".jenkins-dialog__title > span").textContent;
+  const isHidden = (selector) =>
+    find(selector).classList.contains("jenkins-hidden");
+
+  beforeAll(() => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    dialogs.init();
+    window.dialog.translations = { back: "Back" };
+    window.Behaviour = { applySubtree: vi.fn() };
+    window.crumb = { wrap: (headers) => headers, appendToForm: vi.fn() };
+  });
+
+  beforeEach(async () => {
+    document.body.innerHTML = "";
+    window.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      url: "http://localhost/second",
+      headers: new Headers({ "X-Dialog-Title": "Second" }),
+      text: () => Promise.resolve(form("second", "no-json")),
+    });
+
+    const content = document.createElement("template");
+    content.innerHTML = form("first");
+    const action = document.createElement("button");
+    action.className = "jenkins-button";
+    window.dialog.modal(content.content, {
+      title: "First",
+      titleActions: [action],
+    });
+    find(".jenkins-dialog__title > span").textContent = "First";
+    await window.dialog.nextPage("/second");
+  });
+
+  it("shows the next page with a back button", () => {
+    expect(title()).toBe("Second");
+    expect(isHidden("form[action='/first']")).toBe(true);
+    expect(isHidden(".jenkins-dialog__title__actions")).toBe(true);
+    expect(find(".jenkins-dialog__back-button")).not.toBeNull();
+    expect(document.activeElement.name).toBe("second");
+  });
+
+  it("ignores a dialog embedded in the page", async () => {
+    const page = document.createElement("div");
+    page.innerHTML = `<div class="jenkins-dialog"><div class="jenkins-dialog__title"><span>Sample</span></div><div class="jenkins-dialog__contents">${form("sample")}</div></div>`;
+    document.body.prepend(page);
+
+    find(".jenkins-dialog__back-button").click();
+    await window.dialog.nextPage("/second");
+
+    expect(title()).toBe("Second");
+    expect(page.querySelectorAll("form")).toHaveLength(1);
+    expect(page.querySelector("span").textContent).toBe("Sample");
+  });
+
+  it("goes back to the previous page", () => {
+    find(".jenkins-dialog__back-button").click();
+
+    expect(title()).toBe("First");
+    expect(find("form[action='/second']")).toBeNull();
+    expect(isHidden("form[action='/first']")).toBe(false);
+    expect(isHidden(".jenkins-dialog__title__actions")).toBe(false);
+    expect(
+      find(".jenkins-dialog__back-button").classList.contains(
+        "jenkins-dialog__back-button--hidden",
+      ),
+    ).toBe(true);
+    expect(document.activeElement).toBe(
+      find(".jenkins-dialog__title__actions .jenkins-button"),
+    );
+  });
+
+  it("submits a form without JSON natively", () => {
+    const event = new Event("submit", { cancelable: true });
+    find("form[action='/second']").dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(window.crumb.appendToForm).toHaveBeenCalledOnce();
+    expect(window.fetch).toHaveBeenCalledOnce();
+  });
+});

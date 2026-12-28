@@ -23,7 +23,7 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:d="jelly:define" xmlns:st="jelly:stapler" xmlns:f="/lib/form">
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:d="jelly:define" xmlns:st="jelly:stapler">
   <st:documentation>
     The page shell of an experimental dashboard tab: the app bar with the dashboard's tabs and actions,
     then the tab's content. Internal, not to be used outside of core.
@@ -60,27 +60,19 @@ THE SOFTWARE.
           </div>
           <!-- Outside the tabs, so that it stays in view when they scroll -->
           <j:set var="viewChoices" value="${dashboard.viewChoices}" />
-          <!-- The types of view the user can create for everyone, and for themselves -->
-          <j:set var="sharedTypes" value="${dashboard.getViewTypes(false)}" />
-          <j:set var="personalTypes" value="${dashboard.getViewTypes(true)}" />
-          <j:set var="canShare" value="${!empty(sharedTypes)}" />
-          <j:set var="canKeep" value="${!empty(personalTypes)}" />
-          <j:if test="${!empty(viewChoices) or canShare or canKeep}">
+          <j:set var="canCreateView" value="${!empty(dashboard.getViewTypes(false)) or !empty(dashboard.getViewTypes(true))}" />
+          <j:if test="${!empty(viewChoices) or canCreateView}">
             <button type="button" id="dashboard-pin-views"
                     class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views-button"
                     tooltip="${%Customize}">
               <l:icon src="symbol-add" />
             </button>
             <template id="dashboard-pin-views-template" data-title="${%Customize views}"
-                      data-new-title="${%New view}"
                       data-moved="${%movedView}">
-              <j:if test="${canShare or canKeep}">
+              <j:if test="${canCreateView}">
                 <!-- Moved into the dialog's title bar by the script -->
-                <button type="button" class="jenkins-button jenkins-dialog__title__button app-dashboard-pin-views__back jenkins-hidden"
-                        tooltip="${%Back}" aria-label="${%Back}">
-                  <l:icon src="symbol-chevron-back" />
-                </button>
-                <button type="button" class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views__new">
+                <button type="button" class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views__new"
+                        data-url="${rootURL}/descriptorByName/jenkins.model.dashboard.DashboardUserProperty/newView">
                   <l:icon src="symbol-add" />
                   ${%New view}
                 </button>
@@ -128,53 +120,6 @@ THE SOFTWARE.
                   </div>
                 </div>
               </form>
-
-              <j:if test="${canShare or canKeep}">
-                <form method="post" class="no-json app-dashboard-pin-views__create jenkins-hidden"
-                      action="${rootURL}/descriptorByName/jenkins.model.dashboard.DashboardUserProperty/createView">
-                  <div class="app-dashboard-pin-views__body">
-                    <div class="jenkins-form-item">
-                      <label class="jenkins-form-label" for="dashboard-new-view-name">${%Name}</label>
-                      <input class="jenkins-input" id="dashboard-new-view-name" name="name" required="required"
-                             autocomplete="off" />
-                    </div>
-                    <j:if test="${canShare and canKeep}">
-                      <div class="jenkins-form-item">
-                        <f:toggleSwitch name="personal" value="true" id="dashboard-new-view-personal" small="true"
-                                        title="${%Only visible to you}" />
-                      </div>
-                    </j:if>
-                    <j:if test="${!canShare}">
-                      <input type="hidden" name="personal" value="true" />
-                    </j:if>
-                    <!-- Each with its own types, the one for everyone shown first; a disabled list is not sent -->
-                    <j:if test="${canShare}">
-                      <fieldset class="jenkins-form-item app-dashboard-pin-views__types" data-personal="false">
-                        <legend class="jenkins-form-label">${%Type}</legend>
-                        <j:forEach var="type" items="${sharedTypes}" varStatus="status">
-                          <f:radio name="mode" value="${type.id}" title="${type.displayName}" checked="${status.first}" />
-                        </j:forEach>
-                      </fieldset>
-                    </j:if>
-                    <j:if test="${canKeep}">
-                      <fieldset class="jenkins-form-item app-dashboard-pin-views__types ${canShare ? 'jenkins-hidden' : ''}"
-                                data-personal="true" disabled="${canShare ? 'true' : null}">
-                        <legend class="jenkins-form-label">${%Type}</legend>
-                        <j:forEach var="type" items="${personalTypes}" varStatus="status">
-                          <f:radio name="mode" value="${type.id}" title="${type.displayName}"
-                                   checked="${!canShare and status.first}" />
-                        </j:forEach>
-                      </fieldset>
-                    </j:if>
-                  </div>
-                  <div class="jenkins-bottom-app-bar__shadow jenkins-bottom-app-bar__shadow--borderless" />
-                  <div class="bottom-sticker">
-                    <div class="bottom-sticker-inner jenkins-buttons-row">
-                      <button type="submit" class="jenkins-button jenkins-button--primary">${%Create}</button>
-                    </div>
-                  </div>
-                </form>
-              </j:if>
             </template>
           </j:if>
         </div>

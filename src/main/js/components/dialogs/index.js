@@ -1,4 +1,5 @@
-import { createElementFromHtml } from "@/util/dom";
+import { setBackButton } from "@/components/dialogs/back-button";
+import { createElementFromHtml, setClass } from "@/util/dom";
 import { CLOSE } from "@/util/symbols";
 import behaviorShim from "@/util/behavior-shim";
 import jenkins from "@/util/jenkins";
@@ -367,6 +368,10 @@ function init() {
 
       navigateToNextPage(initialUrl, "");
     },
+
+    nextPage: function (url) {
+      return navigateToNextPage(url);
+    },
   };
 
   behaviorShim.specify(
@@ -408,11 +413,49 @@ function updateWizardTitle(titleText) {
   }
 
   const title = document.querySelector(
-    ".jenkins-dialog .jenkins-dialog__title > span",
+    "body > .jenkins-dialog .jenkins-dialog__title > span",
   );
   if (title != null) {
     title.textContent = titleText;
   }
+}
+
+function getWizardForms(dialogContents) {
+  return Array.from(dialogContents.children).filter(
+    (element) => element.tagName === "FORM",
+  );
+}
+
+function updateWizardNavigation(dialogElement) {
+  const contents = dialogElement.querySelector(".jenkins-dialog__contents");
+  const canGoBack = getWizardForms(contents).length > 1;
+  const titleActions = dialogElement.querySelector(
+    ".jenkins-dialog__title__actions",
+  );
+
+  if (titleActions !== null) {
+    setClass(titleActions, "jenkins-hidden", canGoBack);
+  }
+  setBackButton(
+    dialogElement,
+    canGoBack ? () => navigateToPreviousPage(dialogElement) : null,
+  );
+  contents.scrollTop = 0;
+}
+
+function navigateToPreviousPage(dialogElement) {
+  const forms = getWizardForms(
+    dialogElement.querySelector(".jenkins-dialog__contents"),
+  );
+  const previousForm = forms[forms.length - 2];
+
+  forms[forms.length - 1].remove();
+  previousForm.classList.remove("jenkins-hidden");
+  updateWizardTitle(previousForm.dataset.dialogTitle);
+  updateWizardNavigation(dialogElement);
+  dialogElement
+    .querySelector(".jenkins-dialog__title__actions .jenkins-button")
+    ?.focus();
 }
 
 /** Resolve a relative wizard form action against the current step URL. */
@@ -478,6 +521,11 @@ function submitWizardForm(form) {
 }
 
 function configureWizardForm(form) {
+  if (form.classList.contains("no-json")) {
+    form.addEventListener("submit", () => crumb.appendToForm(form));
+    return;
+  }
+
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     submitWizardForm(e.currentTarget);
@@ -492,7 +540,7 @@ function renderWizardForm({
   hideExistingForms = false,
 }) {
   const dialogContents = document.querySelector(
-    ".jenkins-dialog .jenkins-dialog__contents",
+    "body > .jenkins-dialog .jenkins-dialog__contents",
   );
   const newDialog = document.createElement("div");
   newDialog.innerHTML = responseText;
@@ -503,9 +551,15 @@ function renderWizardForm({
   }
 
   if (hideExistingForms) {
-    Array.from(dialogContents.children)
-      .filter((element) => element.tagName === "FORM")
-      .forEach((existingForm) => existingForm.classList.add("jenkins-hidden"));
+    const dialogTitle = document.querySelector(
+      "body > .jenkins-dialog .jenkins-dialog__title > span",
+    ).textContent;
+    getWizardForms(dialogContents)
+      .filter((element) => !element.classList.contains("jenkins-hidden"))
+      .forEach((existingForm) => {
+        existingForm.dataset.dialogTitle = dialogTitle;
+        existingForm.classList.add("jenkins-hidden");
+      });
   }
 
   resolveWizardFormAction(form, requestUrl);
@@ -522,6 +576,7 @@ function renderWizardForm({
     dialogContents.appendChild(form);
   }
 
+  updateWizardNavigation(dialogContents.closest(".jenkins-dialog"));
   focusAutofocusField(form);
   wireCancelButton(form);
 
@@ -549,12 +604,12 @@ function wireCancelButton(form) {
 }
 
 function navigateToNextPage(url) {
-  fetch(url, {
+  return fetch(url, {
     method: "GET",
     headers: crumb.wrap({}),
   }).then((rsp) => {
     if (rsp.ok) {
-      rsp.text().then((responseText) => {
+      return rsp.text().then((responseText) => {
         const form = renderWizardForm({
           responseText,
           requestUrl: rsp.url,

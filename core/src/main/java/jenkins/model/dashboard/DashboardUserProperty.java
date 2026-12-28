@@ -247,6 +247,16 @@ public class DashboardUserProperty extends UserProperty {
         }
 
         /**
+         * The types of view for the {@code newView} page.
+         *
+         * @see Dashboard#getViewTypes(boolean)
+         */
+        public @NonNull List<ViewDescriptor> getViewTypes(boolean personal) {
+            Dashboard dashboard = Dashboard.of(Jenkins.get());
+            return dashboard == null ? List.of() : dashboard.getViewTypes(personal);
+        }
+
+        /**
          * Creates a view, for everyone or, if {@code personal}, for the current user only, pins it for the current
          * user, and opens its configuration page, which goes back to the dashboard when the view is
          * {@linkplain ViewTab#isListed() listed} there.
