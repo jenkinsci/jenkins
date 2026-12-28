@@ -492,6 +492,28 @@ class LogRecorderManagerTest {
 
     @Issue("JENKINS-22598")
     @Test
+    void invalidLevelDoesNotRenameLogRecorder() throws Exception {
+        LogRecorderManager log = j.jenkins.getLog();
+        LogRecorder recorder = new LogRecorder("Foo");
+        recorder.setLoggers(List.of(new LogRecorder.Target("hudson.model.Run", Level.FINE)));
+        log.getRecorders().add(recorder);
+        recorder.save();
+
+        HtmlPage page = j.createWebClient().goTo("log/Foo/configure");
+        HtmlForm form = page.getFormByName("config");
+        form.getInputsByName("_.name").get(0).setValue("Bar");
+        form.getSelectByName("level").getSelectedOptions().get(0).setValueAttribute("invalid");
+        assertThrows(FailingHttpStatusCodeException.class, () -> j.submit(form));
+
+        assertEquals("Foo", recorder.getName());
+        assertEquals(Level.FINE, recorder.getLoggers().get(0).getLevel());
+        log.load();
+        assertThat(log.getRecorders(), hasSize(1));
+        assertEquals(Level.FINE, log.getLogRecorder("Foo").getLoggers().get(0).getLevel());
+    }
+
+    @Issue("JENKINS-22598")
+    @Test
     void savingLogRecorderDoesNotNotifyUnderManagerLock() throws Exception {
         LogRecorder recorder = new LogRecorder("Foo");
         recorder.setLoggers(List.of(new LogRecorder.Target("hudson.model.Run", Level.FINE)));

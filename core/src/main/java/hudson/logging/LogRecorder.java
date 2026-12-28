@@ -495,6 +495,8 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
         JSONObject src = req.getSubmittedForm();
 
         String newName = src.getString("name"), redirect = ".";
+        // parse before changing any state, since an invalid level is rejected here
+        List<Target> newTargets = req.bindJSONToList(Target.class, src.get("loggers"));
         List<Target> previousTargets;
         // lock the manager so concurrent renames and creations cannot claim the same name or delete each other's files
         synchronized (getParent()) {
@@ -514,7 +516,6 @@ public class LogRecorder extends AbstractModelObject implements Loadable, Saveab
             }
 
             previousTargets = List.copyOf(loggers);
-            List<Target> newTargets = req.bindJSONToList(Target.class, src.get("loggers"));
             setLoggers(newTargets);
 
             writeConfig();
