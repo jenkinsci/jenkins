@@ -55,49 +55,9 @@ function TryEach(fn) {
 /**
  * A function that returns false if the page is known to be invisible.
  */
-var isPageVisible = (function () {
-  // @see https://developer.mozilla.org/en/DOM/Using_the_Page_Visibility_API
-  // Set the name of the hidden property and the change event for visibility
-  var hidden, visibilityChange;
-  if (typeof document.hidden !== "undefined") {
-    hidden = "hidden";
-    visibilityChange = "visibilitychange";
-  } else if (typeof document.mozHidden !== "undefined") {
-    hidden = "mozHidden";
-    visibilityChange = "mozvisibilitychange";
-  } else if (typeof document.msHidden !== "undefined") {
-    hidden = "msHidden";
-    visibilityChange = "msvisibilitychange";
-  } else if (typeof document.webkitHidden !== "undefined") {
-    hidden = "webkitHidden";
-    visibilityChange = "webkitvisibilitychange";
-  }
-
-  // By default, visibility set to true
-  var pageIsVisible = true;
-
-  // If the page is hidden, prevent any polling
-  // if the page is shown, restore pollings
-  function onVisibilityChange() {
-    pageIsVisible = !document[hidden];
-  }
-
-  // Warn if the browser doesn't support addEventListener or the Page Visibility API
-  if (
-    typeof document.addEventListener !== "undefined" &&
-    typeof hidden !== "undefined"
-  ) {
-    // Init the value to the real state of the page
-    pageIsVisible = !document[hidden];
-
-    // Handle page visibility change
-    document.addEventListener(visibilityChange, onVisibilityChange, false);
-  }
-
-  return function () {
-    return pageIsVisible;
-  };
-})();
+function isPageVisible() {
+  return !document.hidden;
+}
 
 // id generator
 var iota = 0;
@@ -509,21 +469,31 @@ function findAncestor(e, tagName) {
   return e.closest(tagName);
 }
 
-// @deprecated Use standard javascript method `e.closest(className)` instead
-// eslint-disable-next-line no-unused-vars
-function findAncestorClass(e, cssClass) {
-  console.warn(
-    "Deprecated call to findAncestorClass - use standard javascript method `e.closest(className)` instead",
-  );
-  return e.closest("." + cssClass);
-}
-
 function isTR(tr, nodeClass) {
   return (
     tr.tagName == "TR" ||
     tr.classList.contains(nodeClass || "tr") ||
     tr.classList.contains("jenkins-form-item")
   );
+}
+
+function isDirectRowChild(container, element) {
+  for (
+    var parent = element.parentElement;
+    parent && parent !== container;
+    parent = parent.parentElement
+  ) {
+    if (
+      isTR(parent) ||
+      parent.classList.contains("setting-main") ||
+      parent.classList.contains("repeated-chunk") ||
+      parent.classList.contains("help-sibling")
+    ) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 function findFollowingTR(node, className, nodeClass) {
@@ -541,14 +511,15 @@ function findFollowingTR(node, className, nodeClass) {
     // Supports plugins with custom variants of <f:entry> that call
     // findFollowingTR(element, 'validation-error-area') and haven't migrated
     // to use querySelector
-    if (className === "validation-error-area" || className === "help-area") {
+    if (
+      (className === "validation-error-area" || className === "help-area") &&
+      !tr.classList.contains("setting-main")
+    ) {
       var queryChildren = tr.getElementsByClassName(className);
-      if (
-        queryChildren.length > 0 &&
-        (isTR(queryChildren[0]) ||
-          queryChildren[0].classList.contains(className))
-      ) {
-        return queryChildren[0];
+      for (var i = 0; i < queryChildren.length; i++) {
+        if (isDirectRowChild(tr, queryChildren[i])) {
+          return queryChildren[i];
+        }
       }
     }
 
@@ -1166,13 +1137,6 @@ function sequencer(fs) {
   return next();
 }
 
-function progressBarOnClick() {
-  var href = this.getAttribute("href");
-  if (href != null) {
-    window.location = href;
-  }
-}
-
 function labelAttachPreviousOnClick() {
   var e = this.previousElementSibling;
   while (e != null) {
@@ -1185,66 +1149,6 @@ function labelAttachPreviousOnClick() {
     }
     e = e.previousElementSibling;
   }
-}
-
-function helpButtonOnClick() {
-  let helpArea;
-
-  // Custom condition for repeatable chunks
-  if (this.parentNode.classList.contains("repeated-chunk__header")) {
-    helpArea = this.closest(".repeated-chunk").querySelector(".help-area");
-  } else {
-    helpArea =
-      findFollowingTR(this, "help-area", "help-sibling") ||
-      findFollowingTR(this, "help-area", "setting-help") ||
-      findFollowingTR(this, "help-area");
-  }
-
-  var div = helpArea.firstElementChild;
-  if (!div.classList.contains("help")) {
-    div = div.nextElementSibling.firstElementChild;
-  }
-
-  if (helpArea.style.display !== "block") {
-    helpArea.style.display = "block";
-    // make it visible
-
-    fetch(this.getAttribute("helpURL")).then((rsp) => {
-      rsp.text().then((responseText) => {
-        if (rsp.ok) {
-          var from = rsp.headers.get("X-Plugin-From");
-          // Which plugin is this from?
-          div.innerHTML =
-            responseText +
-            (from ? "<div class='from-plugin'>" + from + "</div>" : "");
-
-          // Ensure links open in new window unless explicitly specified otherwise
-          var links = div.getElementsByTagName("a");
-          for (var i = 0; i < links.length; i++) {
-            var link = links[i];
-            if (link.hasAttribute("href")) {
-              // ignore document anchors
-              if (!link.hasAttribute("target")) {
-                link.setAttribute("target", "_blank");
-              }
-              if (!link.hasAttribute("rel")) {
-                link.setAttribute("rel", "noopener noreferrer");
-              }
-            }
-          }
-        } else {
-          div.innerHTML =
-            "<b>ERROR</b>: Failed to load help file: " + rsp.statusText;
-        }
-        layoutUpdateCallback.call();
-      });
-    });
-  } else {
-    helpArea.style.display = "none";
-    layoutUpdateCallback.call();
-  }
-
-  return false;
 }
 
 function isCommandKey(event) {
@@ -1333,16 +1237,6 @@ function rowvgStartEachRow(recursive, f) {
     e.sortable = new Sortable.Sortable(e);
   });
 
-  Behaviour.specify(
-    "TABLE.progress-bar, div.app-progress-bar",
-    "table-progress-bar",
-    ++p,
-    function (e) {
-      // progressBar.jelly
-      e.onclick = progressBarOnClick;
-    },
-  );
-
   // <label> that doesn't use ID, so that it can be copied in <repeatable>
   Behaviour.specify(
     "LABEL.attach-previous",
@@ -1429,22 +1323,6 @@ function rowvgStartEachRow(recursive, f) {
       registerRegexpValidator(e, /^[1-9]\d*$/, "Not a positive integer");
     },
   );
-
-  Behaviour.specify(
-    "A.jenkins-help-button",
-    "a-jenkins-help-button",
-    ++p,
-    function (e) {
-      e.onclick = helpButtonOnClick;
-      e.tabIndex = 9999; // make help link unnavigable from keyboard
-    },
-  );
-
-  // legacy class name
-  Behaviour.specify("A.help-button", "a-help-button", ++p, function (e) {
-    e.onclick = helpButtonOnClick;
-    e.tabIndex = 9999; // make help link unnavigable from keyboard
-  });
 
   // Script Console : settings and shortcut key
   Behaviour.specify("TEXTAREA.script", "textarea-script", ++p, function (e) {
@@ -1706,46 +1584,6 @@ function rowvgStartEachRow(recursive, f) {
     },
   );
 
-  // image that shows [+] or [-], with hover effect.
-  // oncollapsed and onexpanded will be called when the button is triggered.
-  Behaviour.specify("IMG.fold-control", "img-fold-control", ++p, function (e) {
-    function changeTo(e, img) {
-      var src = e.src;
-      e.src =
-        src.substring(0, src.lastIndexOf("/")) +
-        "/" +
-        e.getAttribute("state") +
-        img;
-    }
-    e.onmouseover = function () {
-      changeTo(this, "-hover.png");
-    };
-    e.onmouseout = function () {
-      changeTo(this, ".png");
-    };
-    e.parentNode.onclick = function (event) {
-      var e = this.firstElementChild;
-      var s = e.getAttribute("state");
-      if (s == "plus") {
-        e.setAttribute("state", "minus");
-        if (e.onexpanded) {
-          e.onexpanded();
-        }
-      } else {
-        e.setAttribute("state", "plus");
-        if (e.oncollapsed) {
-          e.oncollapsed();
-        }
-      }
-      changeTo(e, "-hover.png");
-      event.stopPropagation();
-      event.preventDefault();
-      return false;
-    };
-    /* eslint-disable-next-line no-useless-assignment */
-    e = null; // memory leak prevention
-  });
-
   // editableComboBox.jelly
   Behaviour.specify("INPUT.combobox", "input-combobox", ++p, function (c) {
     // Next element after <input class="combobox"/> should be <div class="combobox-values">
@@ -1835,31 +1673,10 @@ function rowvgStartEachRow(recursive, f) {
     },
   );
 
-  Behaviour.specify("A.showDetails", "a-showdetails", ++p, function (e) {
-    e.onclick = function () {
-      this.style.display = "none";
-      this.nextElementSibling.style.display = "block";
-      layoutUpdateCallback.call();
-      return false;
-    };
-    /* eslint-disable-next-line no-useless-assignment */
-    e = null; // avoid memory leak
-  });
-
-  Behaviour.specify(
-    "DIV.jenkins-form-skeleton, DIV.jenkins-side-panel-skeleton",
-    "div-jenkins-form-skeleton",
-    ++p,
-    function (e) {
-      e.remove();
-    },
-  );
-
   Behaviour.specify(
     "DIV.behavior-loading",
     "div-behavior-loading",
-    // Useless assignment retained for consistency with preceding use in
-    // Behaviour.specify("DIV.jenkins-form-skeleton" and earlier
+    // Useless assignment retained for consistency with the preceding rules
     /* eslint-disable-next-line no-useless-assignment */
     ++p,
     function (e) {
@@ -1868,30 +1685,6 @@ function rowvgStartEachRow(recursive, f) {
         e,
       );
       e.classList.add("behavior-loading--hidden");
-    },
-  );
-
-  // Add a class to the bottom bar when it's stuck to the bottom of the screen
-  Behaviour.specify(
-    ".jenkins-bottom-app-bar__shadow",
-    "jenkins-bottom-app-bar__shadow",
-    0,
-    function (el) {
-      const dialog = el.closest("dialog");
-
-      const observer = new IntersectionObserver(
-        ([e]) =>
-          e.target.classList.toggle(
-            "jenkins-bottom-app-bar__shadow--stuck",
-            e.intersectionRatio < 1,
-          ),
-        {
-          threshold: [1],
-          root: dialog || null,
-        },
-      );
-
-      observer.observe(el);
     },
   );
 
@@ -2073,29 +1866,6 @@ function updateOptionalBlock(c) {
 //
 // eslint-disable-next-line no-unused-vars
 function AutoScroller(scrollContainer) {
-  // get the height of the viewport.
-  // See http://www.howtocreate.co.uk/tutorials/javascript/browserwindow
-  function getViewportHeight() {
-    if (typeof window.innerWidth == "number") {
-      //Non-IE
-      return window.innerHeight;
-    } else if (
-      document.documentElement &&
-      (document.documentElement.clientWidth ||
-        document.documentElement.clientHeight)
-    ) {
-      //IE 6+ in 'standards compliant mode'
-      return document.documentElement.clientHeight;
-    } else if (
-      document.body &&
-      (document.body.clientWidth || document.body.clientHeight)
-    ) {
-      //IE 4 compatible
-      return document.body.clientHeight;
-    }
-    return null;
-  }
-
   return {
     bottomThreshold: 25,
     scrollContainer: scrollContainer,
@@ -2120,7 +1890,7 @@ function AutoScroller(scrollContainer) {
       // when used with the BODY tag, the height needs to be the viewport height, instead of
       // the element height.
       //var height = ((scrollDiv.style.pixelHeight) ? scrollDiv.style.pixelHeight : scrollDiv.offsetHeight);
-      var height = getViewportHeight();
+      var height = window.innerHeight;
       var scrollPos = Math.max(
         scrollDiv.scrollTop,
         document.documentElement.scrollTop,
@@ -2323,52 +2093,6 @@ function getStyle(e, a) {
     return e.currentStyle[a];
   }
   return null;
-}
-
-/**
- * Makes sure the given element is within the viewport.
- *
- * @param {HTMLElement} e
- *      The element to bring into the viewport.
- */
-// eslint-disable-next-line no-unused-vars
-function ensureVisible(e) {
-  const scrollTop = document.documentElement.scrollTop;
-  let Y = scrollTop;
-  let H = window.innerHeight;
-  let c = 0;
-
-  function handleStickers(name, f) {
-    const e = document.getElementById(name);
-    if (e) {
-      f(e);
-    }
-    document.getElementsBySelector("." + name).forEach(TryEach(f));
-  }
-
-  // if there are any stickers around, subtract them from the viewport
-  handleStickers("jenkins-breadcrumbs", function (t) {
-    t = t.clientHeight;
-    Y += t;
-    H -= t;
-    c += t;
-  });
-
-  handleStickers("bottom-sticker", function (b) {
-    b = b.clientHeight;
-    H -= b;
-  });
-
-  const box = e.getBoundingClientRect();
-  const y = Math.round(box.top + scrollTop);
-  const h = e.offsetHeight;
-  const d = y + h - (Y + H);
-
-  if (h > H) {
-    document.documentElement.scrollTop = y - c;
-  } else if (d > 0) {
-    document.documentElement.scrollTop += d;
-  }
 }
 
 /**
@@ -2640,41 +2364,19 @@ window.addEventListener("load", function () {
  *      The URL of the script to load.
  * @param callback
  *      If specified, this function will be invoked after the script is loaded.
- * @see http://stackoverflow.com/questions/4845762/onload-handler-for-script-tag-in-internet-explorer
  */
 function loadScript(href, callback) {
-  var head =
-    document.getElementsByTagName("head")[0] || document.documentElement;
   var script = document.createElement("script");
   script.src = href;
 
   if (callback) {
-    // Handle Script loading
-    var done = false;
-
-    // Attach handlers for all browsers
-    script.onload = script.onreadystatechange = function () {
-      if (
-        !done &&
-        (!this.readyState ||
-          this.readyState === "loaded" ||
-          this.readyState === "complete")
-      ) {
-        done = true;
-        callback();
-
-        // Handle memory leak in IE
-        script.onload = script.onreadystatechange = null;
-        if (head && script.parentNode) {
-          head.removeChild(script);
-        }
-      }
+    script.onload = function () {
+      callback();
+      script.remove();
     };
   }
 
-  // Use insertBefore instead of appendChild  to circumvent an IE6 bug.
-  // This arises when a base node is used (#2709 and #4378).
-  head.insertBefore(script, head.firstElementChild);
+  document.head.insertBefore(script, document.head.firstElementChild);
 }
 
 // logic behind <f:validateButton />
@@ -2750,44 +2452,29 @@ function validateButton(checkUrl, paramList, button) {
 }
 
 // create a combobox.
-// @param idOrField
-//      ID of the <input type=text> element that becomes a combobox, or the field itself.
-//      Passing an ID is @deprecated since 1.350; use <input class="combobox"/> instead.
+// @param field
+//      The <input type=text> element that becomes a combobox.
 // @param valueFunction
 //      Function that returns all the candidates as an array
-function createComboBox(idOrField, valueFunction) {
+function createComboBox(field, valueFunction) {
   var candidates = valueFunction();
-  var creator = function () {
-    if (typeof idOrField == "string") {
-      idOrField = document.getElementById(idOrField);
-    }
-    if (!idOrField) {
-      return;
-    }
-    new ComboBox(idOrField, function (value /*, comboBox*/) {
-      var items = new Array();
-      if (value.length > 0) {
-        // if no value, we'll not provide anything
-        value = value.toLowerCase();
-        for (var i = 0; i < candidates.length; i++) {
-          if (candidates[i].toLowerCase().indexOf(value) >= 0) {
-            items.push(candidates[i]);
-            if (items.length > 20) {
-              // 20 items in the list should be enough
-              break;
-            }
+  new ComboBox(field, function (value /*, comboBox*/) {
+    var items = new Array();
+    if (value.length > 0) {
+      // if no value, we'll not provide anything
+      value = value.toLowerCase();
+      for (var i = 0; i < candidates.length; i++) {
+        if (candidates[i].toLowerCase().indexOf(value) >= 0) {
+          items.push(candidates[i]);
+          if (items.length > 20) {
+            // 20 items in the list should be enough
+            break;
           }
         }
       }
-      return items; // equiv to: comboBox.setItems(items);
-    });
-  };
-  // If an ID given, create when page has loaded (backward compatibility); otherwise now.
-  if (typeof idOrField == "string") {
-    Behaviour.addLoadEvent(creator);
-  } else {
-    creator();
-  }
+    }
+    return items; // equiv to: comboBox.setItems(items);
+  });
 }
 
 // event callback when layouts/visibility are updated and elements might have moved around
