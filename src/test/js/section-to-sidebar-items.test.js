@@ -73,12 +73,30 @@ it("selects the clicked section and makes the final sections reachable by scroll
     expect(active()).toBe("General");
     buttons[4].click();
     expect(active()).toBe("Build Steps");
+    // Unrelated key presses or pointer clicks do not cancel the clicked selection.
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    document.dispatchEvent(new Event("pointerdown"));
+    expect(active()).toBe("Build Steps");
+    // Scrolling at the page boundary immediately updates the highlight.
+    document.dispatchEvent(new Event("wheel"));
+    expect(active()).toBe("Post-build Actions");
+    // Interrupting an in-progress smooth scroll before reaching the target clears the override.
+    window.scrollTo = ({ top }) => {
+      scrollY = Math.max(0, Math.min(1200, top));
+    };
+    buttons[4].click();
+    expect(active()).toBe("Build Steps");
+    scrollY = 0;
+    document.dispatchEvent(new Event("scroll"));
+    expect(active()).toBe("General");
     buttons[5].click();
     expect(active()).toBe("Post-build Actions");
-    window.scrollTo({ top: 1100 });
+    scrollY = 1100;
+    document.dispatchEvent(new Event("scroll"));
     expect(active()).toBe("Build Steps");
     document.dispatchEvent(new Event("wheel"));
-    window.scrollTo({ top: 1200 });
+    scrollY = 1200;
+    document.dispatchEvent(new Event("scroll"));
     expect(active()).toBe("Post-build Actions");
   } finally {
     for (const [type, listener, options] of windowListeners.mock.calls) {
