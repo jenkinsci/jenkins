@@ -25,23 +25,7 @@ THE SOFTWARE.
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:f="/lib/form">
   <l:layout title="">
     <l:main-panel>
-      <script>
-        Behaviour.specify("DIV.a", 'generic', 0, function (e) {
-          e.innerHTML += ' generic';
-        });
-        Behaviour.specify(".a", 'early', -100, function (e) {
-          e.innerHTML += ' early';
-        });
-        Behaviour.specify(".a", 'late', 100, function (e) {
-          e.innerHTML += ' late';
-        });
-        Behaviour.specify("DIV.a", 'zyzzyva', 0, function (e) {
-          e.innerHTML += ' weevils!';
-        });
-        Behaviour.specify("DIV.a", 'abacus', 0, function (e) {
-          e.innerHTML += ' counted!';
-        });
-      </script>
+      <st:adjunct includes="scripts.BehaviorTest.RootActionImpl.selectorOrdering"/>
       <div class="a">initial</div>
     </l:main-panel>
   </l:layout>

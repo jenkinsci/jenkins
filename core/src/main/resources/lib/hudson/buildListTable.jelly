@@ -76,5 +76,5 @@ THE SOFTWARE.
     </div>
     <button type="button" class="jenkins-button jenkins-runs__more jenkins-hidden">${%Show older builds}</button>
   </div>
-  <t:rssBar-with-iconSize/>
+  <t:iconSize/>
 </j:jelly>

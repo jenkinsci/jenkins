@@ -109,6 +109,7 @@ import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.Serializable;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.lang.management.LockInfo;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MonitorInfo;
@@ -170,6 +171,8 @@ import jenkins.model.ModelObjectWithChildren;
 import jenkins.model.ModelObjectWithContextMenu;
 import jenkins.model.SimplePageDecorator;
 import jenkins.model.Tab;
+import jenkins.model.annotations.Annotation;
+import jenkins.model.annotations.AnnotationFactory;
 import jenkins.model.details.Detail;
 import jenkins.model.details.DetailFactory;
 import jenkins.model.details.DetailGroup;
@@ -197,6 +200,10 @@ import org.kohsuke.stapler.RawHtmlArgument;
 import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest;
 import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.export.Exported;
+import org.kohsuke.stapler.export.ExportedBean;
+import org.kohsuke.stapler.export.Flavor;
+import org.kohsuke.stapler.export.ModelBuilder;
 import org.springframework.security.access.AccessDeniedException;
 
 /**
@@ -2836,9 +2843,32 @@ public class Functions {
                 .filter(MenuActions::hasIcon)
                 .filter(action -> action.getGroup().getOrder() < Group.FIRST_IN_MENU.getOrder())
                 .toList());
-        JSONObject jsonObject = JSONObject.fromObject(contextMenu);
-        jsonObject.put("url", Util.ensureEndsWith(baseUrl, "/"));
-        return jsonObject.toString();
+        AppBarActions appBarActions = new AppBarActions(contextMenu.items, Util.ensureEndsWith(baseUrl, "/"));
+        StringWriter writer = new StringWriter();
+        try {
+            APP_BAR_MODEL_BUILDER.get(AppBarActions.class)
+                    .writeTo(appBarActions, Flavor.JSON.createDataWriter(appBarActions, writer));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return writer.toString();
+    }
+
+    private static final ModelBuilder APP_BAR_MODEL_BUILDER = new ModelBuilder();
+
+    @ExportedBean
+    @Restricted(NoExternalUse.class)
+    public static final class AppBarActions {
+        @Exported(inline = true)
+        public final List<ModelObjectWithContextMenu.MenuItem> items;
+
+        @Exported
+        public final String url;
+
+        AppBarActions(List<ModelObjectWithContextMenu.MenuItem> items, String url) {
+            this.items = items;
+            this.url = url;
+        }
     }
 
     /**
@@ -2880,6 +2910,23 @@ public class Functions {
         return result;
     }
 
+    /**
+     * Returns the annotations of the given object, the most severe first.
+     */
+    @Restricted(NoExternalUse.class)
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static List<Annotation> getAnnotationsFor(Actionable object) {
+        List<Annotation> annotations = new ArrayList<>();
+        for (AnnotationFactory factory : AnnotationFactory.all()) {
+            if (factory.type().isInstance(object)) {
+                annotations.addAll(factory.createFor(object));
+            }
+        }
+        // Severity is declared from the most severe to the least
+        annotations.sort(Comparator.comparing(Annotation::getSeverity));
+        return annotations;
+    }
+
     @Restricted(NoExternalUse.class)
     public static ExtensionList<SearchFactory> getSearchFactories() {
         return SearchFactory.all();
@@ -2896,7 +2943,7 @@ public class Functions {
         String userAgent = currentRequest.getHeader("User-Agent");
         if (userAgent != null) {
           List<String> platformsThatUseCommand = List.of("MAC", "IPHONE", "IPAD");
-          boolean useCmdKey = platformsThatUseCommand.stream().anyMatch(e -> userAgent.toUpperCase().contains(e));
+          boolean useCmdKey = platformsThatUseCommand.stream().anyMatch(e -> userAgent.toUpperCase(Locale.ROOT).contains(e));
           return keyboardShortcut.replace("CMD", useCmdKey ? "⌘" : "CTRL");
         } else {
           return keyboardShortcut;

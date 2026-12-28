@@ -449,7 +449,7 @@ class DashboardTest {
                 assertThat(page.querySelector("[data-section=running] .app-dashboard-section__note"), nullValue());
 
                 // Rows show the run's app bar actions, and alice may not cancel
-                assertThat(rowActions(page, "running", "job/running/1/"), not(containsString("Cancel")));
+                assertThat(rowActions(page, "running", "job/running/1/"), not(containsString("Stop")));
                 assertThat(page.querySelector("[data-section=queued] .stop-button-link"), nullValue());
                 assertThat(rowActions(page, "finished", "job/finished/1/"), notNullValue());
 
@@ -465,7 +465,7 @@ class DashboardTest {
             }
             try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
                 HtmlPage page = wc.goTo("");
-                assertThat(rowActions(page, "running", "job/running/1/"), containsString("\"displayName\":\"Cancel\""));
+                assertThat(rowActions(page, "running", "job/running/1/"), containsString("\"displayName\":\"Stop\""));
                 DomElement cancel = page.querySelector("[data-section=queued] .stop-button-link");
                 assertThat(cancel.getAttribute("href"), containsString("queue/cancelItem?id="));
             }

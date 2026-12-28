@@ -33,6 +33,7 @@ import hudson.util.EditDistance;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.apache.commons.beanutils.Converter;
 import org.kohsuke.args4j.CmdLineException;
 import org.kohsuke.args4j.CmdLineParser;
@@ -219,7 +220,7 @@ public final class Result implements Serializable, CustomExportedBean {
             Result v = fromString(param.replace('-', '_'));
             if (v == FAILURE) {
                 throw new CmdLineException(owner, "No such status '" + param + "'. Did you mean " +
-                        EditDistance.findNearest(param.replace('-', '_').toUpperCase(), getNames()));
+                        EditDistance.findNearest(param.replace('-', '_').toUpperCase(Locale.ROOT), getNames()));
             }
             setter.addValue(v);
             return 1;

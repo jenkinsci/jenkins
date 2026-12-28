@@ -15,6 +15,7 @@ import jenkins.security.csp.Directive;
 import jenkins.security.csp.impl.BaseContributor;
 import jenkins.security.csp.impl.CompatibleContributor;
 import jenkins.security.csp.impl.DevelopmentHeaderDecider;
+import jenkins.security.csp.impl.ResourceDomainContributor;
 import jenkins.security.csp.impl.UserAvatarContributor;
 import net.sf.json.JSONObject;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,8 @@ public class ContentSecurityPolicyTest {
         assertThat(content.get("decider"), is(DevelopmentHeaderDecider.class.getName()));
         assertThat(content.get("header"), is(CspHeader.ContentSecurityPolicy.getHeaderName()));
         assertThat(content.getJSONArray("contributors"),
-                containsInAnyOrder(BaseContributor.class.getName(), CompatibleContributor.class.getName(), AvatarContributor.class.getName(), UserAvatarContributor.class.getName()));
+                containsInAnyOrder(BaseContributor.class.getName(), CompatibleContributor.class.getName(), AvatarContributor.class.getName(), UserAvatarContributor.class.getName(),
+                        ResourceDomainContributor.class.getName()));
         assertThat(content.getJSONArray("configurations"), is(empty()));
         final JSONObject directivesSize = content.getJSONObject("directivesSize");
         assertThat(directivesSize.keySet(), containsInAnyOrder(Directive.DEFAULT_SRC, Directive.SCRIPT_SRC, Directive.STYLE_SRC, Directive.IMG_SRC, Directive.FORM_ACTION, Directive.BASE_URI, Directive.FRAME_ANCESTORS));

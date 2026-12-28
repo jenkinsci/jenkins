@@ -99,7 +99,7 @@ THE SOFTWARE.
       <dependency>
         <groupId>io.jenkins.plugins</groupId>
         <artifactId>plugin-util-api</artifactId>
-        <version>7.1450.v332b_9d8a_c2df</version>
+        <version>7.1456.v5eea_17588b_b_4</version>
       </dependency>
       <dependency>
         <groupId>org.jenkins-ci.plugins</groupId>
@@ -137,7 +137,7 @@ THE SOFTWARE.
       <dependency>
         <groupId>org.jenkins-ci.plugins.workflow</groupId>
         <artifactId>workflow-step-api</artifactId>
-        <version>730.vdc9cb_b_1ea_43a_</version>
+        <version>741.v5263d8b_93a_2b_</version>
       </dependency>
       <dependency>
         <!-- Required by plugin-util-api -->
@@ -176,7 +176,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>
-      <version>4.4.0</version>
+      <version>4.4.1</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -192,7 +192,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.main</groupId>
       <artifactId>jenkins-test-harness</artifactId>
-      <version>2594.v0eb_b_94e4c85d</version>
+      <version>2597.v2e3cb_c8d3a_8c</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>
@@ -238,13 +238,13 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>credentials</artifactId>
-      <version>1525.va_cb_e1fa_4cc2a_</version>
+      <version>1527.v7e6fddefd489</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>junit</artifactId>
-      <version>1472.va_70079a_45f07</version>
+      <version>1479.v02a_6b_e637255</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -256,7 +256,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>matrix-auth</artifactId>
-      <version>3.3</version>
+      <version>3.3.1</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -274,7 +274,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>variant</artifactId>
-      <version>70.va_d9f17f859e0</version>
+      <version>88.ve669a_7ecb_e39</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -397,7 +397,7 @@ THE SOFTWARE.
                 <artifactItem>
                   <groupId>io.jenkins.plugins</groupId>
                   <artifactId>bootstrap5-api</artifactId>
-                  <version>5.3.9-1156.va_4c7fef67c56</version>
+                  <version>5.3.9-1186.v532617620c70</version>
                   <type>hpi</type>
                   <outputDirectory>${project.build.outputDirectory}/plugins</outputDirectory>
                   <destFileName>bootstrap5-api.jpi</destFileName>
