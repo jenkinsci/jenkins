@@ -71,7 +71,7 @@ THE SOFTWARE.
         class="jenkins-toggle-switch ${attrs.invertLabel != null ? 'jenkins-toggle-switch--invert-label' : null} ${attrs.small == 'true' ? 'jenkins-toggle-switch--small' : null}">
     <input type="checkbox"
            name="${name}"
-           value="${value}"
+           value="${attrs.value ?: value}"
            id="${id}"
            class="jenkins-toggle-switch__input ${attrs.class} ${checkUrl!=null?'validated':''}"
            checkUrl="${checkUrl}"

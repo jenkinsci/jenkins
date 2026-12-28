@@ -140,10 +140,8 @@ THE SOFTWARE.
                     </div>
                     <j:if test="${canShare and canKeep}">
                       <div class="jenkins-form-item">
-                        <span class="jenkins-toggle-switch jenkins-toggle-switch--small">
-                          <input type="checkbox" name="personal" value="true" id="dashboard-new-view-personal" />
-                          <label for="dashboard-new-view-personal">${%Only visible to you}</label>
-                        </span>
+                        <f:toggleSwitch name="personal" value="true" id="dashboard-new-view-personal" small="true"
+                                        title="${%Only visible to you}" />
                       </div>
                     </j:if>
                     <j:if test="${!canShare}">

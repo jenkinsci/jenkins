@@ -556,6 +556,7 @@ div.listview-jobs {
 
   &__body {
     flex-grow: 1;
+    min-height: 25rem;
     margin-bottom: calc(var(--section-padding) * 2);
   }
 
