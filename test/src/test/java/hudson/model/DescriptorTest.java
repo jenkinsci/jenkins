@@ -27,6 +27,7 @@ package hudson.model;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -83,15 +84,15 @@ public class DescriptorTest {
         rule.configRoundtrip(p);
         List<Builder> builders = p.getBuildersList();
         assertEquals(1, builders.size());
-        assertEquals(BuilderImpl.class, builders.get(0).getClass());
-        assertEquals("builder-a", ((BuilderImpl) builders.get(0)).id);
+        assertEquals(BuilderImpl.class, builders.getFirst().getClass());
+        assertEquals("builder-a", ((BuilderImpl) builders.getFirst()).id);
         rule.assertLogContains("running builder-a", rule.buildAndAssertSuccess(p));
         p.getBuildersList().replace(new BuilderImpl("builder-b"));
         rule.configRoundtrip(p);
         builders = p.getBuildersList();
         assertEquals(1, builders.size());
-        assertEquals(BuilderImpl.class, builders.get(0).getClass());
-        assertEquals("builder-b", ((BuilderImpl) builders.get(0)).id);
+        assertEquals(BuilderImpl.class, builders.getFirst().getClass());
+        assertEquals("builder-b", ((BuilderImpl) builders.getFirst()).id);
         rule.assertLogContains("running builder-b", rule.buildAndAssertSuccess(p));
     }
 
@@ -260,5 +261,35 @@ public class DescriptorTest {
         assertThat(response, containsString(fe.getMessage()));
         assertThat(response, containsString(cause.getClass().getCanonicalName()));
         assertThat(response, containsString(getClass().getCanonicalName()));
+    }
+
+    public static final class UnregisteredDescribable implements Describable<UnregisteredDescribable> {
+        @Override
+        public Descriptor<UnregisteredDescribable> getDescriptor() {
+            return null;
+        }
+    }
+
+    public static final class RegisteredHelpTarget implements Describable<RegisteredHelpTarget> {
+        @TestExtension("helpFileRedirect")
+        public static final class DescriptorImpl extends Descriptor<RegisteredHelpTarget> {
+            @Override
+            public String getHelpFile(String fieldName) {
+                return "/help/redirected/" + fieldName;
+            }
+        }
+    }
+
+    @Issue("JENKINS-36720")
+    @Test
+    void helpFileRedirect() {
+        Descriptor<UnregisteredDescribable> descriptor = new Descriptor<>(UnregisteredDescribable.class) {
+            {
+                addHelpFileRedirect("missing", UnregisteredDescribable.class, "field");
+                addHelpFileRedirect("present", RegisteredHelpTarget.class, "targetField");
+            }
+        };
+        assertNull(descriptor.getHelpFile("missing"));
+        assertEquals("/help/redirected/targetField", descriptor.getHelpFile("present"));
     }
 }

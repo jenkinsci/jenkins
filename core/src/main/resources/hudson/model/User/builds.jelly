@@ -26,8 +26,10 @@ THE SOFTWARE.
   <l:layout title="${it.displayName}">
     <st:include page="sidepanel.jelly" />
     <l:breadcrumb title="${%Builds}" />
-    <l:main-panel>
-      <l:app-bar title="${%Builds}" />
+    <l:main-panel width="narrow">
+      <l:app-bar title="${%Builds}">
+        <t:rssBar/>
+      </l:app-bar>
 
       <t:buildListTable builds="${it.builds}"/>
     </l:main-panel>

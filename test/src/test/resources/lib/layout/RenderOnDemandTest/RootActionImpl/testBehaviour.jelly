@@ -29,11 +29,7 @@ THE SOFTWARE.
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:f="/lib/form">
 <l:layout title="">
   <l:main-panel>
-    <script>
-      Behaviour.specify(".a", 'test', 0, function (e) {
-        e.innerHTML = e.getAttribute("value");
-      });
-    </script>
+    <st:adjunct includes="lib.layout.RenderOnDemandTest.RootActionImpl.behaviour"/>
 
     <l:renderOnDemand clazz="lazy">
       <div class="a" value="Alpha"/>

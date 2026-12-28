@@ -33,14 +33,22 @@ THE SOFTWARE.
   </st:documentation>
 
   <j:if test="${items.size() gt 1}">
-    <div class="app-build-tabs">
+    <div class="jenkins-tabs">
       <j:forEach var="tab" items="${items}">
+        <j:choose>
+          <j:when test="${tab.urlName == null}">
+            <j:set var="isCurrentTab" value="${h.hyperlinkMatchesCurrentPage(url)}" />
+          </j:when>
+          <j:otherwise>
+            <j:set var="isCurrentTab" value="${h.hyperlinkMatchesCurrentPageOrChild(url + '/' + tab.urlName)}" />
+          </j:otherwise>
+        </j:choose>
         <a href="${url}/${tab.urlName}"
-           class="jenkins-button ${h.hyperlinkMatchesCurrentPage(tab.urlName ?: url) ? '' : 'jenkins-button--tertiary'}">
+           class="jenkins-tabs__tab ${isCurrentTab ? 'jenkins-tabs__tab--selected' : ''}">
           <j:if test="${tab.iconFileName != null}">
             <l:icon src="${tab.iconFileName}" />
           </j:if>
-          ${tab.displayName}
+          <span class="jenkins-tabs__label" data-label="${tab.displayName}">${tab.displayName}</span>
           <l:badge badge="${tab.badge}" />
         </a>
       </j:forEach>

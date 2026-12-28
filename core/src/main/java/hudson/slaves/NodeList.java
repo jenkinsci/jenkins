@@ -31,7 +31,6 @@ import com.thoughtworks.xstream.converters.UnmarshallingContext;
 import com.thoughtworks.xstream.io.HierarchicalStreamReader;
 import com.thoughtworks.xstream.io.HierarchicalStreamWriter;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.model.Node;
 import hudson.util.RobustCollectionConverter;
 import java.util.ArrayList;
@@ -48,7 +47,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *
  * @author Kohsuke Kawaguchi
  */
-@SuppressFBWarnings(value = "EQ_DOESNT_OVERRIDE_EQUALS", justification = "TODO needs triage")
 public final class NodeList extends ArrayList<Node> {
 
     private Map<String, Node> map = new HashMap<>();
@@ -72,6 +70,16 @@ public final class NodeList extends ArrayList<Node> {
 
     public @CheckForNull Node getNode(String nodeName) {
         return map.get(nodeName);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return super.equals(o);
+    }
+
+    @Override
+    public int hashCode() {
+        return super.hashCode();
     }
 
 

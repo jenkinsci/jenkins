@@ -28,13 +28,14 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.model.AbstractItem;
 import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Field;
-import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -85,6 +86,8 @@ public abstract class ProgressiveRendering {
     private long lastNewsTime;
     private final SecurityContext securityContext;
     private final RequestImpl request;
+    /** the attributes of {@link #request}, which start empty and last as long as the computation, as they would for a request of its own */
+    private final Map<String, Object> attributes = new ConcurrentHashMap<>();
     /** just for logging */
     private final String uri;
     private long start;
@@ -95,7 +98,7 @@ public abstract class ProgressiveRendering {
     /** Constructor for subclasses. */
     protected ProgressiveRendering() {
         securityContext = SecurityContextHolder.getContext();
-        request = createMockRequest();
+        request = createMockRequest(attributes);
         uri = request.getRequestURI();
     }
 
@@ -111,33 +114,30 @@ public abstract class ProgressiveRendering {
         boundId = ancestor.getNextToken(0);
         LOG.log(Level.FINE, "starting rendering {0} at {1}", new Object[] {uri, boundId});
         final ExecutorService executorService = executorService();
-        executorService.submit(new Runnable() {
-            @Override public void run() {
-                lastNewsTime = start = System.currentTimeMillis();
-                setCurrentRequest(request);
-                SecurityContext orig = SecurityContextHolder.getContext();
-                try {
-                    SecurityContextHolder.setContext(securityContext);
-                    compute();
-                    if (status != CANCELED && status != ERROR) {
-                        status = 1;
-                    }
-                } catch (Exception x) {
-                    LOG.log(Level.WARNING, "failed to compute " + uri, x);
-                    status = ERROR;
-                } finally {
-                    SecurityContextHolder.setContext(orig);
-                    setCurrentRequest(null);
-                    LOG.log(Level.FINE, "{0} finished in {1}msec with status {2}", new Object[] {uri, System.currentTimeMillis() - start, status});
+        executorService.submit(() -> {
+            lastNewsTime = start = System.currentTimeMillis();
+            setCurrentRequest(request);
+            SecurityContext orig = SecurityContextHolder.getContext();
+            try {
+                SecurityContextHolder.setContext(securityContext);
+                compute();
+                if (status != CANCELED && status != ERROR) {
+                    status = 1;
                 }
-                if (executorService instanceof ScheduledExecutorService) {
-                    ((ScheduledExecutorService) executorService).schedule(new Runnable() {
-                        @Override public void run() {
-                            LOG.log(Level.FINE, "some time has elapsed since {0} finished, so releasing", boundId);
-                            boundObjectTable.release(boundId);
-                        }
-                    }, timeout() /* add some grace period for browser/network overhead */ * 2, TimeUnit.MILLISECONDS);
-                }
+            } catch (Exception x) {
+                LOG.log(Level.WARNING, "failed to compute " + uri, x);
+                status = ERROR;
+            } finally {
+                SecurityContextHolder.setContext(orig);
+                setCurrentRequest(null);
+                attributes.clear();
+                LOG.log(Level.FINE, "{0} finished in {1}msec with status {2}", new Object[] {uri, System.currentTimeMillis() - start, status});
+            }
+            if (executorService instanceof ScheduledExecutorService) {
+                ((ScheduledExecutorService) executorService).schedule(() -> {
+                    LOG.log(Level.FINE, "some time has elapsed since {0} finished, so releasing", boundId);
+                    boundObjectTable.release(boundId);
+                }, timeout() /* add some grace period for browser/network overhead */ * 2, TimeUnit.MILLISECONDS);
             }
         });
     }
@@ -147,7 +147,7 @@ public abstract class ProgressiveRendering {
      * This is necessary because some model methods such as {@link AbstractItem#getUrl} behave differently when called from a request.
      */
     @java.lang.SuppressWarnings({"rawtypes", "unchecked"}) // public RequestImpl ctor requires List<AncestorImpl> yet AncestorImpl is not public! API design flaw
-    private static RequestImpl createMockRequest() {
+    private static RequestImpl createMockRequest(Map<String, Object> attributes) {
         RequestImpl currentRequest = (RequestImpl) Stapler.getCurrentRequest2();
         HttpServletRequest original = (HttpServletRequest) currentRequest.getRequest();
         final Map<String, Object> getters = new HashMap<>();
@@ -168,14 +168,22 @@ public abstract class ProgressiveRendering {
         List/*<AncestorImpl>*/ ancestors = currentRequest.ancestors;
         LOG.log(Level.FINER, "mocking ancestors {0} using {1}", new Object[] {ancestors, getters});
         TokenList tokens = currentRequest.tokens;
-        return new RequestImpl(Stapler.getCurrent(), (HttpServletRequest) Proxy.newProxyInstance(ProgressiveRendering.class.getClassLoader(), new Class<?>[] {HttpServletRequest.class}, new InvocationHandler() {
-            @Override public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-                String m = method.getName();
-                if (getters.containsKey(m)) {
-                    return getters.get(m);
-                } else { // TODO implement other methods as needed
-                    throw new UnsupportedOperationException(m);
-                }
+        return new RequestImpl(Stapler.getCurrent(), (HttpServletRequest) Proxy.newProxyInstance(ProgressiveRendering.class.getClassLoader(), new Class<?>[] {HttpServletRequest.class}, (proxy, method, args) -> {
+            String m = method.getName();
+            if (getters.containsKey(m)) {
+                return getters.get(m);
+            } else if (m.equals("getAttribute")) {
+                return attributes.get((String) args[0]);
+            } else if (m.equals("getAttributeNames")) {
+                return Collections.enumeration(List.copyOf(attributes.keySet()));
+            } else if (m.equals("setAttribute") && args[1] != null) {
+                attributes.put((String) args[0], args[1]);
+                return null;
+            } else if (m.equals("setAttribute") || m.equals("removeAttribute")) {
+                attributes.remove((String) args[0]);
+                return null;
+            } else { // TODO implement other methods as needed
+                throw new UnsupportedOperationException(m);
             }
         }), ancestors, tokens);
     }

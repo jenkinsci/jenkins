@@ -12,9 +12,15 @@ function registerStopButton(link) {
       });
     };
     if (question != null) {
-      dialog.confirm(question).then(() => {
-        execute();
-      });
+      dialog
+        .confirm(question, {
+          type: "destructive",
+          okText: dialog.translations.stop,
+          cancelText: dialog.translations.cancel,
+        })
+        .then(() => {
+          execute();
+        });
     } else {
       execute();
     }
@@ -23,7 +29,7 @@ function registerStopButton(link) {
 
 function init() {
   behaviorShim.specify(
-    ".stop-button-link",
+    ".stop-button-link, [data-type='stop-button']",
     "stop-button-link",
     0,
     (element) => {

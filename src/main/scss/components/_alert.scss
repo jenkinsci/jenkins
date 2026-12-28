@@ -1,9 +1,10 @@
 .alert,
 .jenkins-alert {
   font-size: var(--font-size-sm);
-  padding: 15px;
+  padding: 1rem;
   margin-bottom: var(--section-padding);
-  border: var(--jenkins-border--inherit-subtle);
+  border: var(--jenkins-border-width) solid
+    var(--jenkins-border-color--inherit-subtle);
   border-radius: var(--form-input-border-radius);
 
   strong {

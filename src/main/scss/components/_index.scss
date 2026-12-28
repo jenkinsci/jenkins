@@ -2,17 +2,20 @@
 @use "app-bar";
 @use "avatar";
 @use "badges";
+@use "branding";
 @use "breadcrumbs";
 @use "buttons";
 @use "cards";
+@use "choice-list";
 @use "command-palette";
 @use "content-blocks";
 @use "description";
 @use "details";
 @use "dialogs";
 @use "dropdowns";
-@use "healthScore";
+@use "health-score";
 @use "icons";
+@use "item-list";
 @use "notice";
 @use "notifications";
 @use "page-footer";
@@ -29,3 +32,5 @@
 @use "table";
 @use "tabs";
 @use "tooltips";
+@use "experimental-flags";
+@use "graphs";

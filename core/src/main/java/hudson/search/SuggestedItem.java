@@ -46,6 +46,10 @@ public class SuggestedItem {
         this.item = item;
     }
 
+    SuggestedItem getParent() {
+        return parent;
+    }
+
     public String getPath() {
         if (path != null)  return path;
         if (parent == null)
@@ -82,8 +86,7 @@ public class SuggestedItem {
 
     private static SuggestedItem build(SearchableModelObject searchContext, Item top) {
         ItemGroup<? extends Item> parent = top.getParent();
-        if (parent instanceof Item) {
-            Item parentItem = (Item) parent;
+        if (parent instanceof Item parentItem) {
             return new SuggestedItem(build(searchContext, parentItem), top);
         }
         return new SuggestedItem(top);

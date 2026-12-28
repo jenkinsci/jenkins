@@ -38,6 +38,7 @@ import jenkins.management.Badge;
 import jenkins.model.Jenkins;
 import org.jvnet.localizer.Localizable;
 import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
@@ -78,6 +79,16 @@ public abstract class ManagementLink implements ExtensionPoint, Action {
      */
     public String getDescription() {
         return "";
+    }
+
+    /**
+     * Short secondary text shown next to this link in search results.
+     *
+     * @return the text, or {@code null} for none
+     * @since 2.593
+     */
+    public @CheckForNull String getSearchDescription() {
+        return null;
     }
 
     /**
@@ -128,6 +139,19 @@ public abstract class ManagementLink implements ExtensionPoint, Action {
     }
 
     /**
+     * Checks if the current user has the minimum required permission to view this Management Link.
+     * <p>
+     * Subclasses may override this method instead of {@link #getRequiredPermission()} to perform more complex permission checks,
+     * for example, checking either {@link Jenkins#MANAGE} or {@link Jenkins#SYSTEM_READ}.
+     * </p>
+     * @see #getRequiredPermission()
+     * @since 2.579
+     */
+    public boolean hasRequiredPermission() {
+        return Jenkins.get().hasPermission(getRequiredPermission());
+    }
+
+    /**
      * Define if the rendered link will use the default GET method or POST.
      * @return true if POST must be used
      * @see RequirePOST
@@ -174,6 +198,12 @@ public abstract class ManagementLink implements ExtensionPoint, Action {
          * Configuration pages that don't fit into a more specific section.
          */
         CONFIGURATION(Messages._ManagementLink_Category_CONFIGURATION()),
+        /**
+         * Configuration pages related to plugin management, including installation,
+         * updates, and administrative actions for maintaining installed plugins.
+         */
+        @Restricted(NoExternalUse.class)
+        PLUGINS(Messages._ManagementLink_Category_PLUGINS()),
         /**
          * Security related options. Useful for plugins providing security related {@code ManagementLink}s (e.g. security realms).
          * Use {@link Category#STATUS} instead if the feature is informational.
@@ -223,6 +253,14 @@ public abstract class ManagementLink implements ExtensionPoint, Action {
      */
     public @CheckForNull Badge getBadge() {
         return null;
+    }
+
+    /**
+     * Whether the Command Palette can drill into this link to search within the page it links to.
+     */
+    @Restricted(Beta.class)
+    public boolean isSearchScope() {
+        return false;
     }
 
     private static final Logger LOGGER = Logger.getLogger(ManagementLink.class.getName());

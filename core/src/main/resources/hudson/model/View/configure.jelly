@@ -32,7 +32,7 @@ THE SOFTWARE.
 
     <l:breadcrumb title="${title}" />
 
-    <l:main-panel>
+    <l:main-panel width="narrow">
       <l:app-bar title="${title}" />
 
       <!-- to make the form field binding work -->
@@ -66,7 +66,7 @@ THE SOFTWARE.
           </f:entry>
         </f:section>
 
-        <f:saveApplyBar/>
+        <f:saveBar/>
       </f:form>
     </l:main-panel>
   </l:layout>

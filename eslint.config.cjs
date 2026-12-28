@@ -6,6 +6,21 @@ module.exports = [
   // Global ignores
   {
     ignores: [
+      // Only scan Jenkins source areas, not arbitrary top-level work directories
+      "*/**",
+      "!.github/**",
+      "!.idea/**",
+      "!.mvn/**",
+      "!bom/**",
+      "!cli/**",
+      "!core/**",
+      "!coverage/**",
+      "!docs/**",
+      "!src/**",
+      "!test/**",
+      "!war/**",
+      "!websocket/**",
+
       "**/target/",
       "**/work/",
 
@@ -37,11 +52,10 @@ module.exports = [
         COMBOBOX_VERSION: "writeable",
         crumb: "readonly",
         dialog: "readonly",
-        ensureVisible: "readonly",
         escapeHTML: "readonly",
         findAncestor: "readonly",
-        findAncestorClass: "readonly",
         findElementsBySelector: "readonly",
+        findFollowingTR: "readonly",
         findFormParent: "readonly",
         fireEvent: "readonly",
         Form: "readonly",
@@ -77,6 +91,7 @@ module.exports = [
         Utilities: "readonly",
         UTILITIES_VERSION: "writeable",
         YAHOO: "readonly",
+        updateValidationArea: "readonly",
       },
     },
   },

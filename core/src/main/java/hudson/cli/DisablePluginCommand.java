@@ -29,6 +29,7 @@ import hudson.PluginWrapper;
 import hudson.lifecycle.RestartNotSupportedException;
 import java.io.PrintStream;
 import java.util.List;
+import java.util.Locale;
 import jenkins.model.Jenkins;
 import org.kohsuke.args4j.Argument;
 import org.kohsuke.args4j.Option;
@@ -46,10 +47,11 @@ public class DisablePluginCommand extends CLICommand {
     @Option(name = "-restart", aliases = "-r", usage = "Restart Jenkins after disabling plugins.")
     private boolean restart;
 
-    @Option(name = "-strategy", aliases = "-s", metaVar = "strategy", usage = "How to process the dependent plugins. \n" +
-            "- none: if a mandatory dependent plugin exists and it is enabled, the plugin cannot be disabled (default value).\n" +
-            "- mandatory: all mandatory dependent plugins are also disabled, optional dependent plugins remain enabled.\n" +
-            "- all: all dependent plugins are also disabled, no matter if its dependency is optional or mandatory.")
+    @Option(name = "-strategy", aliases = "-s", metaVar = "strategy", usage = """
+            How to process the dependent plugins.
+            - none: if a mandatory dependent plugin exists and it is enabled, the plugin cannot be disabled (default value).
+            - mandatory: all mandatory dependent plugins are also disabled, optional dependent plugins remain enabled.
+            - all: all dependent plugins are also disabled, no matter if its dependency is optional or mandatory.""")
     private String strategy = PluginWrapper.PluginDisableStrategy.NONE.toString();
 
     @Option(name = "-quiet", aliases = "-q", usage = "Be quiet, print only the error messages")
@@ -80,7 +82,7 @@ public class DisablePluginCommand extends CLICommand {
         // get the strategy as an enum
         PluginWrapper.PluginDisableStrategy strategyToUse;
         try {
-            strategyToUse = PluginWrapper.PluginDisableStrategy.valueOf(strategy.toUpperCase());
+            strategyToUse = PluginWrapper.PluginDisableStrategy.valueOf(strategy.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException iae) {
             throw new IllegalArgumentException(
                     hudson.cli.Messages.DisablePluginCommand_NoSuchStrategy(
