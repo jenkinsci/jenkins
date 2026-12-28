@@ -255,6 +255,27 @@ class HudsonPrivateSecurityRealmTest {
         assertNull(User.get("system", false, Collections.emptyMap()));
     }
 
+    @Test
+    void signupAsksForMissingNames() throws Exception {
+        HudsonPrivateSecurityRealm securityRealm = new HudsonPrivateSecurityRealm(true, false, null);
+        j.jenkins.setSecurityRealm(securityRealm);
+        JenkinsRule.WebClient wc = j.createWebClient();
+        SignupPage signup = new SignupPage(wc.goTo("signup"));
+        signup.enterUsername("  ");
+        signup.enterPassword("nothing");
+        signup.enterEmail("noone@nowhere.com");
+        signup = new SignupPage(signup.submit(j));
+        signup.assertErrorContains("Enter a username");
+        signup.assertErrorContains("Enter a full name");
+
+        signup.enterUsername("alice");
+        signup.enterFullName("  ");
+        signup.enterPassword("nothing");
+        signup = new SignupPage(signup.submit(j));
+        signup.assertErrorContains("Enter a full name");
+        assertNull(User.getById("alice", false));
+    }
+
     /**
      * We don't allow prohibited fullnames since this may encumber auditing.
      */
