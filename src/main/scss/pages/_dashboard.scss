@@ -590,9 +590,10 @@ div.listview-jobs {
 
   &__edit {
     flex-shrink: 0;
+    width: 1.875rem;
     margin-inline: 0.5rem;
-    min-height: 1.75rem;
-    padding: 0.25rem 0.5rem;
+    min-height: 1.875rem;
+    padding: 0;
   }
 
   &__list {
