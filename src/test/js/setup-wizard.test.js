@@ -172,6 +172,17 @@ async function loadFrame(selector, fields) {
   return frame;
 }
 
+/** Presses Enter in a field, and returns whether the browser would go on to submit the form. */
+function pressEnter(frame, selector) {
+  return frame.contentDocument.querySelector(selector).dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+}
+
 const ROOT_URL_FIELD = `<div class="jenkins-form-item">
   <input name="rootUrl" value="nonsense"><div class="error-panel"></div>
 </div>`;
@@ -726,6 +737,31 @@ describe("setup wizard", () => {
       expect(request.body).toContain("username=alice");
       expect(request.body).toContain("json=%7B%7D");
       expect(window.crumb.init).toHaveBeenCalledWith("Jenkins-Crumb", "new");
+    });
+
+    it("saves the user when pressing Enter, also after the server rejected it", async () => {
+      routes["/setupWizard/createAdminUser"] = fail(
+        422,
+        `<html><body><div id="main-panel"><form>${fields}<input type="hidden" name="json" value="{}"></form></div></body></html>`,
+      );
+      const frame = await loadFrame("#setup-first-user", fields);
+      const saved = () => posted("/setupWizard/createAdminUser");
+
+      expect(pressEnter(frame, "[name=username]")).toBe(false);
+      expect($(".save-first-user").disabled).toBe(true);
+      pressEnter(frame, "[name=username]");
+      await vi.waitFor(() =>
+        expect($(".save-first-user").disabled).toBe(false),
+      );
+      expect(saved()).toHaveLength(1);
+
+      frame.contentWindow.buildFormTree = () => true;
+      frame.contentWindow.crumb = { fieldName: "Jenkins-Crumb", value: "f" };
+      pressEnter(frame, "[name=username]");
+      await vi.waitFor(() =>
+        expect($(".save-first-user").disabled).toBe(false),
+      );
+      expect(saved()).toHaveLength(2);
     });
 
     it("shows the form again when the server rejects it", async () => {

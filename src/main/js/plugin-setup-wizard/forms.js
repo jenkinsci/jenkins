@@ -51,9 +51,29 @@ export default function createForms({
     });
   }
 
+  /** Saves the form when pressing Enter in a field, as the button to save it is outside the frame. */
+  function saveOnEnter(event) {
+    if (
+      event.key === "Enter" &&
+      !event.isComposing &&
+      event.target.matches("input:not([type=button], [type=submit])")
+    ) {
+      // the browser submits a form with a single field by itself
+      event.preventDefault();
+      wizard
+        .querySelector(".app-setup-wizard__footer .jenkins-button--primary")
+        .click();
+    }
+  }
+
+  function enable() {
+    frame().contentDocument.addEventListener("keydown", saveOnEnter);
+    setButtonsDisabled(false);
+  }
+
   function show(panel) {
     panels.setPanel(panel, {}, () => {
-      frame().addEventListener("load", () => setButtonsDisabled(false));
+      frame().addEventListener("load", enable);
     });
   }
 
@@ -77,7 +97,7 @@ export default function createForms({
         : responseText,
     );
     page.close();
-    setButtonsDisabled(false);
+    enable();
   }
 
   /** @param {Object} errors messages by the name of the field */
