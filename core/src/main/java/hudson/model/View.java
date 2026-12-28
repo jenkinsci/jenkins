@@ -773,13 +773,14 @@ public abstract class View extends AbstractModelObject implements AccessControll
     public final synchronized void doConfigSubmit(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException, ServletException, FormException {
         checkPermission(CONFIGURE);
 
+        rename(req.getParameter("name"));
+
         submit(req);
 
         var json = req.getSubmittedForm();
         setDescription(json.optString("description"));
         setFilterExecutors(json.optBoolean("filterExecutors"));
         setFilterQueue(json.optBoolean("filterQueue"));
-        rename(req.getParameter("name"));
 
         getProperties().rebuild(req, json, getApplicablePropertyDescriptors());
 
