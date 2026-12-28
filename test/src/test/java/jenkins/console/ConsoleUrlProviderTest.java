@@ -90,9 +90,9 @@ class ConsoleUrlProviderTest {
         assertCustomConsoleUrl(r.contextPath + "/" + b.getUrl() + "console", admin, b);
         // Admin does not configure anything, user chooses custom
         ConsoleUrlProviderGlobalConfiguration.get().setProviders(null);
-        admin.getProperty(ConsoleUrlProviderUserProperty.class).setProviders(list(new CustomConsoleUrlProvider()));
-        assertCustomConsoleUrl(r.contextPath + "/" + b.getUrl() + "console", b);
-        assertCustomConsoleUrl(r.contextPath + "/my/build/console", admin, b);
+        admin.getProperty(ConsoleUrlProviderUserProperty.class).setProviders(list(new CustomConsoleUrlProvider("-user")));
+        assertCustomConsoleUrl(r.contextPath + "/my/build/console", b);
+        assertCustomConsoleUrl(r.contextPath + "/my/build/console-user", admin, b);
         // Check precedence and fallthrough behavior with ConsoleUrlProviderUserProperty.providers.
         admin.getProperty(ConsoleUrlProviderUserProperty.class).setProviders(
                 list(new IgnoreAllRunsConsoleUrlProvider(), new CustomConsoleUrlProvider("-a"), new CustomConsoleUrlProvider("-b")));
@@ -132,6 +132,7 @@ class ConsoleUrlProviderTest {
         String classicUrl = r.contextPath + "/" + b.getUrl() + "console";
         b.setDescription("custom my/build/console");
         // Nothing is configured and the new build page is off
+        alice.addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "false")));
         assertCustomConsoleUrl(classicUrl, alice, b);
         // The installed provider is used, and replaces the classic console tab
         alice.addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "true")));
