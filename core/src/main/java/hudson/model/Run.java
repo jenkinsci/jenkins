@@ -2152,10 +2152,17 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
 
         try (RandomAccessFile fileHandler = new RandomAccessFile(getLogFile(), "r")) {
             long fileLength = fileHandler.length() - 1;
+            byte[] buffer = new byte[8192];
+            int remaining = 0;
 
             for (filePointer = fileLength; filePointer != -1 && maxLines != lines; filePointer--) {
-                fileHandler.seek(filePointer);
-                byte readByte = fileHandler.readByte();
+                // Read backwards one block at a time to avoid seeking for every byte.
+                if (remaining == 0) {
+                    remaining = (int) Math.min(buffer.length, filePointer + 1);
+                    fileHandler.seek(filePointer + 1 - remaining);
+                    fileHandler.readFully(buffer, 0, remaining);
+                }
+                byte readByte = buffer[--remaining];
 
                 if (readByte == 0x0A) {
                     if (filePointer < fileLength) {
