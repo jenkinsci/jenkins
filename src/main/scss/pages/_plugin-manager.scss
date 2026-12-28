@@ -3,14 +3,25 @@
     display: flex;
     gap: 0.4375rem;
     flex-wrap: wrap;
-    margin-block: 0.5rem;
 
     .jenkins-badge {
       margin: 0;
     }
 
-    &:empty {
+    &:not(:has(a)) {
       display: none;
+    }
+  }
+
+  .app-plugin-manager__details {
+    padding-block: 0.75rem;
+
+    & > div + div {
+      margin-block: 0.5rem 0;
+    }
+
+    .jenkins-label {
+      margin-left: 0.375rem;
     }
   }
 
@@ -37,10 +48,6 @@
     content: "";
     display: inline-block;
     width: 24px;
-  }
-
-  tbody > tr > td.details {
-    padding-block: 0.75rem;
   }
 
   .app-plugin-manager__overflow {
