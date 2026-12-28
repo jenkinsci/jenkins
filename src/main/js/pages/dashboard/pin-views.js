@@ -1,9 +1,5 @@
-import Sortable, { AutoScroll } from "sortablejs/modular/sortable.core.esm.js";
-
+import { registerSortableDragDrop } from "@/sortable-drag-drop";
 import behaviorShim from "@/util/behavior-shim";
-
-// Scrolls a long list while dragging a view to its edge
-Sortable.mount(new AutoScroll());
 
 /**
  * Opens the dialog in which the user chooses the views to pin to the dashboard as tabs, drags them into order, and
@@ -20,13 +16,7 @@ export function initPinViews(button) {
     const create = content.querySelector(".app-dashboard-pin-views__create");
 
     const list = content.querySelector(".app-dashboard-pin-views__list");
-    new Sortable(list, {
-      scroll: true,
-      forceFallback: true,
-      animation: 150,
-      handle: ".app-dashboard-pin-views__handle",
-      ghostClass: "app-dashboard-pin-views__item--ghost",
-    });
+    registerSortableDragDrop(list);
     initKeyboardReordering(
       list,
       content.querySelector(".app-dashboard-pin-views__status"),
@@ -113,7 +103,7 @@ function initKeyboardReordering(list, status, message) {
       return;
     }
     event.preventDefault();
-    const item = handle.closest(".app-dashboard-pin-views__item");
+    const item = handle.closest(".repeated-chunk");
     if (event.key === "ArrowUp" && item.previousElementSibling) {
       item.previousElementSibling.before(item);
     } else if (event.key === "ArrowDown" && item.nextElementSibling) {

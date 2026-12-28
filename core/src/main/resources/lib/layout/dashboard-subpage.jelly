@@ -89,35 +89,35 @@ THE SOFTWARE.
                 <form method="post" class="no-json app-dashboard-pin-views__pinned"
                       action="${rootURL}/descriptorByName/jenkins.model.dashboard.DashboardUserProperty/pinViews">
                   <div class="app-dashboard-pin-views__body">
-                    <p class="app-dashboard-pin-views__description">${%pinViewsDescription}</p>
-                    <ol class="app-dashboard-pin-views__list">
+                    <p class="jenkins-description">${%pinViewsDescription}</p>
+                    <div class="with-drag-drop app-dashboard-pin-views__list" role="list">
                       <j:forEach var="choice" items="${viewChoices}" varStatus="status">
-                        <li class="app-dashboard-pin-views__item">
-                          <!-- Dragged, or moved with the arrow keys when focused -->
-                          <button type="button" class="app-dashboard-pin-views__handle" tooltip="${%Drag to reorder}"
-                                  aria-label="${%moveView(choice.view().displayName)}">
-                            <span class="app-dashboard-pin-views__grip" />
-                          </button>
-                          <span class="jenkins-checkbox">
-                            <input type="checkbox" name="view" value="${choice.key()}" id="pin-view-${status.index}"
-                                   checked="${choice.pinned() ? 'true' : null}" />
-                            <label for="pin-view-${status.index}">
-                              ${choice.view().displayName}
-                              <j:if test="${choice.personal()}">
-                                <span class="app-dashboard-pin-views__personal">${%Only you}</span>
-                              </j:if>
-                            </label>
-                          </span>
-                          <j:if test="${choice.configurable()}">
-                            <a href="${rootURL}/${choice.view().viewUrl}configure?from=dashboard"
-                               class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views__edit"
-                               tooltip="${%Edit view}" aria-label="${%Edit view} ${choice.view().displayName}">
-                              <l:icon src="symbol-settings" />
-                            </a>
-                          </j:if>
-                        </li>
+                        <div class="repeated-chunk" role="listitem">
+                          <div class="repeated-chunk__header">
+                            <!-- Dragged, or moved with the arrow keys when focused -->
+                            <button type="button" class="dd-handle app-dashboard-pin-views__handle" tooltip="${%Drag to reorder}"
+                                    aria-label="${%moveView(choice.view().displayName)}" />
+                            <span class="jenkins-checkbox">
+                              <input type="checkbox" name="view" value="${choice.key()}" id="pin-view-${status.index}"
+                                     checked="${choice.pinned() ? 'true' : null}" />
+                              <label for="pin-view-${status.index}">
+                                ${choice.view().displayName}
+                                <j:if test="${choice.personal()}">
+                                  <span class="app-dashboard-pin-views__personal">${%Only you}</span>
+                                </j:if>
+                              </label>
+                            </span>
+                            <j:if test="${choice.configurable()}">
+                              <a href="${rootURL}/${choice.view().viewUrl}configure?from=dashboard"
+                                 class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views__edit"
+                                 tooltip="${%Edit view}" aria-label="${%Edit view} ${choice.view().displayName}">
+                                <l:icon src="symbol-settings" />
+                              </a>
+                            </j:if>
+                          </div>
+                        </div>
                       </j:forEach>
-                    </ol>
+                    </div>
                     <!-- Read out when a view is moved with the keyboard -->
                     <p class="jenkins-visually-hidden app-dashboard-pin-views__status" aria-live="polite" />
                   </div>
