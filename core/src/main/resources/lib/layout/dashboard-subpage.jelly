@@ -68,7 +68,7 @@ THE SOFTWARE.
           <j:if test="${!empty(viewChoices) or canShare or canKeep}">
             <button type="button" id="dashboard-pin-views"
                     class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views-button"
-                    tooltip="${%Customize views}" aria-label="${%Customize views}">
+                    tooltip="${%Customize}">
               <l:icon src="symbol-add" />
             </button>
             <template id="dashboard-pin-views-template" data-title="${%Customize views}"

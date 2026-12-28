@@ -530,8 +530,18 @@ div.listview-jobs {
 
 .app-dashboard-pin-views-button {
   flex-shrink: 0;
+  width: var(--control-height);
   margin-left: 0.25rem;
+  padding: 0;
   border-radius: 100px;
+
+  &:not(:hover) {
+    color: color-mix(
+      in sRGB,
+      var(--text-color-secondary) 75%,
+      var(--text-color)
+    ) !important;
+  }
 }
 
 .app-dashboard-pin-views {
