@@ -39,6 +39,7 @@ import hudson.util.AtomicFileWriter;
 import java.io.BufferedWriter;
 import java.io.EOFException;
 import java.io.File;
+import java.io.FileFilter;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.DirectoryStream;
@@ -254,15 +255,26 @@ public class FileFingerprintStorage extends FingerprintStorage {
         int numFiles = 0;
 
         File root = new File(getRootDir(), FINGERPRINTS_DIR_NAME);
-        File[] files1 = root.listFiles(f -> f.isDirectory() && f.getName().length() == 2);
-        if (files1 != null) {
+        File[] files1 = listDirectory(root, f -> f.isDirectory() && f.getName().length() == 2);
+        if (files1 == null) {
+            warnIfUnreadableDirectory(root, taskListener);
+        } else {
             for (File file1 : files1) {
-                File[] files2 = file1.listFiles(f -> f.isDirectory() && f.getName().length() == 2);
+                File[] files2 = listDirectory(file1, f -> f.isDirectory() && f.getName().length() == 2);
+                if (files2 == null) {
+                    warnIfUnreadableDirectory(file1, taskListener);
+                    continue;
+                }
                 for (File file2 : files2) {
-                    File[] files3 = file2.listFiles(f -> f.isFile() && FINGERPRINT_FILE_PATTERN.matcher(f.getName()).matches());
+                    File[] files3 = listDirectory(file2, f -> f.isFile() && FINGERPRINT_FILE_PATTERN.matcher(f.getName()).matches());
+                    if (files3 == null) {
+                        warnIfUnreadableDirectory(file2, taskListener);
+                        continue;
+                    }
                     for (File file3 : files3) {
-                        if (cleanFingerprint(file3, taskListener))
+                        if (cleanFingerprint(file3, taskListener)) {
                             numFiles++;
+                        }
                     }
                     deleteIfEmpty(file2);
                 }
@@ -271,6 +283,18 @@ public class FileFingerprintStorage extends FingerprintStorage {
         }
 
         taskListener.getLogger().println("Cleaned up " + numFiles + " records");
+    }
+
+    @CheckForNull
+    File[] listDirectory(File dir, FileFilter filter) {
+        return dir.listFiles(filter);
+    }
+
+    private static void warnIfUnreadableDirectory(File dir, TaskListener taskListener) {
+        if (dir.isDirectory()) {
+            logger.log(Level.WARNING, "Failed to list directory {0}", dir);
+            taskListener.error("Failed to list directory " + dir);
+        }
     }
 
     private boolean cleanFingerprint(File fingerprintFile, TaskListener listener) {
