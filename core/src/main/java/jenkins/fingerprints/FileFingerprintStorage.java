@@ -255,12 +255,18 @@ public class FileFingerprintStorage extends FingerprintStorage {
         int numFiles = 0;
 
         File root = new File(getRootDir(), FINGERPRINTS_DIR_NAME);
-        File[] files1 = root.listFiles(f -> f.isDirectory() && f.getName().length() == 2);
+        File[] files1 = listFiles(root, f -> f.isDirectory() && f.getName().length() == 2, taskListener);
         if (files1 != null) {
             for (File file1 : files1) {
                 File[] files2 = listFiles(file1, f -> f.isDirectory() && f.getName().length() == 2, taskListener);
+                if (files2 == null) {
+                    continue;
+                }
                 for (File file2 : files2) {
                     File[] files3 = listFiles(file2, f -> f.isFile() && FINGERPRINT_FILE_PATTERN.matcher(f.getName()).matches(), taskListener);
+                    if (files3 == null) {
+                        continue;
+                    }
                     for (File file3 : files3) {
                         if (cleanFingerprint(file3, taskListener))
                             numFiles++;
@@ -275,13 +281,12 @@ public class FileFingerprintStorage extends FingerprintStorage {
     }
 
     /**
-     * Lists a directory, treating one that can't be listed as empty so that the others are still cleaned up.
+     * Lists a directory. Returns null if that isn't possible, which is reported unless the directory doesn't exist.
      */
-    private static @NonNull File[] listFiles(File dir, FileFilter filter, TaskListener listener) {
+    private static @CheckForNull File[] listFiles(File dir, FileFilter filter, TaskListener listener) {
         File[] files = dir.listFiles(filter);
-        if (files == null) {
+        if (files == null && dir.exists()) {
             listener.error("Failed to list " + dir);
-            return new File[0];
         }
         return files;
     }
