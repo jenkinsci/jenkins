@@ -290,7 +290,7 @@ public class InstallState implements ExtensionPoint {
     private final transient boolean isSetupComplete;
 
     /**
-     * Link with the pluginSetupWizardGui.js map: "statsHandlers"
+     * Link with the "stateHandlers" map in plugin-setup-wizard/index.js
      */
     private final String name;
 

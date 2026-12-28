@@ -4279,7 +4279,6 @@ __metadata:
     handlebars: "npm:4.7.10"
     handlebars-loader: "npm:1.7.3"
     hotkeys-js: "npm:3.13.15"
-    jquery: "npm:4.1.0"
     jsdom: "npm:31.3.0"
     lodash: "npm:4.18.1"
     mini-css-extract-plugin: "npm:2.10.2"
@@ -4355,13 +4354,6 @@ __metadata:
   bin:
     jiti: lib/jiti-cli.mjs
   checksum: 10c0/1b1e2310a490dce1aeea3da5f5dfe18273516c20ce48be2e98eb8ea452d5f3dcc8fd0cfd6d28b4052a24c5dbab6e3089b2d7e79f0bce7915b10d750929563c42
-  languageName: node
-  linkType: hard
-
-"jquery@npm:4.1.0":
-  version: 4.1.0
-  resolution: "jquery@npm:4.1.0"
-  checksum: 10c0/e4fff455c4f604b64594e14b75ceeb89647bdcc79def4cbaa1d6089d9ae81bdcef6f4dab5a795a196939926e2b81e3fb0a7cd762c736ab4aaddaa308ed6a99d6
   languageName: node
   linkType: hard
 

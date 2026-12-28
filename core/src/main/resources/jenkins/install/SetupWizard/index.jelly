@@ -4,6 +4,7 @@
   <l:layout type="full-screen" title="${it.displayName}">
     <l:main-panel>
       <div class="plugin-setup-wizard-container"></div>
+      <st:include page="/jenkins/install/pluginSetupWizard.jelly" />
       <st:include page="wizard-ui"/>
     </l:main-panel>
   </l:layout>
