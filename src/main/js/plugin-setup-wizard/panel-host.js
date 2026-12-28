@@ -52,7 +52,9 @@ export default function createPanelHost(container) {
     const fading = next !== undefined;
     next = undefined;
     if (panel === currentPanel) {
-      container.querySelector(".modal-body")?.getAnimations?.()[0]?.cancel();
+      const body = container.querySelector(".modal-body");
+      const animations = body?.getAnimations?.() || [];
+      animations.forEach((animation) => animation.cancel());
       if (panel.update) {
         panel.update(container, data);
       } else if (panel.fill) {
