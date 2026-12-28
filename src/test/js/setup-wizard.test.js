@@ -31,8 +31,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const TEXTS = Object.fromEntries(
   translationsSource
-    .replace(/\\\n/g, "")
-    .split("\n")
+    .replace(/\\\r?\n/g, "")
+    .split(/\r?\n/)
     .filter((line) => /^\w+=/.test(line))
     .map((line) => [
       line.slice(0, line.indexOf("=")),
