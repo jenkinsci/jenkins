@@ -369,6 +369,50 @@ class ListViewTest {
     }
 
     @Test
+    void invalidIncludeRegexDoesNotChangeExistingFilter() throws Exception {
+        FreeStyleProject alpha = j.createFreeStyleProject("alpha");
+        j.createFreeStyleProject("beta");
+
+        ListView view = new ListView("view");
+        j.jenkins.addView(view);
+
+        view.setIncludeRegex("alpha");
+
+        assertEquals("alpha", view.getIncludeRegex());
+        assertEquals(List.of(alpha), view.getItems());
+
+        assertThrows(
+                java.util.regex.PatternSyntaxException.class,
+                () -> view.setIncludeRegex("[")
+        );
+
+        assertEquals("alpha", view.getIncludeRegex());
+        assertEquals(List.of(alpha), view.getItems());
+    }
+
+    @Test
+    void invalidIncludeRegexDoesNotChangeViewConfiguration() throws Exception {
+        FreeStyleProject alpha = j.createFreeStyleProject("alpha");
+        j.createFreeStyleProject("beta");
+
+        ListView view = new ListView("view");
+        j.jenkins.addView(view);
+        view.setIncludeRegex("alpha");
+
+        HtmlPage page = j.createWebClient().goTo(view.getUrl() + "configure");
+        HtmlForm form = page.getFormByName("viewConfig");
+        form.getInputByName("includeRegex").setValue("[");
+        var exception = assertThrows(
+                org.htmlunit.FailingHttpStatusCodeException.class,
+                () -> j.submit(form)
+        );
+
+        assertEquals(java.net.HttpURLConnection.HTTP_BAD_REQUEST, exception.getStatusCode());
+        assertEquals("alpha", view.getIncludeRegex());
+        assertEquals(List.of(alpha), view.getItems());
+    }
+
+    @Test
     void withJobViewFilter() throws Exception {
         MockFolder f1 = j.createFolder("f1");
         MockFolder f2 = j.createFolder("f2");

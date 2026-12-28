@@ -469,6 +469,13 @@ public class ListView extends View implements DirectlyModifiableView {
     }
 
     private void submitImpl(StaplerRequest2 req) throws ServletException, FormException, IOException {
+        try {
+            setIncludeRegex(req.getParameter("useincluderegex") != null
+                    ? req.getParameter("includeRegex")
+                    : null);
+        } catch (PatternSyntaxException e) {
+            throw new FormException(e.getDescription(), "includeRegex");
+        }
         JSONObject json = req.getSubmittedForm();
         synchronized (this) {
             recurse = json.optBoolean("recurse", true);
@@ -487,8 +494,6 @@ public class ListView extends View implements DirectlyModifiableView {
             }
         }
 
-        setIncludeRegex(req.getParameter("useincluderegex") != null ? req.getParameter("includeRegex") : null);
-
         if (columns == null) {
             columns = new DescribableList<>(this);
         }
@@ -506,11 +511,13 @@ public class ListView extends View implements DirectlyModifiableView {
     /** @since 1.526 */
     @DataBoundSetter
     public void setIncludeRegex(String includeRegex) {
-        this.includeRegex = Util.nullify(includeRegex);
-        if (this.includeRegex == null)
-            this.includePattern = null;
-        else
-            this.includePattern = Pattern.compile(includeRegex);
+        String normalizedIncludeRegex = Util.nullify(includeRegex);
+        Pattern compiledPattern = normalizedIncludeRegex == null
+                ? null
+                : Pattern.compile(normalizedIncludeRegex);
+
+        this.includeRegex = normalizedIncludeRegex;
+        this.includePattern = compiledPattern;
     }
 
     @DataBoundSetter
