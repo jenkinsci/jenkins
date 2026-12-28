@@ -112,9 +112,21 @@
   }
 
   &__cell--checkbox {
-    padding: calc(var(--table-padding) * 2) !important;
-    vertical-align: top !important;
+    padding-right: 0 !important;
     width: calc((var(--table-padding) * 2) + 22px);
+
+    & + * {
+      padding-left: 1.125rem !important;
+    }
+
+    tbody & {
+      padding-block: 0.75rem !important;
+      vertical-align: top !important;
+    }
+
+    .jenkins-checkbox {
+      display: flex;
+    }
   }
 
   &__cell--no-wrap {
