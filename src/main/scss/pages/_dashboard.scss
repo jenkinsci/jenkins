@@ -80,7 +80,7 @@ $min-button-size: var(--control-height);
     padding: calc(1rem - var(--card-border-width, 0));
     align-items: center;
     border-radius: 1rem;
-    background: var(--card-background);
+    background: var(--elevation-2-background);
     border: var(--card-border-width) solid var(--card-border-color);
     transition: var(--standard-transition);
 

@@ -4,6 +4,7 @@
   @include mixins.overlay-surface;
 
   --bottom-app-bar-padding: var(--section-padding);
+  --elevation-2-background: var(--elevation-4-background);
 
   position: fixed;
   border-radius: 1rem;
