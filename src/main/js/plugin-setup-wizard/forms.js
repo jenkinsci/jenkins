@@ -45,12 +45,6 @@ export default function createForms({
   const form = () =>
     frame().contentDocument.querySelector("form:not(.no-json)");
 
-  function setButtonsDisabled(disabled) {
-    wizard.querySelectorAll("button").forEach((button) => {
-      button.disabled = disabled;
-    });
-  }
-
   /** Saves the form when pressing Enter in a field, as the button to save it is outside the frame. */
   function saveOnEnter(event) {
     if (
@@ -71,9 +65,12 @@ export default function createForms({
     page.addEventListener("keydown", saveOnEnter);
     // the browser ignores autofocus after a click in the frame, even one from before the field was there
     if (!page.activeElement || page.activeElement === page.body) {
-      page.querySelector("[autofocus]")?.focus();
+      const field =
+        page.querySelector("[autofocus]") ||
+        page.querySelector("form:not(.no-json) input:not([type=hidden])");
+      field?.focus();
     }
-    setButtonsDisabled(false);
+    panels.setButtonsDisabled(false);
   }
 
   function show(panel) {
@@ -87,6 +84,10 @@ export default function createForms({
 
   /** Shows the page that the server responded with, without its header and footer. */
   function showResponse({ responseText }) {
+    if (!responseText) {
+      showError({ reason: "connection" });
+      return;
+    }
     const main = new DOMParser()
       .parseFromString(responseText, "text/html")
       .querySelector("#main-panel");
@@ -122,8 +123,18 @@ export default function createForms({
     });
   }
 
+  function saveProxy() {
+    panels.setButtonsDisabled(true);
+    securityConfig.saveProxy(
+      form(),
+      // tests the connection again
+      () => jenkins.goTo("/"),
+      showResponse,
+    );
+  }
+
   function saveFirstUser() {
-    setButtonsDisabled(true);
+    panels.setButtonsDisabled(true);
     securityConfig.saveFirstUser(
       form(),
       (response) => {
@@ -141,7 +152,7 @@ export default function createForms({
   }
 
   function skipFirstUser() {
-    setButtonsDisabled(true);
+    panels.setButtonsDisabled(true);
     firstUserSkipped = true;
     jenkins.get(
       "/api/json?tree=url",
@@ -158,12 +169,12 @@ export default function createForms({
   }
 
   function saveConfigureInstance() {
-    setButtonsDisabled(true);
+    panels.setButtonsDisabled(true);
     securityConfig.saveConfigureInstance(
       form(),
       (response) => {
         if (response.status !== "ok") {
-          setButtonsDisabled(false);
+          panels.setButtonsDisabled(false);
           showFieldErrors(response.data);
         } else if (firstUserSkipped) {
           showCompletePanel(["first-user"]);
@@ -176,7 +187,7 @@ export default function createForms({
   }
 
   function skipConfigureInstance() {
-    setButtonsDisabled(true);
+    panels.setButtonsDisabled(true);
     showCompletePanel(firstUserSkipped ? ["first-user", "url"] : ["url"]);
   }
 
@@ -185,9 +196,7 @@ export default function createForms({
     showConfigureInstance,
     actions: {
       ".show-proxy-config": () => show(proxyPanel),
-      ".save-proxy-config": () =>
-        // tests the connection again
-        securityConfig.saveProxy(form(), () => jenkins.goTo("/")),
+      ".save-proxy-config": saveProxy,
       ".save-first-user": saveFirstUser,
       ".skip-first-user": skipFirstUser,
       ".save-configure-instance": saveConfigureInstance,

@@ -78,6 +78,14 @@ export default function createPluginSetupWizard(parent) {
     plugins.load(guard, onComplete, () => showError({ reason: "update-site" }));
   }
 
+  /** Loads the plugins for a button of the current panel. */
+  function continueWithPlugins(onComplete) {
+    panels.setButtonsDisabled(true);
+    // downloading the metadata of the update site can take a while
+    panels.setPanel(loadingPanel);
+    loadPlugins(onComplete);
+  }
+
   /** Shows the panel for an install state, by default the one that Jenkins is in. */
   function showStatePanel(state) {
     if (!state) {
@@ -94,9 +102,11 @@ export default function createPluginSetupWizard(parent) {
 
   /** @param {string[]} [skipped] the steps that the user skipped */
   function showCompletePanel(skipped) {
-    pluginManager.getRestartStatus((restartStatus) => {
-      panels.setPanel(completePanel, { ...restartStatus, skipped });
-    });
+    pluginManager.getRestartStatus(
+      guard((restartStatus) => {
+        panels.setPanel(completePanel, { ...restartStatus, skipped });
+      }),
+    );
   }
 
   const selection = createSelection({ wizard, plugins, pluginManager, panels });
@@ -154,10 +164,10 @@ export default function createPluginSetupWizard(parent) {
     ...installation.actions,
     ...forms.actions,
     ".install-recommended": () =>
-      loadPlugins(() =>
+      continueWithPlugins(() =>
         installation.install(pluginManager.recommendedPluginNames()),
       ),
-    ".install-custom": () => loadPlugins(selection.show),
+    ".install-custom": () => continueWithPlugins(selection.show),
     ".install-selected": () => installation.install(plugins.selected),
     ".skip-plugin-installs": () => installation.install([]),
     ".install-home": () => showStatePanel(),

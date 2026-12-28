@@ -33,7 +33,7 @@ const progressPanel = {
     const list = container.querySelector(".app-setup-wizard__plugins");
     installing.forEach(({ name, title, installStatus, currentDependency }) => {
       const id = `installing-${toElementId(name)}`;
-      let row = document.getElementById(id);
+      let row = list.querySelector(`#${id}`);
       if (!row) {
         row = cloneElement("setup-wizard-progress-plugin");
         row.id = id;
@@ -100,14 +100,23 @@ function isComplete(installStatus) {
   return ["success", "fail"].includes(toState(installStatus));
 }
 
-/** Gets the last job for each plugin, as the jobs from before a retry are still listed. */
-function latestJobs(jobs) {
-  const latest = new Map();
+/**
+ * Gets the job that tells the state of each plugin.
+ *
+ * A plugin has several jobs if it was retried, and if it is selected but was already installed for a plugin that needs
+ * it. In that case the later job has nothing left to do.
+ */
+function relevantJobs(jobs) {
+  const relevant = new Map();
   jobs.forEach((job) => {
-    latest.delete(job.name);
-    latest.set(job.name, job);
+    const earlier = relevant.get(job.name);
+    if (!earlier || toState(earlier.installStatus) === "fail") {
+      // in the place of the later job
+      relevant.delete(job.name);
+      relevant.set(job.name, job);
+    }
   });
-  return Array.from(latest.values());
+  return Array.from(relevant.values());
 }
 
 /**
@@ -128,6 +137,7 @@ export default function createInstallation({
   let resuming = false;
   // the ID of the row that was last scrolled to
   let followed;
+  let timer;
 
   function initInstalling() {
     installing = plugins.selected
@@ -165,6 +175,7 @@ export default function createInstallation({
   }
 
   function startInstalling(names) {
+    panels.setButtonsDisabled(true);
     // an object of its own, so that the progress panel is shown afresh once the installation has started
     panels.setPanel({ ...progressPanel }, { installing: [] });
     pluginManager.installPlugins(
@@ -177,18 +188,19 @@ export default function createInstallation({
     if (!resuming) {
       initInstalling();
     }
-    if (failed.size > 0) {
-      panels.setPanel(failuresPanel, { causes: failureCauses() });
-      return;
-    }
     panels.setPanel(progressPanel, { installing });
-    setTimeout(updateProgress, POLL_INTERVAL);
+    poll();
+  }
+
+  function poll() {
+    clearTimeout(timer);
+    timer = setTimeout(updateProgress, POLL_INTERVAL);
   }
 
   function updateProgress() {
     pluginManager.installStatus(
       guard(({ jobs: allJobs, state }) => {
-        const jobs = latestJobs(allJobs);
+        const jobs = relevantJobs(allJobs);
         const complete = jobs.filter(({ installStatus }) =>
           isComplete(installStatus),
         ).length;
@@ -198,18 +210,18 @@ export default function createInstallation({
         jobs.forEach(trackFailure);
         updateInstalling(jobs);
 
-        // Jenkins stays in this state for a while after the last plugin, and until the user decides about failures
-        if (
-          state === "INITIAL_PLUGINS_INSTALLING" &&
-          (complete < total || failed.size === 0)
-        ) {
+        if (state !== "INITIAL_PLUGINS_INSTALLING") {
+          showCompleted(total, total);
+          showStatePanel(state);
+        } else if (complete === total && failed.size > 0) {
+          // Jenkins stays in this state until the user decides what to do
+          panels.setPanel(failuresPanel, { causes: failureCauses() });
+        } else {
+          // Jenkins also stays in this state for a while after the last plugin
           panels.setPanel(progressPanel, { installing });
           showCompleted(complete, total);
           follow();
-          setTimeout(updateProgress, POLL_INTERVAL);
-        } else {
-          showCompleted(total, total);
-          showStatePanel(state);
+          poll();
         }
       }),
     );
@@ -247,11 +259,12 @@ export default function createInstallation({
     if (!bar) {
       return;
     }
-    const percentage = (100 * complete) / total;
+    // there is nothing to install if the user skipped it
+    const percentage = total > 0 ? (100 * complete) / total : 100;
     bar.style.width = percentage + "%";
     bar.setAttribute("aria-valuenow", Math.round(percentage));
     wizard.querySelector(".app-setup-wizard__progress-count").textContent =
-      `${complete} / ${total}`;
+      total > 0 ? `${complete} / ${total}` : "";
   }
 
   /** Scrolls to the plugin that is being installed, once for each plugin so that the user can still scroll. */
@@ -306,7 +319,7 @@ export default function createInstallation({
           .filter((job) => correlationId && job.correlationId === correlationId)
           .map(({ name }) => name),
       );
-      jobs.forEach(trackFailure);
+      relevantJobs(jobs).forEach(trackFailure);
     },
 
     /** Offers to continue an installation that a restart interrupted. */

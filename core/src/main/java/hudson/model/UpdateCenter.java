@@ -604,13 +604,16 @@ public class UpdateCenter extends AbstractModelObject implements Loadable, Savea
 
     private static String describeFailure(Throwable problem) {
         String message = Objects.requireNonNullElseGet(problem.getMessage(), problem::toString);
+        Throwable root = problem;
         for (Throwable cause = problem; cause != null; cause = cause.getCause()) {
+            root = cause;
             // the message is the URL if the server responded with 404, and otherwise the path of a file
             if (cause instanceof FileNotFoundException && cause.getMessage() != null && cause.getMessage().startsWith("http")) {
                 return message + ". " + Messages.UpdateCenter_DownloadNotFound();
             }
         }
-        return message;
+        // the messages of the exceptions around the root cause are generic
+        return root == problem ? message : message + ": " + root;
     }
 
     /**

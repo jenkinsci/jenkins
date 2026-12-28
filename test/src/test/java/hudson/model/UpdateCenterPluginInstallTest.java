@@ -24,12 +24,17 @@
 
 package hudson.model;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.URL;
 import java.util.Arrays;
@@ -92,21 +97,35 @@ class UpdateCenterPluginInstallTest {
     }
 
     @Test
+    void installStatusTellsWhichDownloadIsMissing() throws Exception {
+        URL missing = new URI(jenkinsRule.getURL() + "missing.hpi").toURL();
+        assertEquals("Failed to download from " + missing + ". " + Messages.UpdateCenter_DownloadNotFound(), failToInstallFrom(missing));
+    }
+
+    @Test
     void installStatusTellsWhyDownloadFailed() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        assertThat(failToInstallFrom(new URI("http://localhost:" + port + "/structs.hpi").toURL()),
+                allOf(startsWith("Failed to download from http://localhost:" + port), containsString("ConnectException")));
+    }
+
+    private String failToInstallFrom(URL url) throws Exception {
         UpdateCenter updateCenter = jenkinsRule.jenkins.getUpdateCenter();
         UpdateSite site = updateCenter.getSite(UpdateCenter.ID_DEFAULT);
-        URL missing = new URI(jenkinsRule.getURL() + "missing.hpi").toURL();
         updateCenter.addJob(updateCenter.new InstallationJob(site.getPlugin("structs"), site, Jenkins.ANONYMOUS2, true) {
             @Override
             protected URL getURL() {
-                return missing;
+                return url;
             }
         }).get();
 
         JSONObject job = jenkinsRule.getJSON("updateCenter/installStatus").getJSONObject()
                 .getJSONObject("data").getJSONArray("jobs").getJSONObject(0);
         assertEquals("Failure", job.get("installStatus"));
-        assertEquals("Failed to download from " + missing + ". " + Messages.UpdateCenter_DownloadNotFound(), job.get("errorMessage"));
+        return job.getString("errorMessage");
     }
 
     private JSONObject buildInstallPayload(String... plugins) {
