@@ -11,7 +11,7 @@ export function initPinViews(button) {
     return;
   }
   button.addEventListener("click", () => {
-    const content = template.content.firstElementChild.cloneNode(true);
+    const content = template.content.cloneNode(true);
     const pinned = content.querySelector(".app-dashboard-pin-views__pinned");
     const create = content.querySelector(".app-dashboard-pin-views__create");
 
@@ -37,22 +37,22 @@ export function initPinViews(button) {
     dialog.modal(content, {
       title: template.dataset.title,
       // The same width for choosing views and creating one
-      minWidth: "550px",
-      maxWidth: "550px",
+      minWidth: "450px",
+      maxWidth: "450px",
     });
+
+    const dialogElement = pinned.closest("dialog");
 
     if (create && newButton) {
       // In the title bar: back on the left, before the title, and New view on the right, before the close button
-      const titleBar = content
-        .closest("dialog")
-        .querySelector(".jenkins-dialog__title");
+      const titleBar = dialogElement.querySelector(".jenkins-dialog__title");
       const title = titleBar.querySelector("span");
       title.before(backButton);
       titleBar
         .querySelector(".jenkins-dialog__title__close-button")
         .before(newButton);
 
-      const contents = content.closest(".jenkins-dialog__contents");
+      const contents = pinned.closest(".jenkins-dialog__contents");
       // add and remove rather than toggle, whose second argument is not supported everywhere
       const hide = (element, hidden) =>
         element.classList[hidden ? "add" : "remove"]("jenkins-hidden");
@@ -88,7 +88,7 @@ export function initPinViews(button) {
     }
 
     // Tooltips, and the shadow of the sticky Save bar, for the dialog's contents and the buttons in its title bar
-    behaviorShim.applySubtree(content.closest("dialog"), true);
+    behaviorShim.applySubtree(dialogElement, true);
   });
 }
 

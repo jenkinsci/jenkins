@@ -547,19 +547,16 @@ div.listview-jobs {
 .app-dashboard-pin-views {
   // Fills the dialog, which keeps one height for choosing views and creating one, so that each panel's buttons sit
   // at the bottom
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-
   &__pinned,
   &__create {
     display: flex;
     flex-direction: column;
-    flex-grow: 1;
+    min-height: 100%;
   }
 
   &__body {
     flex-grow: 1;
+    min-height: 28rem;
   }
 
   &__types {
@@ -599,7 +596,7 @@ div.listview-jobs {
   }
 
   &__list {
-    margin: 1rem 0;
+    margin-bottom: 1rem;
 
     .jenkins-checkbox {
       flex: 1;
