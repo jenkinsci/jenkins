@@ -198,7 +198,11 @@ export default function createInstallation({
         jobs.forEach(trackFailure);
         updateInstalling(jobs);
 
-        if (complete < total && state === "INITIAL_PLUGINS_INSTALLING") {
+        // Jenkins stays in this state for a while after the last plugin, and until the user decides about failures
+        if (
+          state === "INITIAL_PLUGINS_INSTALLING" &&
+          (complete < total || failed.size === 0)
+        ) {
           panels.setPanel(progressPanel, { installing });
           showCompleted(complete, total);
           follow();

@@ -397,6 +397,32 @@ describe("setup wizard", () => {
       expect($("#installing-timestamper.installing")).not.toBeNull();
     });
 
+    it("keeps showing the plugins as installed until Jenkins moves on", async () => {
+      await start();
+      await shown(".install-recommended");
+      routes["/updateCenter/installStatus"] = status(
+        "INITIAL_PLUGINS_INSTALLING",
+        { ant: "Success", timestamper: "Success" },
+      );
+      await click(".install-recommended");
+      await shown("#installing-ant.success");
+
+      const states = new Set();
+      const observer = new MutationObserver(() =>
+        states.add($("#installing-ant")?.className),
+      );
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      observer.disconnect();
+      expect($("#installing-ant.success")).not.toBeNull();
+      expect(Array.from(states).join()).not.toContain("pending");
+      expect($(".app-setup-wizard__progress-count").textContent).toBe("2 / 2");
+    });
+
     it("shows progress when Jenkins responds instantly", async () => {
       latency = 0;
       await start();
