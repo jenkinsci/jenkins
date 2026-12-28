@@ -332,7 +332,9 @@ class ViewTabTest {
             assertThat(typesIn(personal), hasItem("hudson.model.ProxyView"));
             assertThat(personal.isDisabled(), is(true));
 
-            ((HtmlRadioButtonInput) create.querySelector("input[name=personal][value=true]")).click();
+            HtmlCheckBoxInput onlyVisibleToYou = create.querySelector("input[name=personal]");
+            assertThat(onlyVisibleToYou.isChecked(), is(false));
+            onlyVisibleToYou.click();
             assertThat(shared.isDisabled(), is(true));
             assertThat(shared.getAttribute("class"), containsString("jenkins-hidden"));
             assertThat(personal.isDisabled(), is(false));

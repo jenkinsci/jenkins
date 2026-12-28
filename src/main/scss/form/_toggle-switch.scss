@@ -9,6 +9,11 @@
     cursor: not-allowed;
   }
 
+  &--small {
+    --toggle-switch-height: 22px;
+    --toggle-switch-padding: 3px;
+  }
+
   &--invert-label {
     label {
       flex-direction: row-reverse;

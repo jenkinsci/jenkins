@@ -37,8 +37,8 @@ export function initPinViews(button) {
     dialog.modal(content, {
       title: template.dataset.title,
       // The same width for choosing views and creating one
-      minWidth: "450px",
-      maxWidth: "450px",
+      minWidth: "480px",
+      maxWidth: "480px",
     });
 
     const dialogElement = pinned.closest("dialog");
@@ -125,19 +125,18 @@ function initKeyboardReordering(list, status, message) {
  * list is disabled, so that it is not sent.
  */
 function initViewTypes(form) {
-  form.querySelectorAll("input[name=personal]").forEach((radio) => {
-    radio.addEventListener("change", () => {
-      form
-        .querySelectorAll(".app-dashboard-pin-views__types")
-        .forEach((types) => {
-          const hidden = types.dataset.personal !== radio.value;
-          types.classList[hidden ? "add" : "remove"]("jenkins-hidden");
-          types.disabled = hidden;
-          // Both lists share a name, so checking a type in one clears the other
-          if (!hidden && !types.querySelector("input:checked")) {
-            types.querySelector("input").checked = true;
-          }
-        });
-    });
+  const personal = form.querySelector("input[name=personal]");
+  personal?.addEventListener("change", () => {
+    form
+      .querySelectorAll(".app-dashboard-pin-views__types")
+      .forEach((types) => {
+        const hidden = types.dataset.personal !== String(personal.checked);
+        types.classList[hidden ? "add" : "remove"]("jenkins-hidden");
+        types.disabled = hidden;
+        // Both lists share a name, so checking a type in one clears the other
+        if (!hidden && !types.querySelector("input:checked")) {
+          types.querySelector("input").checked = true;
+        }
+      });
   });
 }

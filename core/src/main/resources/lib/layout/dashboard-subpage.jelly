@@ -140,9 +140,10 @@ THE SOFTWARE.
                     </div>
                     <j:if test="${canShare and canKeep}">
                       <div class="jenkins-form-item">
-                        <div class="jenkins-form-label">${%Who sees it}</div>
-                        <f:radio name="personal" value="false" title="${%Everyone}" checked="true" />
-                        <f:radio name="personal" value="true" title="${%Only you}" />
+                        <span class="jenkins-toggle-switch jenkins-toggle-switch--small">
+                          <input type="checkbox" name="personal" value="true" id="dashboard-new-view-personal" />
+                          <label for="dashboard-new-view-personal">${%Only visible to you}</label>
+                        </span>
                       </div>
                     </j:if>
                     <j:if test="${!canShare}">
