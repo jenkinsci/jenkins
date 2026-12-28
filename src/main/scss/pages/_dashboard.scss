@@ -238,6 +238,13 @@ div.listview-jobs {
   .jenkins-item-list__item__description .jenkins-details__item {
     white-space: normal;
   }
+
+  // Labels such as "Started by you" on a queued row go onto another line rather
+  // than being cut off when the row is narrow
+  .jenkins-item-list__item__description {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
 }
 
 .app-dashboard-section {
