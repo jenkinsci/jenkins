@@ -227,6 +227,28 @@ class EnvVarsTest {
     }
 
     @Test
+    void expandEscapedDollarOnlyOnFirstPass() {
+        EnvVars env = new EnvVars();
+        assertEquals("$", env.expand("$$"));
+        assertEquals("$$", env.expand("$$$$"));
+    }
+
+    @Test
+    void expandNestedEscapedDollarPreserved() {
+        EnvVars env = new EnvVars();
+        env.put("OUTER", "$$");
+        assertEquals("$$", env.expand("${OUTER}"));
+    }
+
+    @Test
+    void expandNestedWithEscapedDollar() {
+        EnvVars env = new EnvVars();
+        env.put("INNER", "Foo");
+        env.put("OUTER", "$$/$INNER");
+        assertEquals("$$/Foo", env.expand("${OUTER}"));
+    }
+
+    @Test
     void expandUndefined() {
         EnvVars env = new EnvVars();
         assertEquals("${UNDEFINED}", env.expand("${UNDEFINED}"));

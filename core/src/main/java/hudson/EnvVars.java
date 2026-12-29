@@ -44,6 +44,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import jenkins.security.MasterToSlaveCallable;
 
 /**
@@ -77,6 +79,7 @@ public class EnvVars extends TreeMap<String, String> {
     private static final long serialVersionUID = 4320331661987259022L;
     private static final int MAX_EXPANSION_ITERATIONS = 100;
     private static final int MAX_EXPANDED_LENGTH = 1_000_000;
+    private static final Pattern VARIABLE = Pattern.compile("\\$([A-Za-z0-9_]+|\\{[A-Za-z0-9_.]+\\}|\\$)");
     private static Logger LOGGER = Logger.getLogger(EnvVars.class.getName());
     /**
      * If this {@link EnvVars} object represents the whole environment variable set,
@@ -425,7 +428,10 @@ public class EnvVars extends TreeMap<String, String> {
         // previously seen result, cannot exhaust memory. The first pass is
         // always applied, as before; only further expansion is capped.
         for (int i = 0; i < MAX_EXPANSION_ITERATIONS && seen.add(result); i++) {
-            String expanded = Util.replaceMacro(result, this);
+            // Only the first pass processes the $$ escape, as before. Later
+            // passes preserve $$ so that, for example, $$$$ expands to $$
+            // for the shell instead of being collapsed further to $.
+            String expanded = i == 0 ? Util.replaceMacro(result, this) : replaceMacroPreservingEscapedDollar(result);
             if (expanded.equals(result)) {
                 return expanded;
             }
@@ -435,6 +441,31 @@ public class EnvVars extends TreeMap<String, String> {
             result = expanded;
         }
         return result;
+    }
+
+    private String replaceMacroPreservingEscapedDollar(String s) {
+        int idx = 0;
+        while (true) {
+            Matcher m = VARIABLE.matcher(s);
+            if (!m.find(idx)) {
+                return s;
+            }
+            String key = m.group().substring(1);
+            if (key.charAt(0) == '$') {
+                idx = m.end();
+                continue;
+            }
+            if (key.charAt(0) == '{') {
+                key = key.substring(1, key.length() - 1);
+            }
+            String value = get(key);
+            if (value == null) {
+                idx = m.end();
+            } else {
+                s = s.substring(0, m.start()) + value + s.substring(m.end());
+                idx = m.start() + value.length();
+            }
+        }
     }
 
     /**
