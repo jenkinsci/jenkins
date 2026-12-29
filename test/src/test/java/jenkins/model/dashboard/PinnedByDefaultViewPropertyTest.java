@@ -24,6 +24,7 @@
 
 package jenkins.model.dashboard;
 
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
@@ -264,7 +265,8 @@ public class PinnedByDefaultViewPropertyTest {
             j.jenkins.getView("one").rename("uno");
         }
         assertThat(tabs("alice"), empty());
-        assertThat(tabs("bob"), empty());
+        // Everyone else is updated in the background
+        await().until(() -> tabs("bob"), empty());
     }
 
     @Test

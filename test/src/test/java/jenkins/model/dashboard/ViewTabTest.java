@@ -24,6 +24,7 @@
 
 package jenkins.model.dashboard;
 
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
@@ -412,8 +413,8 @@ class ViewTabTest {
         assertThat(pinned("alice"), contains("team-b", "Team Alpha"));
         assertThat(User.getById("alice", false).getProperty(DashboardUserProperty.class).getDefaultTab(),
                 is("view-Team%20Alpha"));
-        // Also for everyone else, as the views of Jenkins are everyone's
-        assertThat(pinned("bob"), contains("Team Alpha"));
+        // Also for everyone else, as the views of Jenkins are everyone's, in the background
+        await().until(() -> pinned("bob"), contains("Team Alpha"));
         assertThat(User.getById("bob", false).getProperty(DashboardUserProperty.class).getDefaultTab(),
                 is("view-Team%20Alpha"));
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {

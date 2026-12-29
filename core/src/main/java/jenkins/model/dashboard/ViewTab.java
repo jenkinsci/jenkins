@@ -50,6 +50,7 @@ import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
+import jenkins.util.Timer;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.Stapler;
@@ -197,18 +198,34 @@ public final class ViewTab extends ItemListTab {
     /**
      * Keeps a renamed view pinned, or unpinned, and the tab to open on: for every user if it is a view of Jenkins, and
      * for its owner if it is one of theirs. Views elsewhere cannot be pinned.
+     *
+     * <p>The user who renamed the view is updated straight away, so that saving it goes back to its tab. Everyone else
+     * is updated in the background, as that loads every user; until then, or if it fails, a view they pinned falls back
+     * to Recent and one they unpinned shows again.
      */
     @Restricted(NoExternalUse.class)
     public static void onRenamed(@NonNull View view, @NonNull String oldName) {
+        User current = User.current();
         if (view.getOwner() == Jenkins.get()) {
-            for (User user : User.getAll()) {
-                onRenamed(user, view, oldName, false);
+            if (current != null) {
+                onRenamed(current, view, oldName, false);
             }
-            return;
-        }
-        User user = User.current();
-        if (user != null && view.getOwner() == user.getProperty(MyViewsProperty.class)) {
-            onRenamed(user, view, oldName, true);
+            String renamer = current == null ? null : current.getId();
+            Timer.get().submit(() -> {
+                for (User user : User.getAll()) {
+                    if (user.getId().equals(renamer)) {
+                        continue;
+                    }
+                    try {
+                        onRenamed(user, view, oldName, false);
+                    } catch (RuntimeException e) {
+                        LOGGER.log(Level.WARNING, "Failed to update the preferences of " + user.getId()
+                                + " for the renamed view " + view.getViewName(), e);
+                    }
+                }
+            });
+        } else if (current != null && view.getOwner() == current.getProperty(MyViewsProperty.class)) {
+            onRenamed(current, view, oldName, true);
         }
     }
 
