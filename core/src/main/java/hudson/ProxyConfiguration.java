@@ -59,6 +59,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -427,11 +428,11 @@ public final class ProxyConfiguration implements Describable<ProxyConfiguration>
         return httpRequestBuilder;
     }
 
-    private static class JenkinsProxySelector extends ProxySelector {
+    /*package*/ static class JenkinsProxySelector extends ProxySelector {
         @NonNull private final Proxy proxy;
         @CheckForNull private final String exclusions;
 
-        private JenkinsProxySelector(@NonNull String hostname, int port, @CheckForNull String exclusions) {
+        /*package*/ JenkinsProxySelector(@NonNull String hostname, int port, @CheckForNull String exclusions) {
             this.proxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(hostname, port));
             this.exclusions = exclusions;
         }
@@ -446,7 +447,7 @@ public final class ProxyConfiguration implements Describable<ProxyConfiguration>
             Objects.requireNonNull(uri);
             String scheme = Objects.requireNonNull(uri.getScheme());
             String host = Objects.requireNonNull(uri.getHost());
-            boolean excluded = exclusions != null && isExcluded(host.toLowerCase(), exclusions);
+            boolean excluded = exclusions != null && isExcluded(host.toLowerCase(Locale.ROOT), exclusions);
             if (!excluded && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
                 return List.of(proxy);
             } else {

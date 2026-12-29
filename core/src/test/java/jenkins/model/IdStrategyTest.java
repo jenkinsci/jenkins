@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 
@@ -97,6 +98,19 @@ class IdStrategyTest {
         assertThat(idStrategy.idFromFilename("rRr$t123"), is("rRr$t123"));
 
         assertThat(idStrategy.idFromFilename("iiii _-@$007~ea"), is("iiii _-@$007Ea"));
+    }
+
+    @Test
+    void caseSensitiveTurkishLocale() {
+        IdStrategy idStrategy = new IdStrategy.CaseSensitive();
+        Locale defaultLocale = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            assertThat(idStrategy.idFromFilename("~i"), is("I"));
+            assertThat(idStrategy.idFromFilename("iiii _-@$007~ia"), is("iiii _-@$007Ia"));
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 
     @SuppressWarnings("deprecation")
