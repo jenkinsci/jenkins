@@ -2,7 +2,9 @@ package jenkins.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -17,7 +19,11 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
+import jenkins.model.dashboard.DashboardFlag;
+import org.htmlunit.html.DomElement;
 import org.htmlunit.html.HtmlAnchor;
 import org.htmlunit.html.HtmlElementUtil;
 import org.htmlunit.html.HtmlForm;
@@ -128,7 +134,9 @@ class JenkinsLocationConfigurationTest {
     @Issue("SECURITY-1471")
     void cannotInjectJavaScriptUsingRootUrl_inNewViewLink() throws Throwable {
         session.then(j -> {
-            JenkinsRule.WebClient wc = j.createWebClient();
+            j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+            DashboardFlag.forUser("alice", false);
+            JenkinsRule.WebClient wc = j.createWebClient().login("alice");
             j.createFreeStyleProject();
 
             settingRootURL(j, "javascript:alert(123);//");
@@ -138,10 +146,7 @@ class JenkinsLocationConfigurationTest {
             wc.setAlertHandler((page, s) -> alertAppeared.set(true));
             HtmlPage page = wc.goTo("");
 
-            HtmlAnchor newViewLink = page.getDocumentElement().getElementsByTagName("a").stream()
-                    .filter(HtmlAnchor.class::isInstance).map(HtmlAnchor.class::cast)
-                    .filter(a -> a.getHrefAttribute().endsWith("newView"))
-                    .findFirst().orElseThrow(AssertionError::new);
+            HtmlAnchor newViewLink = newViewLink(page);
 
             // last verification
             assertFalse(alertAppeared.get());
@@ -150,6 +155,58 @@ class JenkinsLocationConfigurationTest {
 
             assertFalse(alertAppeared.get());
         });
+    }
+
+    @Test
+    @Issue("SECURITY-1471")
+    void cannotInjectJavaScriptUsingRootUrl_inNewViewLinkOfNewDashboard() throws Throwable {
+        session.then(j -> {
+            boolean previousValue = JenkinsLocationConfiguration.DISABLE_URL_VALIDATION;
+            JenkinsLocationConfiguration.DISABLE_URL_VALIDATION = true;
+            try {
+                j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+                DashboardFlag.forUser("alice", true);
+                JenkinsRule.WebClient wc = j.createWebClient().login("alice");
+                j.createFreeStyleProject();
+
+                // without validation, the root URL is really set to it
+                settingRootURL(j, "javascript:alert(123);//");
+                assertThat(JenkinsLocationConfiguration.getOrDie().getUrl(), startsWith("javascript:"));
+
+                AtomicReference<Boolean> alertAppeared = new AtomicReference<>(false);
+                wc.setAlertHandler((page, s) -> alertAppeared.set(true));
+
+                // the Customize dialog of the dashboard creates views
+                HtmlPage page = wc.goTo("");
+                assertNoJavaScriptUrls(page);
+                HtmlElementUtil.click(page.querySelector("#dashboard-pin-views"));
+                wc.waitForBackgroundJavaScript(2_000);
+                HtmlElementUtil.click(page.querySelector("dialog .app-dashboard-pin-views__new"));
+                wc.waitForBackgroundJavaScript(2_000);
+                HtmlForm create = page.querySelector("dialog .app-dashboard-pin-views__create");
+                assertThat(create.getActionAttribute(), endsWith("/createView"));
+                assertNoJavaScriptUrls(page);
+                assertFalse(alertAppeared.get());
+            } finally {
+                JenkinsLocationConfiguration.DISABLE_URL_VALIDATION = previousValue;
+            }
+        });
+    }
+
+    private static HtmlAnchor newViewLink(HtmlPage page) {
+        return page.getAnchors().stream()
+                .filter(a -> a.getHrefAttribute().endsWith("newView"))
+                .findFirst().orElseThrow(() -> new AssertionError("no link to create a view"));
+    }
+
+    private static void assertNoJavaScriptUrls(HtmlPage page) {
+        List<String> attributes = List.of("href", "action", "formaction", "src", "data-url", "data-href",
+                "data-rows-url", "data-items-url", "data-build-progress-url");
+        for (DomElement element : page.getDocumentElement().getDomElementDescendants()) {
+            for (String attribute : attributes) {
+                assertThat(attribute, element.getAttribute(attribute).toLowerCase(Locale.ROOT), not(containsString("javascript:")));
+            }
+        }
     }
 
     @Test
