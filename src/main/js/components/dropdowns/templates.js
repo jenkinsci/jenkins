@@ -203,6 +203,42 @@ function badge(opt) {
  * @return {Element}
  */
 function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
+  return bindMenuItem(
+    buildMenuItem(dropdownItem, type, context),
+    dropdownItem,
+    type,
+    context,
+  );
+}
+
+/**
+ * Whether the menu item is a split button: a primary action, and a menu of others
+ */
+function isSplitButton(dropdownItem, type) {
+  return (
+    type !== "jenkins-dropdown__item" &&
+    dropdownItem.event &&
+    dropdownItem.event.event
+  );
+}
+
+/**
+ * The primary action of a split button, which is all a dropdown shows of it
+ */
+function primaryOf(dropdownItem) {
+  return Object.assign({}, dropdownItem, { event: dropdownItem.event.event });
+}
+
+/**
+ * Draws a menu item, without what it does. The app bar draws the same on the server, then calls
+ * {@link bindMenuItem} on what it drew, so a change to the markup of a button here must be made in
+ * lib/layout/actions.jelly and lib/layout/app-bar-button.jelly too.
+ * @param {DropdownItem}  dropdownItem
+ * @param {'jenkins-dropdown__item' | 'jenkins-button'}  type
+ * @param {string}  context
+ * @return {Element}
+ */
+function buildMenuItem(dropdownItem, type, context) {
   context = dropdownItem.baseUrl || context;
 
   /**
@@ -214,6 +250,15 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
     },
     dropdownItem,
   );
+
+  // In a dropdown, only show the primary action of a split button
+  if (
+    type === "jenkins-dropdown__item" &&
+    itemOptions.event &&
+    itemOptions.event.event
+  ) {
+    return buildMenuItem(primaryOf(dropdownItem), type, context);
+  }
 
   const label = xmlEscape(itemOptions.displayName);
   const description = itemOptions.description
@@ -230,50 +275,18 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
     .filter(Boolean)
     .join(" ");
 
-  // If split button
-  if (itemOptions.event && itemOptions.event.event) {
-    // In a dropdown, only show the primary action
-    if (type === "jenkins-dropdown__item") {
-      return menuItem(
-        Object.assign({}, dropdownItem, { event: dropdownItem.event.event }),
-        type,
-        context,
-      );
-    }
-
+  if (isSplitButton(itemOptions, type)) {
     const wrapper = createElementFromHtml(
       `<div class="jenkins-split-button"></div>`,
     );
     wrapper.appendChild(
-      menuItem(
-        Object.assign({}, dropdownItem, { event: dropdownItem.event.event }),
-        "jenkins-button",
-        context,
+      buildMenuItem(primaryOf(dropdownItem), "jenkins-button", context),
+    );
+    wrapper.appendChild(
+      createElementFromHtml(
+        `<button type="button" class="${clazz}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="48" d="M112 184l144 144 144-144"/></svg></button>`,
       ),
     );
-
-    const button = createElementFromHtml(
-      `<button type="button" class="${clazz}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="48" d="M112 184l144 144 144-144"/></svg></button>`,
-    );
-    Utils.generateDropdown(
-      button,
-      (instance) => {
-        instance.setContent(
-          Utils.generateDropdownItems(
-            dropdownItem.subMenu.items,
-            false,
-            context,
-          ),
-        );
-        instance.loaded = true;
-      },
-      false,
-      {
-        appendTo: "parent",
-      },
-    );
-    wrapper.appendChild(button);
-
     return wrapper;
   }
 
@@ -292,7 +305,7 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
 
   const url = tag === "a" ? context + xmlEscape(itemOptions.event.url) : null;
 
-  const item = createElementFromHtml(`
+  return createElementFromHtml(`
       <${tag}
         ${optionalVals({
           class: clazz,
@@ -315,15 +328,75 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
           }
       </${tag}>
     `);
+}
+
+/**
+ * Adds what a menu item does to its element, as drawn by {@link buildMenuItem} or, in the app bar, on the server
+ * @param {Element}  element
+ * @param {DropdownItem}  dropdownItem
+ * @param {'jenkins-dropdown__item' | 'jenkins-button'}  type
+ * @param {string}  context
+ * @return {Element} the element
+ */
+function bindMenuItem(
+  element,
+  dropdownItem,
+  type = "jenkins-dropdown__item",
+  context = "",
+) {
+  context = dropdownItem.baseUrl || context;
+
+  if (dropdownItem.event && dropdownItem.event.event) {
+    if (!isSplitButton(dropdownItem, type)) {
+      return bindMenuItem(element, primaryOf(dropdownItem), type, context);
+    }
+
+    bindMenuItem(
+      element.firstElementChild,
+      primaryOf(dropdownItem),
+      "jenkins-button",
+      context,
+    );
+    bindSubMenu(element.lastElementChild, dropdownItem, context);
+    return element;
+  }
+
+  // A dropdown drills down into its menu, while a button opens it
+  if (
+    type === "jenkins-button" &&
+    dropdownItem.event &&
+    dropdownItem.event.actions
+  ) {
+    bindSubMenu(element, dropdownItem, context);
+  }
 
   // Handle special cases
-  tryOnClickEvent(item, dropdownItem);
-  tryOnKeyPressEvent(item, dropdownItem);
-  tryLoadScripts(item, dropdownItem, context);
-  tryPost(item, dropdownItem, context);
-  tryConfirmationPost(item, dropdownItem, context);
+  tryOnClickEvent(element, dropdownItem);
+  tryOnKeyPressEvent(element, dropdownItem);
+  tryLoadScripts(element, dropdownItem, context);
+  tryPost(element, dropdownItem, context);
+  tryConfirmationPost(element, dropdownItem, context);
 
-  return item;
+  return element;
+}
+
+/**
+ * Opens the menu of a button, such as that of a split button, on click
+ */
+function bindSubMenu(element, dropdownItem, context) {
+  Utils.generateDropdown(
+    element,
+    (instance) => {
+      instance.setContent(
+        Utils.generateDropdownItems(dropdownItem.subMenu.items, false, context),
+      );
+      instance.loaded = true;
+    },
+    false,
+    {
+      appendTo: "parent",
+    },
+  );
 }
 
 /**
@@ -483,6 +556,7 @@ function disabled(label) {
 export default {
   dropdown,
   menuItem,
+  bindMenuItem,
   backItem,
   heading,
   separator,

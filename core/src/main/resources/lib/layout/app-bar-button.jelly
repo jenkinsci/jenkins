@@ -1,0 +1,88 @@
+<!--
+The MIT License
+
+Copyright (c) 2026, Jenkins contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+-->
+
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler">
+  <st:documentation>
+    A button of the app bar, drawn on the server as menuItem in components/dropdowns/templates.js draws it, so that
+    it shows with the page. The script of the app bar then adds what it does, such as asking for confirmation.
+    Internal, not to be used outside of core.
+    <st:attribute name="button" use="required" type="hudson.Functions.AppBarButton">
+      The button.
+    </st:attribute>
+    <st:attribute name="indexed">
+      Whether to mark the button with its place in the app bar, by which the script finds it: not for the main part
+      of a split button, whose wrapper is marked.
+    </st:attribute>
+  </st:documentation>
+
+  <j:set var="button" value="${attrs.button}" />
+  <j:set var="index" value="${attrs.indexed ? button.index() : null}" />
+  <j:choose>
+    <j:when test="${button.href() != null}">
+      <a class="${button.clazz()}" href="${button.href()}" tooltip="${button.tooltip()}" data-app-bar-index="${index}">
+        <j:choose>
+          <j:when test="${button.iconXml() != null}">
+            <j:out value="${button.iconXml()}" />
+          </j:when>
+          <j:when test="${button.icon() != null}">
+            <img alt="Icon" aria-hidden="true" src="${button.icon()}" />
+          </j:when>
+        </j:choose>
+        <j:if test="${!empty(button.label())}">
+          <span class="jenkins-dropdown__item__label">${button.label()}</span>
+        </j:if>
+        <j:if test="${!empty(button.description())}">
+          <span class="jenkins-dropdown__item__description">${button.description()}</span>
+        </j:if>
+        <j:if test="${button.badge() != null}">
+          <span class="jenkins-dropdown__item__badge jenkins-badge jenkins-!-${button.badge().severity}-color"
+                tooltip="${button.badge().tooltip}">${button.badge().text}</span>
+        </j:if>
+      </a>
+    </j:when>
+    <j:otherwise>
+      <button type="button" class="${button.clazz()}" tooltip="${button.tooltip()}" data-app-bar-index="${index}">
+        <j:choose>
+          <j:when test="${button.iconXml() != null}">
+            <j:out value="${button.iconXml()}" />
+          </j:when>
+          <j:when test="${button.icon() != null}">
+            <img alt="Icon" aria-hidden="true" src="${button.icon()}" />
+          </j:when>
+        </j:choose>
+        <j:if test="${!empty(button.label())}">
+          <span class="jenkins-dropdown__item__label">${button.label()}</span>
+        </j:if>
+        <j:if test="${!empty(button.description())}">
+          <span class="jenkins-dropdown__item__description">${button.description()}</span>
+        </j:if>
+        <j:if test="${button.badge() != null}">
+          <span class="jenkins-dropdown__item__badge jenkins-badge jenkins-!-${button.badge().severity}-color"
+                tooltip="${button.badge().tooltip}">${button.badge().text}</span>
+        </j:if>
+      </button>
+    </j:otherwise>
+  </j:choose>
+</j:jelly>
