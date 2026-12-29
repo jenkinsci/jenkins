@@ -37,6 +37,9 @@ function renderHelp(div, rsp, responseText) {
 
 function toggleHelp() {
   const helpArea = findHelpArea(this);
+  if (!helpArea) {
+    return false;
+  }
 
   let div = helpArea.firstElementChild;
   if (!div.classList.contains("help")) {

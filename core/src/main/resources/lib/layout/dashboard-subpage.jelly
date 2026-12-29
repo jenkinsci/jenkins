@@ -44,7 +44,7 @@ THE SOFTWARE.
         </div>
 
         <div class="app-build-bar__tabs">
-          <div class="jenkins-tabs" data-testid="dashboard-tabs">
+          <div class="jenkins-tabs app-dashboard-tabs" data-testid="dashboard-tabs">
             <j:set var="dashboardDefaultTab" value="${dashboard.defaultTab}" />
             <j:forEach var="tab" items="${dashboard.dashboardTabs}">
               <!-- Tabs are created per request, so compare by type and URL rather than identity -->
@@ -53,11 +53,75 @@ THE SOFTWARE.
                  class="jenkins-tabs__tab ${isCurrentTab ? 'jenkins-tabs__tab--selected' : ''}"
                  aria-current="${isCurrentTab ? 'page' : null}">
                 <l:icon src="${tab.iconFileName}" />
-                ${tab.displayName}
+                <span class="jenkins-tabs__label" data-label="${tab.displayName}">${tab.displayName}</span>
                 <l:badge badge="${tab.badge}" />
               </a>
             </j:forEach>
           </div>
+          <!-- Outside the tabs, so that it stays in view when they scroll -->
+          <j:set var="viewChoices" value="${dashboard.viewChoices}" />
+          <j:set var="canCreateView" value="${!empty(dashboard.getViewTypes(false)) or !empty(dashboard.getViewTypes(true))}" />
+          <j:if test="${!empty(viewChoices) or canCreateView}">
+            <button type="button" id="dashboard-pin-views"
+                    class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views-button"
+                    tooltip="${%Customize}">
+              <l:icon src="symbol-add" />
+            </button>
+            <template id="dashboard-pin-views-template" data-title="${%Customize}"
+                      data-moved="${%movedView}">
+              <j:if test="${canCreateView}">
+                <!-- Moved into the dialog's title bar by the script -->
+                <button type="button" class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views__new"
+                        data-url="${rootURL}/descriptorByName/jenkins.model.dashboard.DashboardUserProperty/newView">
+                  <l:icon src="symbol-add" />
+                  ${%New view}
+                </button>
+              </j:if>
+              <form method="post" class="no-json app-dashboard-pin-views__pinned"
+                    action="${rootURL}/descriptorByName/jenkins.model.dashboard.DashboardUserProperty/pinViews">
+                <div class="app-dashboard-pin-views__body">
+                  <p class="jenkins-description">${%pinViewsDescription}</p>
+                  <div class="with-drag-drop app-dashboard-pin-views__list" role="list">
+                    <j:forEach var="choice" items="${viewChoices}" varStatus="status">
+                      <div class="repeated-chunk" role="listitem">
+                        <div class="repeated-chunk__header">
+                          <!-- Dragged, or moved with the arrow keys when focused -->
+                          <button type="button" class="dd-handle app-dashboard-pin-views__handle" tooltip="${%Drag to reorder}"
+                                  aria-label="${%moveView(choice.view().displayName)}" />
+                          <span class="jenkins-checkbox">
+                            <input type="checkbox" name="view" value="${choice.key()}" id="pin-view-${status.index}"
+                                   checked="${choice.pinned() ? 'true' : null}" />
+                            <label for="pin-view-${status.index}">
+                              ${choice.view().displayName}
+                              <j:if test="${choice.personal()}">
+                                <span class="app-dashboard-pin-views__personal">${%Only you}</span>
+                              </j:if>
+                            </label>
+                          </span>
+                          <j:if test="${choice.configurable()}">
+                            <a href="${rootURL}/${choice.view().viewUrl}configure?from=dashboard"
+                               class="jenkins-button jenkins-button--tertiary app-dashboard-pin-views__edit"
+                               tooltip="${%Edit view}" aria-label="${%Edit view} ${choice.view().displayName}">
+                              <l:icon src="symbol-settings" />
+                            </a>
+                          </j:if>
+                        </div>
+                      </div>
+                    </j:forEach>
+                  </div>
+                  <!-- Read out when a view is moved with the keyboard -->
+                  <p class="jenkins-visually-hidden app-dashboard-pin-views__status" aria-live="polite" />
+                </div>
+                <!-- Stays in view at the bottom of a long list -->
+                <div class="jenkins-bottom-app-bar__shadow jenkins-bottom-app-bar__shadow--borderless" />
+                <div class="bottom-sticker">
+                  <div class="bottom-sticker-inner jenkins-buttons-row">
+                    <button type="submit" class="jenkins-button jenkins-button--primary">${%Save}</button>
+                  </div>
+                </div>
+              </form>
+            </template>
+          </j:if>
         </div>
 
         <div class="app-build-bar__controls">

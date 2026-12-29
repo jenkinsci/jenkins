@@ -89,15 +89,15 @@ THE SOFTWARE.
                 <tr
                   class="plugin ${p.hasMandatoryDependents()?'has-dependents':''} ${(p.hasMandatoryDependents() and !p.enabled)?'has-dependents-but-disabled':''} ${p.isDeleted()?'deleted':''} ${p.hasImpliedDependents() and p.enabled ? 'possibly-has-implied-dependents' : ''}"
                   data-plugin-id="${p.shortName}" data-plugin-name="${p.displayName}">
-                  <td class="details">
+                  <td class="app-plugin-manager__details">
                     <div class="plugin-name success-plugin">
-                      <a href="${p.url}" class="jenkins-table__link" target="_blank" rel="noopener noreferrer">
+                      <a href="${p.url}" target="_blank" rel="noopener noreferrer">
                         <span class="app-plugin-manager__name">${p.updateInfo.displayName?:p.displayName}</span>
-                        <span class="jenkins-label jenkins-label--tertiary" style="margin-left: 1ch;">
-                          <span class="jenkins-visually-hidden">${%Version}</span>
-                          ${p.version}
-                        </span>
                       </a>
+                      <span class="jenkins-label jenkins-label--tertiary">
+                        <span class="jenkins-visually-hidden">${%Version}</span>
+                        ${p.version}
+                      </span>
                     </div>
                     <j:if test="${p.hasMandatoryDependencies()}">
                       <div class="dependency-list">

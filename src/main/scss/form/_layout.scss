@@ -103,8 +103,7 @@
     margin-bottom: 0.25rem;
     margin-right: -0.75rem;
     padding: 0;
-    width: 2.5rem;
-    height: 2.5rem;
+    width: var(--control-height);
     border-radius: calc(var(--form-input-border-radius) - 0.25rem);
   }
 

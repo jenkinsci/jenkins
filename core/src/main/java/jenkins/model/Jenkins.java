@@ -2270,7 +2270,8 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
      * This should be called when the assumptions behind label cache computation changes,
      * but we also call this periodically to self-heal any data out-of-sync issue.
      */
-    /*package*/ void trimLabels() {
+    @Restricted(NoExternalUse.class)
+    public void trimLabels() {
         trimLabels((Set) null);
     }
 
