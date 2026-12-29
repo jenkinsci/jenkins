@@ -442,6 +442,24 @@ describe("dashboard item list", () => {
       );
     });
 
+    it("removes the items expanded under a folder whose row is removed", async () => {
+      const fetch = vi.fn(() => response(childPage(["team/a", "team/b"])));
+      initItemList(root, { fetch });
+      toggleOf("team").click();
+      await vi.waitFor(() =>
+        expect(labels(root)).toEqual(["team", "team/a", "team/b"]),
+      );
+
+      const row = root.querySelector('[data-id="team"]');
+      row.dispatchEvent(
+        new CustomEvent("jenkins:list-row-removed", { bubbles: true }),
+      );
+      row.remove();
+
+      expect(labels(root)).toEqual([]);
+      expect(root.querySelector(".app-dashboard-items__children")).toBeNull();
+    });
+
     it("expands a folder in search results with all of its items", async () => {
       const fetch = vi.fn((url) =>
         response(
@@ -901,6 +919,26 @@ describe("dashboard recent tab", () => {
       ),
     ).toEqual(["a#1", "c#1", "b#1"]);
     expect(applySubtree).toHaveBeenCalled();
+  });
+
+  it("refreshes straight away when a row is removed, to update the counts", async () => {
+    const before = recent([
+      { id: "finished", rows: [row("a#1", "x"), row("b#1", "y")] },
+    ]);
+    const after = recent([{ id: "finished", rows: [row("b#1", "y")] }]);
+    await setUp(before, after);
+    recentTab.fetch.mockClear();
+
+    const removed = root.querySelector('[page-entry-id="a#1"]');
+    removed.dispatchEvent(
+      new CustomEvent("jenkins:list-row-removed", { bubbles: true }),
+    );
+    removed.remove();
+
+    await vi.waitFor(() => expect(recentTab.fetch).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(root.querySelector("h2").textContent).toBe("finished 1"),
+    );
   });
 
   it("fills a section that had a note but no rows, and empties it again", async () => {

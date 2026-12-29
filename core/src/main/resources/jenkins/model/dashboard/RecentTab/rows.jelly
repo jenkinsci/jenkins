@@ -25,7 +25,8 @@ THE SOFTWARE.
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:d="jelly:define" xmlns:st="jelly:stapler" xmlns:local="local">
   <!-- The content of the Recent tab, also served on its own to refresh the page.
-       Rows carry page-entry-id so a refresh only replaces the rows that changed. -->
+       Rows carry page-entry-id so a refresh only replaces the rows that changed,
+       and data-list-row so that deleting a build from its menu stays on the tab. -->
   <d:taglib uri="local">
     <d:tag name="involvement">
       <j:if test="${attrs.match.label() != null}">
@@ -47,7 +48,7 @@ THE SOFTWARE.
       <j:set var="job" value="${run.parent}" />
       <!-- Decorator views read the build from the build variable, as they do in a job's build history -->
       <j:set var="build" value="${run}" />
-      <div class="jenkins-item-list__item" page-entry-id="${run.externalizableId}">
+      <div class="jenkins-item-list__item" page-entry-id="${run.externalizableId}" data-list-row="true">
         <div class="app-build-item app-build-item--columns">
           <div class="app-build-item__column app-build-item__column--primary">
             <a class="app-build-item__icon" href="${rootURL}/${run.url}console" tooltip="${run.iconColor.description}"

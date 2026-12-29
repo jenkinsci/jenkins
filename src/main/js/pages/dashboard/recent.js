@@ -349,6 +349,9 @@ export function initRecent(root, options = {}) {
     applyToggles();
   });
 
+  // A row removed in place, such as a deleted build, changes the counts of its section
+  root.addEventListener("jenkins:list-row-removed", refreshSoon);
+
   rememberHeaders(root);
   // Rows are compared with the HTML the server last rendered for them, so
   // refreshes leave unchanged rows, and anything open on them, alone

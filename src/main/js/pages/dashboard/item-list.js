@@ -541,6 +541,14 @@ export function initItemList(root, options = {}) {
     }
   });
 
+  // A row removed in place, such as a deleted folder, takes the items expanded under it along
+  list.addEventListener("jenkins:list-row-removed", (event) => {
+    const id = event.target
+      .querySelector(TOGGLE_SELECTOR)
+      ?.getAttribute("aria-controls");
+    document.getElementById(id)?.remove();
+  });
+
   const observer =
     sentinel && "IntersectionObserver" in window
       ? new IntersectionObserver(

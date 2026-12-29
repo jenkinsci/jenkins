@@ -30,6 +30,18 @@ class SplitButtonEventTest {
         assertThat(json.toString(), containsString("replay.js"));
     }
 
+    @Test
+    void namesTheButtonThatOpensTheDropdown() throws Exception {
+        ContextMenu menu = new ContextMenu().add(new SplitButtonAction());
+
+        StringWriter json = new StringWriter();
+        new ModelBuilder()
+                .get(ContextMenu.class)
+                .writeTo(menu, new TreePruner.ByDepth(1), Flavor.JSON.createDataWriter(menu, json, new ExportConfig()));
+
+        assertThat(json.toString(), containsString("\"menuLabel\":\"More options\""));
+    }
+
     private static final class SplitButtonAction implements Action {
 
         @Override
