@@ -183,9 +183,6 @@ Behaviour.start();
 
 function findElementsBySelector(startNode, selector, includeSelf) {
   if (includeSelf) {
-    if (!startNode.parentNode) {
-      return [];
-    }
     var isSelfOrChild = function (c) {
       while (true) {
         if (startNode == c) {

@@ -78,6 +78,7 @@ export function hydrateSymbol(element, root = document) {
   for (let i = 0; i < children.length; i++) {
     element.appendChild(children[i].cloneNode(true));
   }
+  element.dispatchEvent(new CustomEvent("jenkins:symbol-hydrated"));
 }
 
 /**
@@ -99,27 +100,53 @@ function deduplicateTemplates(root) {
   const candidates = root.matches(TEMPLATE_SELECTOR)
     ? [root]
     : Array.from(root.querySelectorAll(TEMPLATE_SELECTOR));
-  const seenIds = new Set();
+  if (candidates.length === 0) {
+    return new Set();
+  }
+
+  const candidateIds = new Set();
   for (const tpl of candidates) {
-    if (!tpl.id || !tpl.isConnected) {
+    if (tpl.id && tpl.isConnected) {
+      candidateIds.add(tpl.id);
+    }
+  }
+  if (candidateIds.size === 0) {
+    return new Set();
+  }
+
+  // Query once and group connected symbol templates by ID
+  const byId = new Map();
+  const allTemplates = document.querySelectorAll(TEMPLATE_SELECTOR);
+  for (const tpl of allTemplates) {
+    if (!tpl.id || !candidateIds.has(tpl.id)) {
       continue;
     }
-    const matches = Array.from(
-      document.querySelectorAll(`template[id="${CSS.escape(tpl.id)}"]`),
-    );
-    const canonical =
-      matches.find((el) => el.parentElement === document.body) ?? matches[0];
-    if (canonical && canonical.parentElement !== document.body) {
-      document.body.appendChild(canonical);
+    let group = byId.get(tpl.id);
+    if (!group) {
+      group = [];
+      byId.set(tpl.id, group);
     }
-    for (const match of matches) {
-      if (match !== canonical) {
-        match.remove();
+    group.push(tpl);
+  }
+
+  const seenIds = new Set();
+  for (const [id, matches] of byId) {
+    let canonical = matches[0];
+    for (let i = 0; i < matches.length; i++) {
+      if (matches[i].parentElement === document.body) {
+        canonical = matches[i];
+        break;
       }
     }
-    if (canonical) {
-      seenIds.add(tpl.id);
+    if (canonical.parentElement !== document.body) {
+      document.body.appendChild(canonical);
     }
+    for (let i = 0; i < matches.length; i++) {
+      if (matches[i] !== canonical) {
+        matches[i].remove();
+      }
+    }
+    seenIds.add(id);
   }
   return seenIds;
 }
@@ -130,11 +157,13 @@ function deduplicateTemplates(root) {
  * @param {Set<string>} templateIds
  */
 function retryPendingPlaceholders(templateIds) {
-  for (const id of templateIds) {
-    const pending = document.querySelectorAll(
-      `svg[data-symbol-template="${CSS.escape(id)}"]`,
-    );
-    for (const el of pending) {
+  if (templateIds.size === 0) {
+    return;
+  }
+  const pending = document.querySelectorAll(SELECTOR);
+  for (const el of pending) {
+    const id = el.getAttribute("data-symbol-template");
+    if (id && templateIds.has(id)) {
       hydrateSymbol(el, document);
     }
   }
@@ -177,7 +206,6 @@ function init() {
   hydrateSymbolTemplates(document);
   deduplicateTemplates(document.body);
   observeSymbolTemplates(document.body);
-  window.hydrateSymbolTemplates = hydrateSymbolTemplates;
 }
 
 export default { init };

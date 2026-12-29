@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import BuildProgress from "@/components/build-progress";
 import {
   hydrateSymbol,
   hydrateSymbolTemplates,
@@ -275,6 +276,91 @@ describe("symbol-templates", () => {
       expect(icon.querySelectorAll("path")).toHaveLength(1);
     } finally {
       observer?.disconnect();
+    }
+  });
+
+  it("defers build-progress ring rendering until late symbol hydration completes", async () => {
+    const callbacks = new Map();
+    const prevBehaviour = globalThis.Behaviour;
+    globalThis.Behaviour = {
+      specify(selector, id, priority, fn) {
+        callbacks.set(id, fn);
+      },
+      applySubtree() {},
+    };
+    const observer = observeSymbolTemplates(document.body);
+    try {
+      BuildProgress.init();
+
+      const wrapper = document.createElement("a");
+      wrapper.dataset.buildProgress = "40";
+      wrapper.dataset.buildProgressKey = "job/1";
+      wrapper.innerHTML = `<svg data-symbol-template="${TEMPLATE_ID}" aria-hidden="true" id="progress-icon"></svg>`;
+      document.body.appendChild(wrapper);
+      await Promise.resolve();
+
+      // Simulate Behaviour running before the symbol template arrives
+      callbacks.get("build-progress")(wrapper);
+      const icon = document.getElementById("progress-icon");
+      expect(icon.querySelector("[data-build-progress-ring]")).toBeNull();
+
+      const template = document.createElement("template");
+      template.id = TEMPLATE_ID;
+      template.innerHTML =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true"><circle cx="256" cy="256" r="200" fill="none" stroke="#123456"></circle></svg>';
+      document.body.appendChild(template);
+      await Promise.resolve();
+
+      expect(icon.hasAttribute("data-symbol-template")).toBe(false);
+      const ring = icon.querySelector("[data-build-progress-ring]");
+      expect(ring).not.toBeNull();
+      expect(ring.getAttribute("stroke")).toBe("#123456");
+      expect(ring.getAttribute("r")).toBe("200");
+    } finally {
+      observer?.disconnect();
+      globalThis.Behaviour = prevBehaviour;
+    }
+  });
+
+  it("queries document templates once per batch instead of once per template ID", async () => {
+    const spy = vi.spyOn(document, "querySelectorAll");
+    const observer = observeSymbolTemplates(document.body);
+    try {
+      const existing = document.createElement("template");
+      existing.id = "jenkins-symbol-4-core-alpha";
+      existing.innerHTML = RAW_SVG;
+      document.body.appendChild(existing);
+      await Promise.resolve();
+      spy.mockClear();
+
+      const batch = document.createElement("div");
+      batch.innerHTML = `
+        <template id="jenkins-symbol-4-core-alpha">${RAW_SVG}</template>
+        <template id="jenkins-symbol-4-core-beta">${RAW_SVG}</template>
+        <template id="jenkins-symbol-4-core-gamma">${RAW_SVG}</template>
+      `;
+      document.body.prepend(batch);
+      await Promise.resolve();
+
+      const perIdQueries = spy.mock.calls.filter(([selector]) =>
+        selector.startsWith('template[id="'),
+      );
+      expect(perIdQueries).toHaveLength(0);
+      expect(
+        document.querySelectorAll('template[id="jenkins-symbol-4-core-alpha"]'),
+      ).toHaveLength(1);
+      expect(
+        document.getElementById("jenkins-symbol-4-core-alpha").parentElement,
+      ).toBe(document.body);
+      expect(
+        document.getElementById("jenkins-symbol-4-core-beta").parentElement,
+      ).toBe(document.body);
+      expect(
+        document.getElementById("jenkins-symbol-4-core-gamma").parentElement,
+      ).toBe(document.body);
+    } finally {
+      observer?.disconnect();
+      spy.mockRestore();
     }
   });
 });
