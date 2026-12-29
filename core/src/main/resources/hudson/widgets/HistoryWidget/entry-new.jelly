@@ -45,6 +45,8 @@ THE SOFTWARE.
 
         <a href="${h.getConsoleUrl(build)}"
            class="app-build-item__icon"
+           data-build-progress="${build.building ? build.executor.progress : null}"
+           data-build-progress-key="${build.url}"
            data-html-tooltip="${iconTooltip}"
            data-tooltip-delay="500">
           <l:icon src="symbol-status-${build.iconColor.iconName}" />

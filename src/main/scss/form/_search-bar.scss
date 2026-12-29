@@ -11,7 +11,7 @@
   position: relative;
   display: grid;
   grid-template-columns: auto 1fr auto;
-  background: var(--input-color);
+  background: var(--elevation-2-background);
   border-radius: var(--form-input-border-radius);
   height: var(--search-bar-height);
 
@@ -212,13 +212,13 @@
   }
 
   &--app-bar {
-    --search-bar-height: 2.875rem;
-
     width: 100%;
-    margin-block: -5px;
 
     @media (min-width: breakpoints.$tablet-breakpoint) {
+      --search-bar-height: 2.875rem;
+
       max-width: 45vw;
+      margin-block: -5px;
     }
 
     &::before {

@@ -58,8 +58,8 @@ THE SOFTWARE.
             </p>
 
             <j:forEach var="script" items="${scripts}">
-              <form action="script" method="post">
-                <div class="jenkins-quote jenkins-quote--monospace jenkins-!-margin-bottom-5">
+              <form action="script" method="post" class="jenkins-form-item">
+                <div class="jenkins-quote jenkins-quote--monospace">
                   ${script}
                   <input type="hidden"
                          name="script"

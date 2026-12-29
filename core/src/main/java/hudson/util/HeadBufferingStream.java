@@ -80,7 +80,7 @@ public class HeadBufferingStream extends FilterInputStream {
     public void fillSide() throws IOException {
         byte[] buf = new byte[space()];
         while (space() > 0) {
-            if (read(buf) < 0)
+            if (read(buf, 0, space()) < 0)
                 return;
         }
     }

@@ -356,7 +356,7 @@ function tryOnKeyPressEvent(element, opt) {
  * If scripts have been provided with the menu item, load them
  */
 function tryLoadScripts(element, opt, context) {
-  if (!opt.event || !opt.event.attributes || !opt.event.javascriptUrl) {
+  if (!opt.event || !opt.event.attributes) {
     return;
   }
 
@@ -368,9 +368,13 @@ function tryLoadScripts(element, opt, context) {
   element.dataset.baseUrl = context;
 
   // Dialog URLs should open relative to the context path, not the base URL
-  element.dataset.dialogUrl = context + element.dataset.dialogUrl;
+  if (element.dataset.dialogUrl) {
+    element.dataset.dialogUrl = context + element.dataset.dialogUrl;
+  }
 
-  loadScriptIfNotLoaded(opt.event.javascriptUrl, element);
+  if (opt.event.javascriptUrl) {
+    loadScriptIfNotLoaded(opt.event.javascriptUrl, element);
+  }
 }
 
 /**
@@ -382,26 +386,31 @@ function tryConfirmationPost(element, opt, context) {
   }
 
   element.addEventListener("click", () => {
-    dialog
-      .confirm(opt.event.title, {
-        message: opt.event.description,
-        type: opt.semantic?.toLowerCase() ?? "default",
-      })
-      .then(
-        () => {
-          const form = document.createElement("form");
-          form.setAttribute("method", "POST");
-          if (opt.event.postTo.startsWith("/")) {
-            form.setAttribute("action", xmlEscape(opt.event.postTo));
-          } else {
-            form.setAttribute("action", context + xmlEscape(opt.event.postTo));
-          }
-          crumb.appendToForm(form);
-          document.body.appendChild(form);
-          form.submit();
-        },
-        () => {},
-      );
+    const options = {
+      message: opt.event.description,
+      type: opt.semantic?.toLowerCase() ?? "default",
+    };
+    if (opt.event.okText) {
+      options.okText = opt.event.okText;
+    }
+    if (opt.event.cancelText) {
+      options.cancelText = opt.event.cancelText;
+    }
+    dialog.confirm(opt.event.title, options).then(
+      () => {
+        const form = document.createElement("form");
+        form.setAttribute("method", "POST");
+        if (opt.event.postTo.startsWith("/")) {
+          form.setAttribute("action", xmlEscape(opt.event.postTo));
+        } else {
+          form.setAttribute("action", context + xmlEscape(opt.event.postTo));
+        }
+        crumb.appendToForm(form);
+        document.body.appendChild(form);
+        form.submit();
+      },
+      () => {},
+    );
   });
 }
 

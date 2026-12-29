@@ -40,7 +40,9 @@ THE SOFTWARE.
               <div class="app-build-bar__content__headline">
                 <j:set var="lastBuild" value="${it.object.lastBuild}" />
                 <j:if test="${lastBuild != null}">
-                  <a href="${rootURL + '/' + lastBuild.url}" class="jenkins-!-display-contents" tabindex="-1">
+                  <a href="${rootURL + '/' + it.object.url + 'lastBuild/'}" class="jenkins-!-display-contents" tabindex="-1"
+                     data-build-progress="${lastBuild.building ? lastBuild.executor.progress : null}"
+                     data-build-progress-url="${rootURL + '/' + it.object.url + 'lastBuild/statusIcon'}">
                     <l:icon src="symbol-status-${lastBuild.iconColor.iconName}" tooltip="${lastBuild.iconColor.description}" />
                   </a>
                 </j:if>

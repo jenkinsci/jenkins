@@ -903,6 +903,25 @@ class FilePathTest {
             src.moveAllChildrenTo(dst);
     }
 
+    @Test
+    void moveAllChildrenToRegularFileThrowsIOException() throws IOException, InterruptedException {
+        File tmp = temp;
+        final File sourceFile = new File(tmp, "source.txt");
+        assertTrue(sourceFile.createNewFile());
+        final File targetDir = new File(tmp, "target");
+        assertTrue(targetDir.mkdir());
+
+        final FilePath src = new FilePath(sourceFile);
+        final FilePath dst = new FilePath(targetDir);
+
+        IOException ex = assertThrows(IOException.class, () -> src.moveAllChildrenTo(dst));
+
+        assertThat(ex.getMessage(), containsString("Failed to list children"));
+        assertTrue(sourceFile.exists(), "Original source file should be restored");
+        assertFalse(new File(sourceFile.getAbsolutePath() + ".__rename").exists(),
+                "Temporary renamed file should not remain");
+    }
+
     @Issue("JENKINS-10629")
     @Test
     void testEOFbrokenFlush() throws IOException, InterruptedException {
