@@ -24,7 +24,15 @@
 
 /** Copies the contents of a template, which are in pluginSetupWizard.jelly. */
 export function cloneTemplate(id) {
-  return document.getElementById(id).content.cloneNode(true);
+  return getTemplate(id).content.cloneNode(true);
+}
+
+export function getTemplate(id) {
+  const template = document.getElementById(id);
+  if (!template?.content) {
+    throw new Error(`The setup wizard has no template with the ID ${id}`);
+  }
+  return template;
 }
 
 /** Copies the only element of a template. */

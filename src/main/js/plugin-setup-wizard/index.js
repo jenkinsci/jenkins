@@ -78,7 +78,12 @@ export default function createPluginSetupWizard(parent) {
       pluginManager.installStatus(guard((data) => showStatePanel(data.state)));
       return;
     }
-    (stateHandlers[state] || stateHandlers.DEFAULT)();
+    try {
+      (stateHandlers[state] || stateHandlers.DEFAULT)();
+    } catch (e) {
+      console.error(`Failed to show the setup wizard step ${state}`, e);
+      stateHandlers.DEFAULT();
+    }
   }
 
   /** @param {string[]} [skipped] the steps that the user skipped */
@@ -106,7 +111,7 @@ export default function createPluginSetupWizard(parent) {
   });
 
   // by the name of the InstallState
-  const stateHandlers = {
+  let stateHandlers = {
     DEFAULT: () =>
       panels.setPanel(welcomePanel, {}, () =>
         wizard.querySelector(".install-recommended").focus(),
@@ -138,7 +143,7 @@ export default function createPluginSetupWizard(parent) {
   }
 
   // what clicking an element does, by its selector; called with the element
-  const actions = {
+  let actions = {
     ...selection.actions,
     ...installation.actions,
     ...forms.actions,
@@ -168,14 +173,19 @@ export default function createPluginSetupWizard(parent) {
 
   function applyExtensions() {
     (window.setupWizardExtensions || []).forEach((extension) => {
+      const previous = { actions, stateHandlers };
       try {
         extension({
           wizard,
           jenkins,
           pluginManager,
           setPanel: panels.setPanel,
-          addActions: (added) => Object.assign(actions, added),
-          addStateHandlers: (added) => Object.assign(stateHandlers, added),
+          addActions: (added) => {
+            actions = { ...actions, ...added };
+          },
+          addStateHandlers: (added) => {
+            stateHandlers = { ...stateHandlers, ...added };
+          },
           setSelectedPluginNames: plugins.select,
           showStatePanel,
           installPlugins: installation.install,
@@ -184,6 +194,7 @@ export default function createPluginSetupWizard(parent) {
         });
       } catch (e) {
         // Jenkins can still be set up without it
+        ({ actions, stateHandlers } = previous);
         console.error("Failed to load an extension of the setup wizard", e);
       }
     });

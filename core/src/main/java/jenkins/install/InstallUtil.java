@@ -64,7 +64,6 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
  *
  * @author <a href="mailto:tom.fennelly@gmail.com">tom.fennelly@gmail.com</a>
  */
-@Restricted(NoExternalUse.class)
 public class InstallUtil {
 
     private static final Logger LOGGER = Logger.getLogger(InstallUtil.class.getName());
@@ -91,7 +90,12 @@ public class InstallUtil {
     }
 
     /**
-     * Proceed to the state following the provided one
+     * Proceed to the state following the provided one, which every {@link InstallStateFilter} can change.
+     * <p>
+     * Plugins that add a step to the setup wizard call this when their step is done.
+     *
+     * @param prior the state that is done
+     * @see InstallState
      */
     public static void proceedToNextStateFrom(InstallState prior) {
         InstallState next = getNextInstallState(prior);
@@ -194,6 +198,7 @@ public class InstallUtil {
      * This state information is required in order to determine whether or not the Jenkins instance
      * is just restarting, or is being upgraded from an earlier version.
      */
+    @Restricted(NoExternalUse.class)
     public static void saveLastExecVersion() {
         if (Jenkins.VERSION.equals(Jenkins.UNCOMPUTED_VERSION)) {
             // This should never happen!! Only adding this check in case someone moves the call to this method to the wrong place.
@@ -207,6 +212,7 @@ public class InstallUtil {
      * @return The last saved Jenkins instance version.
      * @see #saveLastExecVersion()
      */
+    @Restricted(NoExternalUse.class)
     public static @NonNull String getLastExecVersion() {
         File lastExecVersionFile = getLastExecVersionFile();
         if (lastExecVersionFile.exists()) {
@@ -284,6 +290,7 @@ public class InstallUtil {
      * Returns a list of any plugins that are persisted in the installing list
      */
     @SuppressWarnings("unchecked")
+    @Restricted(NoExternalUse.class)
     public static synchronized @CheckForNull Map<String, String> getPersistedInstallStatus() {
         File installingPluginsFile = getInstallingPluginsFile();
         if (installingPluginsFile == null || !installingPluginsFile.exists()) {
@@ -295,6 +302,7 @@ public class InstallUtil {
     /**
      * Persists a list of installing plugins; this is used in the case Jenkins fails mid-installation and needs to be restarted
      */
+    @Restricted(NoExternalUse.class)
     public static synchronized void persistInstallStatus(List<UpdateCenterJob> installingPlugins) {
         File installingPluginsFile = getInstallingPluginsFile();
         if (installingPlugins == null || installingPlugins.isEmpty()) {
@@ -328,6 +336,7 @@ public class InstallUtil {
     /**
      * Call to remove any active install status
      */
+    @Restricted(NoExternalUse.class)
     public static void clearInstallStatus() {
         persistInstallStatus(null);
     }

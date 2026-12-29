@@ -139,8 +139,8 @@ async function click(selector) {
   (await shown(selector)).click();
 }
 
-async function customize() {
-  await start();
+async function customize(overrides) {
+  await start(overrides);
   await click(".install-custom");
   await shown(".plugin-list .plugin");
 }
@@ -430,8 +430,24 @@ describe("setup wizard", () => {
     });
   });
 
+  it("tells apart plugin categories with similar names", async () => {
+    await customize({
+      "/setupWizard/platformPluginList": ok([
+        { category: "C++", plugins: [{ name: "ant" }] },
+        { category: "C#", plugins: [{ name: "git" }, { name: "structs" }] },
+      ]),
+    });
+
+    expect($$(".plugin-list h2").map((e) => e.textContent)).toEqual([
+      "C++ (0/1)",
+      "C# (0/2)",
+    ]);
+    const links = $$(".select-category").map((e) => e.getAttribute("href"));
+    expect(new Set(links).size).toBe(2);
+  });
+
   describe("choosing plugins", () => {
-    beforeEach(customize);
+    beforeEach(() => customize());
 
     const matches = () => names(".plugin.match");
     const count = () => $("#plugin-selected-info").textContent.trim();
@@ -443,7 +459,7 @@ describe("setup wizard", () => {
       ]);
       expect(names(".plugin")).toEqual(["ant", "timestamper", "git"]);
       expect(names(".plugin.selected")).toEqual(["ant", "timestamper"]);
-      expect($("#Build_Features").textContent).toBe("Build Features (2/2)");
+      expect($("#plugin-category-0").textContent).toBe("Build Features (2/2)");
       expect(count()).toContain("(2/3)");
     });
 
@@ -455,7 +471,7 @@ describe("setup wizard", () => {
     it("installs the plugins that are ticked", async () => {
       $("#chk-git").click();
       expect(names(".plugin.selected")).toEqual(["ant", "timestamper", "git"]);
-      expect($("#Source_Code_Management").textContent).toContain("(1/1)");
+      expect($("#plugin-category-1").textContent).toContain("(1/1)");
       $("#chk-ant").click();
       expect(count()).toContain("(2/3)");
 
@@ -477,7 +493,7 @@ describe("setup wizard", () => {
       search("ADDS");
       expect($(".plugin-list").classList).toContain("searching");
       expect(matches()).toEqual(["ant", "timestamper"]);
-      expect($$("h2.match").map((e) => e.id)).toEqual(["Build_Features"]);
+      expect($$("h2.match").map((e) => e.id)).toEqual(["plugin-category-0"]);
 
       search("apache");
       expect(matches()).toEqual(["ant"]);
@@ -555,8 +571,8 @@ describe("setup wizard", () => {
             Object.defineProperty(element, name, { value }),
           );
         layout($(".plugin-list"), { scrollHeight: 1000, clientHeight: 300 });
-        layout($("#Build_Features"), { offsetTop: 50 });
-        layout($("#Source_Code_Management"), { offsetTop: 500 });
+        layout($("#plugin-category-0"), { offsetTop: 50 });
+        layout($("#plugin-category-1"), { offsetTop: 500 });
       });
 
       it("follows the scroll position", () => {
@@ -570,7 +586,7 @@ describe("setup wizard", () => {
 
       it("shows the category that was clicked", () => {
         search("git");
-        $("a[href='#Source_Code_Management']").click();
+        $("a[href='#plugin-category-1']").click();
         expect($("input[name=searchbox]").value).toBe("");
         expect($(".plugin-list").scrollTop).toBe(500);
 
@@ -763,6 +779,37 @@ describe("setup wizard", () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       window.setupWizardExtensions.push((wizard) => wizard.$wizard.on("x"));
       await start();
+
+      await shown(".install-recommended");
+      expect(error).toHaveBeenCalledTimes(1);
+      error.mockRestore();
+    });
+
+    it("removes what an extension added before it failed", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const action = vi.fn();
+      window.setupWizardExtensions.push((wizard) => {
+        wizard.addStateHandlers({ CUSTOM: () => {} });
+        wizard.addActions({ ".welcome-panel, .install-recommended": action });
+        wizard.translationOverride(() => {});
+      });
+      await start({
+        "/updateCenter/installStatus": ok({ state: "CUSTOM", jobs: [] }),
+      });
+
+      await click(".install-recommended");
+      expect(action).not.toHaveBeenCalled();
+      error.mockRestore();
+    });
+
+    it("shows the first step instead of a panel without a template", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      window.setupWizardExtensions.push((wizard) => {
+        wizard.addStateHandlers({ CUSTOM: () => wizard.setPanel(() => "") });
+      });
+      await start({
+        "/updateCenter/installStatus": ok({ state: "CUSTOM", jobs: [] }),
+      });
 
       await shown(".install-recommended");
       expect(error).toHaveBeenCalledTimes(1);

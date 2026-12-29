@@ -27,20 +27,23 @@ import { cloneElement } from "./templates";
 
 const SHOW_SELECTED = "show:selected";
 
+// different categories can have the same name once it is made into an ID, such as C++ and C#
+const categoryId = (index) => `plugin-category-${index}`;
+
 const selectionPanel = {
   template: "setup-wizard-selection",
 
   fill(container, { categories, plugins }) {
     const links = container.querySelector(".categories .nav");
     const list = container.querySelector(".plugin-list");
-    categories.forEach(({ category, plugins: listed }) => {
+    categories.forEach(({ category, plugins: listed }, index) => {
       const link = cloneElement("setup-wizard-category-link");
-      link.querySelector("a").href = `#${toElementId(category)}`;
+      link.querySelector("a").href = `#${categoryId(index)}`;
       link.querySelector("a").textContent = category;
       links.append(link);
 
       const heading = document.createElement("h2");
-      heading.id = toElementId(category);
+      heading.id = categoryId(index);
       heading.className = "expanded";
       const group = document.createElement("div");
       group.className = "plugins-for-category";
@@ -50,10 +53,9 @@ const selectionPanel = {
   },
 
   update(container, { categories, plugins, expanded }) {
-    categories.forEach(({ category, plugins: listed }) => {
-      container.querySelector(
-        `#${CSS.escape(toElementId(category))}`,
-      ).textContent = `${category} ${count(listed, plugins)}`;
+    categories.forEach(({ category, plugins: listed }, index) => {
+      container.querySelector(`#${categoryId(index)}`).textContent =
+        `${category} ${count(listed, plugins)}`;
     });
     container.querySelector("#plugin-selected-info").textContent = count(
       categories.flatMap((category) => category.plugins),

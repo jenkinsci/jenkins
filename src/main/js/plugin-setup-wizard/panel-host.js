@@ -22,7 +22,7 @@
  * THE SOFTWARE.
  */
 
-import { cloneTemplate } from "./templates";
+import { cloneTemplate, getTemplate } from "./templates";
 
 const FADE_DURATION = 250;
 
@@ -43,6 +43,8 @@ export default function createPanelHost(container) {
   let next;
 
   function setPanel(panel, data = {}, onComplete) {
+    // fails before the current panel fades out, so that it stays if the template is missing
+    getTemplate(panel.template);
     if (next?.panel === panel) {
       next.data = data;
       next.onComplete.push(onComplete);
