@@ -26,18 +26,18 @@ package jenkins.model.dashboard;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
+import java.util.Map;
 import jenkins.model.Tab;
 import jenkins.model.TransientActionFactory;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
- * Contributes the built-in {@link Dashboard} tabs, {@link RecentTab}, {@link AllTab}, then a {@link ViewTab} for
- * each view the current user pinned. The highest ordinal puts them before tabs from plugins, and makes
- * {@link RecentTab} the default tab.
+ * Contributes the built-in {@link Dashboard} tabs, {@link RecentTab}, {@link AllTab} and on the root dashboard a
+ * {@link ViewTab} for each view the current user pinned, in the {@linkplain DashboardUserProperty#getTabOrder() order}
+ * they chose, which other dashboards follow for Recent and All. The highest ordinal puts them before tabs from
+ * plugins, so that the dashboard opens on one of them.
  */
 @Extension(ordinal = Integer.MAX_VALUE)
 @Restricted(NoExternalUse.class)
@@ -50,8 +50,15 @@ public final class BuiltInDashboardTabs extends TransientActionFactory<Dashboard
     @NonNull
     @Override
     public Collection<? extends Tab> createFor(@NonNull Dashboard target) {
-        List<Tab> tabs = new ArrayList<>(List.of(new RecentTab(target), new AllTab(target)));
-        tabs.addAll(ViewTab.pinnedFor(target));
-        return tabs;
+        Map<String, ViewTab.Choice> views = target.getViewChoices();
+        // Views are only pinned to the root dashboard, so others have none
+        return DashboardUserProperty.inTabOrder(DashboardUserProperty.forCurrentUser(), key -> switch (key) {
+            case DashboardUserProperty.RECENT_KEY -> new RecentTab(target);
+            case DashboardUserProperty.ALL_KEY -> new AllTab(target);
+            default -> {
+                ViewTab.Choice view = views.get(key);
+                yield view == null ? null : ViewTab.of(target, view.view());
+            }
+        });
     }
 }

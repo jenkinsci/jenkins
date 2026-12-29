@@ -24,9 +24,6 @@ THE SOFTWARE.
 
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
-  <f:entry title="${%Default tab}" field="defaultTab" description="${%defaultTabDescription}">
-    <f:select />
-  </f:entry>
   <f:entry title="${%Items per page}" field="itemsPerPage" description="${%itemsPerPageDescription}">
     <f:select />
   </f:entry>

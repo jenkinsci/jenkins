@@ -40,27 +40,28 @@ import hudson.model.ViewDescriptor;
 import hudson.model.userproperty.UserPropertyCategory;
 import hudson.util.ListBoxModel;
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
 import jenkins.model.Jenkins;
-import jenkins.model.Tab;
 import net.sf.json.JSONObject;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
-import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
-import org.kohsuke.stapler.verb.POST;
 
 /**
- * A user's preferences for the experimental {@link Dashboard}: which tab it opens on, how many items its lists
- * load at a time, and which views it shows as tabs.
+ * A user's preferences for the experimental {@link Dashboard}: how many items its lists load at a time, and which
+ * tabs it shows, in which order. It opens on the first.
  */
 @Restricted(NoExternalUse.class)
 public class DashboardUserProperty extends UserProperty {
@@ -76,7 +77,8 @@ public class DashboardUserProperty extends UserProperty {
     private static final int[] PAGE_SIZES = {25, 50, 100, 250, 500};
 
     /**
-     * The URL name of the tab to open on, or {@code null} for the dashboard's own default.
+     * The URL name of the tab to open on, as saved before the dashboard opened on the first tab. Moved to the front
+     * of {@link #pinnedViews} when loaded.
      */
     private String defaultTab;
 
@@ -86,21 +88,65 @@ public class DashboardUserProperty extends UserProperty {
     private int itemsPerPage;
 
     /**
-     * The views the root dashboard shows as tabs, in order, as {@linkplain ViewTab#keyOf(hudson.model.View) keys}.
-     * Views that no longer exist, or that the user can no longer see, are left out of the tabs.
+     * The key of {@link RecentTab} in {@link #getTabOrder()}. View names cannot contain {@code @}, so no view has it.
+     */
+    static final String RECENT_KEY = "@recent";
+
+    /**
+     * The key of {@link AllTab} in {@link #getTabOrder()}.
+     */
+    static final String ALL_KEY = "@all";
+
+    /**
+     * The order of Recent and All when the user has not chosen one.
+     */
+    static final List<String> DEFAULT_TAB_ORDER = List.of(RECENT_KEY, ALL_KEY);
+
+    /**
+     * The tabs the root dashboard shows, in order: {@link #RECENT_KEY}, {@link #ALL_KEY} and the views the user
+     * pinned, as {@linkplain ViewTab#keyOf(hudson.model.View, boolean) keys}, or {@code null} for
+     * {@link #DEFAULT_TAB_ORDER}. Named for the views only, as it was saved before Recent and All could be moved;
+     * lists from then have neither key, and show them first. Views that no longer exist, or that the user can no
+     * longer see, are left out of the tabs.
      */
     private List<String> pinnedViews;
 
     @DataBoundConstructor
     public DashboardUserProperty() {}
 
-    public @CheckForNull String getDefaultTab() {
-        return defaultTab;
+    /**
+     * Moves the tab that the user chose to open on, before the dashboard opened on the first tab, to the front.
+     */
+    protected Object readResolve() {
+        if (defaultTab != null) {
+            String key = keyOfUrlName(defaultTab);
+            List<String> order = new ArrayList<>(getTabOrder());
+            if (key != null && order.remove(key)) {
+                order.add(0, key);
+                setTabOrder(order);
+            }
+            defaultTab = null;
+        }
+        return this;
     }
 
-    @DataBoundSetter
-    public void setDefaultTab(@CheckForNull String defaultTab) {
-        this.defaultTab = Util.fixEmptyAndTrim(defaultTab);
+    /**
+     * The key in {@link #getTabOrder()} of the tab with a URL name, or {@code null} for a tab that has none there,
+     * such as one of a plugin.
+     */
+    private static @CheckForNull String keyOfUrlName(@NonNull String urlName) {
+        if (urlName.equals("recent")) {
+            return RECENT_KEY;
+        }
+        if (urlName.equals("all")) {
+            return ALL_KEY;
+        }
+        // As ViewTab names its URL, with the name of the view raw-encoded, which leaves no literal +
+        String decoded = URLDecoder.decode(urlName.replace("+", "%2B"), StandardCharsets.UTF_8);
+        if (decoded.startsWith("my-view-")) {
+            return ViewTab.MY_VIEWS_PREFIX + decoded.substring("my-view-".length());
+        }
+        return decoded.startsWith("view-") ? decoded.substring("view-".length()) : null;
     }
 
     public int getItemsPerPage() {
@@ -112,21 +158,72 @@ public class DashboardUserProperty extends UserProperty {
         this.itemsPerPage = itemsPerPage == ALL_AT_ONCE || itemsPerPage > 0 ? itemsPerPage : 0;
     }
 
-    public @NonNull List<String> getPinnedViews() {
-        return pinnedViews == null ? List.of() : List.copyOf(pinnedViews);
-    }
-
-    @DataBoundSetter
-    public void setPinnedViews(@CheckForNull List<String> pinnedViews) {
-        // Not trimmed, as view names can start or end with spaces
-        List<String> keys = pinnedViews == null ? List.of() : new ArrayList<>(new LinkedHashSet<>(pinnedViews.stream()
-                .filter(key -> key != null && !key.isBlank())
-                .toList()));
-        this.pinnedViews = keys.isEmpty() ? null : keys;
+    /**
+     * The keys of the tabs the root dashboard shows, in order: {@link #RECENT_KEY}, {@link #ALL_KEY}, which are
+     * always there, and those of the views the user pinned. The dashboard opens on the first.
+     */
+    public @NonNull List<String> getTabOrder() {
+        return withBuiltInTabs(pinnedViews == null ? List.of() : pinnedViews);
     }
 
     /**
-     * Keeps the pinned views, which the preferences form does not include.
+     * Sets the tabs, as {@link #getTabOrder()} lists them. Recent or All, if left out, go first, as neither can be
+     * removed.
+     */
+    @DataBoundSetter
+    public void setTabOrder(@CheckForNull List<String> tabOrder) {
+        List<String> keys = withBuiltInTabs(tabOrder == null ? List.of() : tabOrder);
+        this.pinnedViews = keys.equals(DEFAULT_TAB_ORDER) ? null : keys;
+    }
+
+    /**
+     * Whether the user chose tabs: pinned views, or moved Recent or All.
+     */
+    boolean hasChosenTabs() {
+        return pinnedViews != null;
+    }
+
+    /**
+     * The tabs of {@link #getTabOrder() a user's order}, or {@link #DEFAULT_TAB_ORDER} without preferences, leaving
+     * out the keys for which {@code tabOf} has no tab, such as those of views that no longer exist.
+     */
+    static <T> @NonNull List<T> inTabOrder(@CheckForNull DashboardUserProperty preferences,
+                                          @NonNull Function<String, T> tabOf) {
+        List<T> tabs = new ArrayList<>();
+        for (String key : preferences == null ? DEFAULT_TAB_ORDER : preferences.getTabOrder()) {
+            T tab = tabOf.apply(key);
+            if (tab != null) {
+                tabs.add(tab);
+            }
+        }
+        return tabs;
+    }
+
+    static boolean isBuiltInTab(@NonNull String key) {
+        return DEFAULT_TAB_ORDER.contains(key);
+    }
+
+    /**
+     * The keys without duplicates or blanks, and with Recent or All first if they are missing.
+     */
+    private static @NonNull List<String> withBuiltInTabs(@NonNull List<String> keys) {
+        // Not trimmed, as view names can start or end with spaces
+        Set<String> result = new LinkedHashSet<>();
+        for (String builtIn : DEFAULT_TAB_ORDER) {
+            if (!keys.contains(builtIn)) {
+                result.add(builtIn);
+            }
+        }
+        for (String key : keys) {
+            if (key != null && !key.isBlank()) {
+                result.add(key);
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /**
+     * Keeps the tabs, which the preferences form does not include.
      */
     @Override
     public UserProperty reconfigure(StaplerRequest2 req, JSONObject form) throws Descriptor.FormException {
@@ -184,47 +281,9 @@ public class DashboardUserProperty extends UserProperty {
         }
 
         /**
-         * The tabs the user whose preferences are configured can open on: those of the dashboard, with the views that
-         * user pinned rather than those of the current user, such as an administrator configuring them.
-         */
-        @POST
-        public ListBoxModel doFillDefaultTabItems(@AncestorInPath User user) {
-            User configured = user != null ? user : User.current();
-            if (configured != null) {
-                configured.checkPermission(Jenkins.ADMINISTER);
-            }
-            ListBoxModel items = new ListBoxModel();
-            Dashboard dashboard = Dashboard.of(Jenkins.get());
-            Tab defaultTab = dashboard == null ? null : dashboard.getDefaultTabWithoutPreference();
-            items.add(defaultTab == null
-                    ? Messages.DashboardUserProperty_DefaultTab_Default()
-                    : Messages.DashboardUserProperty_DefaultTab_DefaultNamed(defaultTab.getDisplayName()), "");
-            if (dashboard != null) {
-                List<Tab> tabs = new ArrayList<>(dashboard.getDashboardTabs());
-                // The view tabs follow the built-in tabs, as on the dashboard
-                tabs.removeIf(t -> t instanceof ViewTab);
-                int afterBuiltIn = 0;
-                while (afterBuiltIn < tabs.size()
-                        && (tabs.get(afterBuiltIn) instanceof RecentTab || tabs.get(afterBuiltIn) instanceof AllTab)) {
-                    afterBuiltIn++;
-                }
-                tabs.addAll(afterBuiltIn, ViewTab.pinnedFor(dashboard, configured));
-                Tab unnamed = Dashboard.getUnnamedTab(tabs);
-                for (Tab tab : tabs) {
-                    // Of the tabs without a URL name, only the first can be reached, by the same token as its URL
-                    String value = tab == unnamed ? Dashboard.UNNAMED_TAB : tab.getUrlName();
-                    if (value != null && Dashboard.isShownHere(tab)) {
-                        String displayName = tab.getDisplayName();
-                        items.add(displayName != null ? displayName : value, value);
-                    }
-                }
-            }
-            return items;
-        }
-
-        /**
-         * Replaces the views the current user pinned to the root dashboard with the {@code view} parameters, in
-         * order, then goes back to the page they were on, the {@code from} parameter, or else to the dashboard.
+         * Replaces the tabs of the current user's root dashboard with the {@code view} parameters, the keys of
+         * {@link #getTabOrder()}, in order, then goes back to the page they were on, the {@code from} parameter, or
+         * else to the dashboard.
          */
         @RequirePOST
         public void doPinViews(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
@@ -237,10 +296,10 @@ public class DashboardUserProperty extends UserProperty {
             DashboardUserProperty property = user.getProperty(DashboardUserProperty.class);
             if (property == null) {
                 property = new DashboardUserProperty();
-                property.setPinnedViews(views == null ? null : List.of(views));
+                property.setTabOrder(views == null ? null : List.of(views));
                 user.addProperty(property);
             } else {
-                property.setPinnedViews(views == null ? null : List.of(views));
+                property.setTabOrder(views == null ? null : List.of(views));
                 user.save();
             }
             String from = req.getParameter("from");
@@ -299,9 +358,9 @@ public class DashboardUserProperty extends UserProperty {
             if (property == null) {
                 property = new DashboardUserProperty();
             }
-            List<String> pinned = new ArrayList<>(property.getPinnedViews());
-            pinned.add(ViewTab.keyOf(view, personal));
-            property.setPinnedViews(pinned);
+            List<String> order = new ArrayList<>(property.getTabOrder());
+            order.add(ViewTab.keyOf(view, personal));
+            property.setTabOrder(order);
             user.addProperty(property);
 
             // A view the dashboard lists is configured from there, and goes back to it

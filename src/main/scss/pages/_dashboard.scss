@@ -646,9 +646,18 @@ div.listview-jobs {
     }
   }
 
-  &__personal {
+  &__tag {
     margin-left: 0.5rem;
     color: var(--text-color-secondary);
+  }
+
+  // Recent and All, which have no checkbox, as they cannot be removed
+  &__fixed {
+    display: inline-flex;
+    flex: 1;
+    min-width: 0;
+    line-height: 22px;
+    font-weight: var(--form-label-font-weight);
   }
 }
 
