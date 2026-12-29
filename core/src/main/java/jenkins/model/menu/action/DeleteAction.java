@@ -25,8 +25,10 @@
 package jenkins.model.menu.action;
 
 import hudson.Extension;
+import hudson.model.AbstractItem;
 import hudson.model.Action;
 import hudson.model.Computer;
+import hudson.model.Item;
 import hudson.model.Job;
 import hudson.model.Run;
 import hudson.model.TransientViewActionFactory;
@@ -35,6 +37,7 @@ import hudson.slaves.Cloud;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import jenkins.model.Jenkins;
 import jenkins.model.TransientActionFactory;
 import jenkins.model.experimentalflags.NewBuildPageUserExperimentalFlag;
@@ -55,9 +58,9 @@ import org.kohsuke.accmod.restrictions.Beta;
 @Restricted(Beta.class)
 public final class DeleteAction implements Action {
 
-    private final String pronoun;
+    private final Supplier<String> pronoun;
 
-    private final String displayName;
+    private final Supplier<String> displayName;
 
     /**
      * Create a delete action.
@@ -68,13 +71,21 @@ public final class DeleteAction implements Action {
      *                    confirmation dialog title.
      */
     public DeleteAction(String pronoun, String displayName) {
+        this(() -> pronoun, () -> displayName);
+    }
+
+    /**
+     * Looks up the pronoun and display name only when the action is shown, as some items, such as multibranch
+     * projects, look up their actions to work out their display name.
+     */
+    private DeleteAction(Supplier<String> pronoun, Supplier<String> displayName) {
         this.pronoun = pronoun;
         this.displayName = displayName;
     }
 
     @Override
     public String getDisplayName() {
-        return Messages.DeleteAction_Delete(pronoun);
+        return Messages.DeleteAction_Delete(pronoun.get());
     }
 
     @Override
@@ -94,7 +105,7 @@ public final class DeleteAction implements Action {
 
     @Override
     public Event getEvent() {
-        return ConfirmationEvent.of(Messages.DeleteAction_DeleteDialog_Title(displayName), "doDelete");
+        return ConfirmationEvent.of(Messages.DeleteAction_DeleteDialog_Title(displayName.get()), "doDelete");
     }
 
     @Override
@@ -103,31 +114,32 @@ public final class DeleteAction implements Action {
     }
 
     /**
-     * Factory that contributes a {@link DeleteAction} to every {@link Job} the current
-     * user has {@link Job#DELETE} permission on when the new job page experimental flag
-     * is enabled.
+     * Factory that contributes a {@link DeleteAction} to every item the current user has {@link Item#DELETE}
+     * permission on: to a {@link Job} when the new job page experimental flag is enabled, and to any other item,
+     * such as a folder, when the new dashboard page experimental flag is enabled, as such items then show the
+     * dashboard rather than a side panel with their own delete link.
      */
     @Extension(ordinal = 80)
     @Restricted(Beta.class)
-    public static final class JobFactory extends TransientActionFactory<Job> {
+    public static final class ItemFactory extends TransientActionFactory<AbstractItem> {
 
         @Override
-        public Class<Job> type() {
-            return Job.class;
+        public Class<AbstractItem> type() {
+            return AbstractItem.class;
         }
 
         @Override
-        public Collection<? extends Action> createFor(Job target) {
-            // This condition can be removed when the flag has been removed
-            if (!new NewJobPageUserExperimentalFlag().getFlagValue()) {
+        public Collection<? extends Action> createFor(AbstractItem target) {
+            // This condition can be removed when the flags have been removed
+            boolean enabled = target instanceof Job
+                    ? new NewJobPageUserExperimentalFlag().getFlagValue()
+                    : new NewDashboardPageUserExperimentalFlag().getFlagValue();
+            if (!enabled || !target.hasPermission(Item.DELETE)) {
                 return Set.of();
             }
 
-            if (!target.hasPermission(Job.DELETE)) {
-                return Set.of();
-            }
-
-            return Set.of(new DeleteAction(target.getPronoun(), target.getDisplayName()));
+            // Looked up only when shown: multibranch projects look up their actions to work out their display name
+            return Set.of(new DeleteAction(target::getPronoun, target::getDisplayName));
         }
     }
 
