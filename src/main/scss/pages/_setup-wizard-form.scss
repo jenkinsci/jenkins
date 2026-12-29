@@ -29,6 +29,7 @@ body:has(.app-setup-wizard-form) {
 }
 
 .app-setup-wizard-form {
+  width: 100%;
   max-width: 36rem;
   margin-inline: auto;
   padding: calc(var(--section-padding) * 2) var(--section-padding);
