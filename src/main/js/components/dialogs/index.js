@@ -653,6 +653,9 @@ function recreateScripts(form) {
     if (original.text) {
       script.text = original.text;
     }
+    // Scripts created from JavaScript are async by default and would run in the order they arrive.
+    // Run them in document order instead, as the parser does, since they may depend on each other.
+    script.async = original.hasAttribute("async");
 
     // only attach the load listener to the last script to avoid multiple calls to Behaviour.applySubtree
     if (i === scripts.length - 1) {
