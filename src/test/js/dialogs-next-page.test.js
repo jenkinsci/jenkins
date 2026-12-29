@@ -71,6 +71,28 @@ describe("dialog.nextPage", () => {
     expect(page.querySelector("span").textContent).toBe("Sample");
   });
 
+  it("keeps to its own dialog when one is opened from another", async () => {
+    const outer = document.querySelector("dialog");
+    window.dialog.wizard("/inner", {});
+    const inner = document.querySelector("dialog:last-of-type");
+    await vi.waitFor(() =>
+      expect(inner.querySelectorAll("form")).toHaveLength(1),
+    );
+
+    expect(outer.querySelectorAll("form")).toHaveLength(2);
+
+    await window.dialog.nextPage("/second");
+
+    expect(inner.querySelectorAll("form")).toHaveLength(2);
+    expect(outer.querySelectorAll("form")).toHaveLength(2);
+
+    inner.remove();
+    find(".jenkins-dialog__title__back-button").click();
+
+    expect(title()).toBe("First");
+    expect(outer.querySelectorAll("form")).toHaveLength(1);
+  });
+
   it("goes back to the previous page", () => {
     find(".jenkins-dialog__title__back-button").click();
 
