@@ -140,7 +140,7 @@ public class TemporarySpaceMonitor extends AbstractDiskSpaceMonitor {
                 // so calling File.createTempFile and figuring out the directory won't reliably work.
                 f = new File(System.getProperty("java.io.tmpdir"));
                 long s = f.getUsableSpace();
-                if (s <= 0)    return null;
+                if (s <= 0 && f.getTotalSpace() <= 0)    return null;
                 DiskSpace ds = new DiskSpace(f.getCanonicalPath(), s);
                 ds.setTotalSize(f.getTotalSpace());
                 return ds;

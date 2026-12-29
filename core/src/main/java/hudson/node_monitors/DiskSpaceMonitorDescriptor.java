@@ -286,7 +286,7 @@ public abstract class DiskSpaceMonitorDescriptor extends AbstractAsyncNodeMonito
         @Override
         public DiskSpace invoke(File f, VirtualChannel channel) throws IOException {
             long s = f.getUsableSpace();
-            if (s <= 0)    return null;
+            if (s <= 0 && f.getTotalSpace() <= 0)    return null;
             DiskSpace ds = new DiskSpace(f.getCanonicalPath(), s);
             ds.setTotalSize(f.getTotalSpace());
             return ds;
