@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import jenkins.model.Jenkins;
@@ -122,6 +123,25 @@ class InstallUtilTest {
         assertEquals(InstallState.DOWNGRADE, InstallUtil.getNextInstallState(InstallState.UNKNOWN));
     }
 
+
+    @Test
+    void installStateOverrideIgnoresDefaultLocale() {
+        String previous = System.getProperty("jenkins.install.state");
+        Locale defaultLocale = Locale.getDefault();
+        // In the Turkish locale, "i".toUpperCase() is the dotted "İ".
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        System.setProperty("jenkins.install.state", "initial_setup_completed");
+        try {
+            assertEquals(InstallState.INITIAL_SETUP_COMPLETED, InstallUtil.getNextInstallState(InstallState.UNKNOWN));
+        } finally {
+            if (previous == null) {
+                System.clearProperty("jenkins.install.state");
+            } else {
+                System.setProperty("jenkins.install.state", previous);
+            }
+            Locale.setDefault(defaultLocale);
+        }
+    }
 
     /**
      * Test jenkins startup sequences and the changes to the startup type..

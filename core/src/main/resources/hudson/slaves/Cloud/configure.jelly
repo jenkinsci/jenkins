@@ -24,6 +24,24 @@ THE SOFTWARE.
 
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:f="/lib/form">
+  <j:choose>
+    <j:when test="${!it.hasOwnSidePanel()}">
+      <l:cloud-subpage cloud="${it}" title="${%Configure}" hideActions="true">
+        <j:set var="readOnlyMode" value="${!app.hasPermission(app.ADMINISTER)}"/>
+        <l:app-bar title="${%Configure}"/>
+        <div class="app-agent-configure">
+          <div class="app-agent-configure__content">
+            <f:form method="post" action="configSubmit" name="config" class="jenkins-form">
+              <j:set var="instance" value="${it}"/>
+              <j:set var="descriptor" value="${instance.descriptor}"/>
+              <st:include it="${instance}" page="config.jelly" optional="true"/>
+              <f:saveApplyBar/>
+            </f:form>
+          </div>
+        </div>
+      </l:cloud-subpage>
+    </j:when>
+    <j:otherwise>
   <l:layout permission="${app.SYSTEM_READ}" title="${%title(it.name)}">
     <j:set var="readOnlyMode" value="${!app.hasPermission(app.ADMINISTER)}"/>
     <st:include page="sidepanel.jelly"/>
@@ -41,4 +59,6 @@ THE SOFTWARE.
       </f:form>
     </l:main-panel>
   </l:layout>
+    </j:otherwise>
+  </j:choose>
 </j:jelly>

@@ -26,6 +26,8 @@ THE SOFTWARE.
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:f="/lib/form" xmlns:i="jelly:fmt" xmlns:p="/lib/hudson/project">
 
+  <l:userExperimentalFlag var="newJobPage" flagClassName="jenkins.model.experimentalflags.NewJobPageUserExperimentalFlag" />
+
   <p:makeDisabled/>
 
   <p:projectActionFloatingBox />
@@ -38,7 +40,10 @@ THE SOFTWARE.
       </t:summary>
     </j:forEach>
 
-    <t:artifactList build="${it.lastSuccessfulBuild}" caption="${%Last Successful Artifacts}"/>
+    <!-- the new job page leaves artifacts to the Artifacts tab of each build -->
+    <j:if test="${!newJobPage}">
+      <t:artifactList build="${it.lastSuccessfulBuild}" caption="${%Last Successful Artifacts}"/>
+    </j:if>
   </table>
 
   <!-- merge fragments from the actions -->
@@ -46,7 +51,6 @@ THE SOFTWARE.
     <st:include page="jobMain.jelly" it="${a}" optional="true" />
   </j:forEach>
 
-  <l:userExperimentalFlag var="newJobPage" flagClassName="jenkins.model.experimentalflags.NewJobPageUserExperimentalFlag" />
   <j:if test="${!newJobPage}">
     <p:upstream-downstream />
   </j:if>

@@ -1,7 +1,13 @@
-import { createElementFromHtml } from "@/util/dom";
+import { setBackButton } from "@/components/dialogs/back-button";
+import { createElementFromHtml, setClass } from "@/util/dom";
 import { CLOSE } from "@/util/symbols";
 import behaviorShim from "@/util/behavior-shim";
 import jenkins from "@/util/jenkins";
+
+let restrictWidth = (width) => {
+  const restricted = `min(${width}, calc(100% - (var(--section-padding) * 2)))`;
+  return CSS.supports("max-width", restricted) ? restricted : width;
+};
 
 let _defaults = {
   title: null,
@@ -36,8 +42,8 @@ function Dialog(dialogType, options) {
 Dialog.prototype.init = function () {
   this.dialog = document.createElement("dialog");
   this.dialog.classList.add("jenkins-dialog");
-  this.dialog.style.maxWidth = this.options.maxWidth;
-  this.dialog.style.minWidth = this.options.minWidth;
+  this.dialog.style.maxWidth = restrictWidth(this.options.maxWidth);
+  this.dialog.style.minWidth = restrictWidth(this.options.minWidth);
   document.body.appendChild(this.dialog);
 
   // Append title element
@@ -54,6 +60,13 @@ Dialog.prototype.init = function () {
   if (this.dialogType === "modal") {
     if (this.options.content != null) {
       content.appendChild(this.options.content);
+    }
+    if (this.options.titleActions && this.options.titleActions.length > 0) {
+      const actions = createElementFromHtml(
+        `<div class='jenkins-dialog__title__actions'></div>`,
+      );
+      this.options.titleActions.forEach((action) => actions.append(action));
+      title.append(actions);
     }
     if (this.options.hideCloseButton !== true) {
       const closeButton = createElementFromHtml(`
@@ -207,6 +220,9 @@ Dialog.prototype.show = function () {
           "animationend",
           () => {
             this.dialog.removeAttribute("closing");
+            // Close the dialog before removing it: this restores the focus
+            // to the previously focused element and fires the close event
+            this.dialog.close();
             this.dialog.remove();
           },
           { once: true },
@@ -245,6 +261,18 @@ Dialog.prototype.show = function () {
   });
 };
 
+/**
+ * Shows the dialog and returns a promise that resolves once the dialog has
+ * been closed, regardless of how it has been closed.
+ */
+Dialog.prototype.showUntilClosed = function () {
+  const closed = new Promise((resolve) => {
+    this.dialog.addEventListener("close", () => resolve(), { once: true });
+  });
+  this.show().catch(() => {});
+  return closed;
+};
+
 function renderOnDemandDialog(dialogId) {
   const templateId = "dialog-" + dialogId + "-template";
 
@@ -258,10 +286,19 @@ function renderOnDemandDialog(dialogId) {
       window.location.hash = hash;
     }
 
+    const form =
+      content.tagName === "FORM" ? content : content.querySelector("form");
+    let hasCancelButton = false;
+    if (form !== null) {
+      hasCancelButton = wireCancelButton(form) !== null;
+    }
+
     behaviorShim.applySubtree(content, false);
     dialog.modal(content, {
       maxWidth: "550px",
       title: title,
+      preventCloseOnOutsideClick: hasCancelButton,
+      hideCloseButton: hasCancelButton,
     });
   }
 
@@ -281,10 +318,7 @@ function init() {
       };
       options = Object.assign({}, defaults, options);
       let dialog = new Dialog("modal", options);
-      dialog
-        .show()
-        .then()
-        .catch(() => {});
+      return dialog.showUntilClosed();
     },
 
     alert: function (title, options) {
@@ -294,10 +328,7 @@ function init() {
       };
       options = Object.assign({}, defaults, options);
       let dialog = new Dialog("alert", options);
-      dialog
-        .show()
-        .then()
-        .catch(() => {});
+      return dialog.showUntilClosed();
     },
 
     confirm: function (title, options) {
@@ -337,6 +368,10 @@ function init() {
 
       navigateToNextPage(initialUrl, "");
     },
+
+    nextPage: function (url) {
+      return navigateToNextPage(url);
+    },
   };
 
   behaviorShim.specify(
@@ -347,8 +382,9 @@ function init() {
       element.addEventListener("click", () => {
         if (element.dataset.dialogUrl != null) {
           window.dialog.wizard(element.dataset.dialogUrl, {
-            minWidth: "min(550px, 100vw)",
+            minWidth: "550px",
             preventCloseOnOutsideClick: true,
+            hideCloseButton: element.dataset.hideCloseButton === "true",
           });
         } else {
           renderOnDemandDialog(element.dataset.dialogId);
@@ -357,11 +393,12 @@ function init() {
     },
   );
 
-  // Open the relevant dialog if the hash is set
+  // Open the relevant dialog if the hash is set. The hash is not used in a CSS selector, since the hash of other
+  // pages might contain characters that are not valid in a selector (e.g., "#tool=cpd&show=all").
   if (window.location.hash) {
-    const element = document.querySelector(
-      ".dialog-" + window.location.hash.substring(1) + "-hash",
-    );
+    const element = document.getElementsByClassName(
+      "dialog-" + window.location.hash.substring(1) + "-hash",
+    )[0];
     if (element) {
       renderOnDemandDialog(
         element.className.match(/dialog-(id\d+)-template/)[1],
@@ -375,28 +412,50 @@ function updateWizardTitle(titleText) {
     return;
   }
 
-  const title = getWizardTitleElement();
+  const title = document.querySelector(
+    "body > .jenkins-dialog .jenkins-dialog__title > span",
+  );
   if (title != null) {
     title.textContent = titleText;
   }
 }
 
-function getWizardDialog() {
-  return document.querySelector("body > .jenkins-dialog");
-}
-
-function getWizardTitleElement(dialog = getWizardDialog()) {
-  return dialog?.querySelector(".jenkins-dialog__title > span");
-}
-
 function getWizardForms(dialogContents) {
-  return Array.from(dialogContents?.children ?? []).filter(
+  return Array.from(dialogContents.children).filter(
     (element) => element.tagName === "FORM",
   );
 }
 
-function getCurrentWizardTitle() {
-  return getWizardTitleElement()?.textContent ?? "";
+function updateWizardNavigation(dialogElement) {
+  const contents = dialogElement.querySelector(".jenkins-dialog__contents");
+  const canGoBack = getWizardForms(contents).length > 1;
+  const titleActions = dialogElement.querySelector(
+    ".jenkins-dialog__title__actions",
+  );
+
+  if (titleActions !== null) {
+    setClass(titleActions, "jenkins-hidden", canGoBack);
+  }
+  setBackButton(
+    dialogElement,
+    canGoBack ? () => navigateToPreviousPage(dialogElement) : null,
+  );
+  contents.scrollTop = 0;
+}
+
+function navigateToPreviousPage(dialogElement) {
+  const forms = getWizardForms(
+    dialogElement.querySelector(".jenkins-dialog__contents"),
+  );
+  const previousForm = forms[forms.length - 2];
+
+  forms[forms.length - 1].remove();
+  previousForm.classList.remove("jenkins-hidden");
+  updateWizardTitle(previousForm.dataset.dialogTitle);
+  updateWizardNavigation(dialogElement);
+  dialogElement
+    .querySelector(".jenkins-dialog__title__actions .jenkins-button")
+    ?.focus();
 }
 
 /** Resolve a relative wizard form action against the current step URL. */
@@ -412,55 +471,6 @@ function resolveWizardFormAction(form, baseUrl) {
     form.action =
       baseUrl.substring(0, baseUrl.lastIndexOf("/") + 1) + formAction;
   }
-}
-
-function syncBackButtonInDialog() {
-  const dialog = getWizardDialog();
-  const dialogTitle = dialog?.querySelector(".jenkins-dialog__title");
-  const dialogContents = dialog?.querySelector(".jenkins-dialog__contents");
-  const dialogTitleTitle = dialogTitle?.querySelector("span");
-
-  if (dialog == null || dialogTitle == null || dialogContents == null) {
-    return;
-  }
-
-  const forms = getWizardForms(dialogContents);
-  let backButton = dialogTitle.querySelector(".jenkins-dialog__back-button");
-
-  if (forms.length <= 1) {
-    dialogTitleTitle.style.marginLeft = "0";
-    backButton?.remove();
-    return;
-  }
-
-  if (backButton != null) {
-    return;
-  }
-
-  backButton = document.createElement("button");
-  backButton.type = "button";
-  backButton.classList.add("jenkins-button");
-  backButton.classList.add("jenkins-dialog__title__button");
-  backButton.classList.add("jenkins-dialog__back-button");
-  backButton.ariaLabel = "Back";
-  backButton.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="48" d="M328 112L184 256l144 144"/></svg>`;
-  dialogTitleTitle.style.marginLeft = "2.75rem";
-  dialogTitle.prepend(backButton);
-
-  backButton.addEventListener("click", () => {
-    const wizardForms = getWizardForms(dialogContents);
-    const previousForm = wizardForms.at(-2);
-    const currentForm = wizardForms.at(-1);
-
-    if (currentForm == null || previousForm == null) {
-      return;
-    }
-
-    currentForm.remove();
-    previousForm.classList.remove("jenkins-hidden");
-    updateWizardTitle(previousForm.dataset.dialogTitle ?? "");
-    syncBackButtonInDialog();
-  });
 }
 
 // TODO - Validate this
@@ -501,7 +511,7 @@ function submitWizardForm(form) {
         responseText,
         requestUrl: rsp.url,
         titleText: rsp.headers.get("X-Dialog-Title"),
-        replaceExistingForm: form,
+        submittedForm: form,
       });
 
       if (replacementForm == null) {
@@ -512,6 +522,11 @@ function submitWizardForm(form) {
 }
 
 function configureWizardForm(form) {
+  if (form.classList.contains("no-json")) {
+    form.addEventListener("submit", () => crumb.appendToForm(form));
+    return;
+  }
+
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     submitWizardForm(e.currentTarget);
@@ -522,8 +537,7 @@ function renderWizardForm({
   responseText,
   requestUrl,
   titleText,
-  replaceExistingForm = null,
-  hideExistingForms = false,
+  submittedForm = null,
 }) {
   const dialogContents = document.querySelector(
     "body > .jenkins-dialog .jenkins-dialog__contents",
@@ -536,26 +550,37 @@ function renderWizardForm({
     return null;
   }
 
-  if (hideExistingForms) {
-    getWizardForms(dialogContents).forEach((existingForm) =>
-      existingForm.classList.add("jenkins-hidden"),
-    );
+  resolveWizardFormAction(form, requestUrl);
+
+  const isSameStep =
+    submittedForm?.getAttribute("action") === form.getAttribute("action");
+
+  if (!isSameStep) {
+    const dialogTitle = document.querySelector(
+      "body > .jenkins-dialog .jenkins-dialog__title > span",
+    ).textContent;
+    getWizardForms(dialogContents)
+      .filter((element) => !element.classList.contains("jenkins-hidden"))
+      .forEach((existingForm) => {
+        existingForm.dataset.dialogTitle = dialogTitle;
+        existingForm.classList.add("jenkins-hidden");
+      });
   }
 
-  resolveWizardFormAction(form, requestUrl);
-  const effectiveTitle = titleText ?? getCurrentWizardTitle();
-  form.dataset.dialogTitle = effectiveTitle;
-  updateWizardTitle(effectiveTitle);
+  updateWizardTitle(titleText);
   configureWizardForm(form);
 
-  if (replaceExistingForm != null) {
-    replaceExistingForm.classList.add("jenkins-hidden");
+  // Recreate script tags while the form is still detached, so each script
+  // executes exactly once, at the moment the form is inserted into the dialog.
+  recreateScripts(form);
+
+  if (isSameStep) {
+    submittedForm.replaceWith(form);
+  } else {
+    dialogContents.appendChild(form);
   }
 
-  dialogContents.appendChild(form);
-  syncBackButtonInDialog();
-
-  recreateScripts(form);
+  updateWizardNavigation(dialogContents.closest(".jenkins-dialog"));
   focusAutofocusField(form);
   wireCancelButton(form);
 
@@ -573,25 +598,26 @@ function focusAutofocusField(form) {
 }
 
 function wireCancelButton(form) {
-  const dialog = form.closest("dialog");
-  form.querySelector("[data-id=cancel]")?.addEventListener("click", (e) => {
+  const cancelButton = form.querySelector("[data-id=cancel]");
+  cancelButton?.addEventListener("click", (e) => {
     e.preventDefault();
+    const dialog = form.closest("dialog");
     dialog?.dispatchEvent(new Event("cancel"));
   });
+  return cancelButton;
 }
 
 function navigateToNextPage(url) {
-  fetch(url, {
+  return fetch(url, {
     method: "GET",
     headers: crumb.wrap({}),
   }).then((rsp) => {
     if (rsp.ok) {
-      rsp.text().then((responseText) => {
+      return rsp.text().then((responseText) => {
         const form = renderWizardForm({
           responseText,
           requestUrl: rsp.url,
           titleText: rsp.headers.get("X-Dialog-Title"),
-          hideExistingForms: true,
         });
 
         if (form == null) {
@@ -609,6 +635,7 @@ function navigateToNextPage(url) {
 
 /*
  * Recreate script tags to ensure they are executed, as innerHTML does not execute scripts.
+ *
  */
 function recreateScripts(form) {
   const scripts = Array.from(form.getElementsByTagName("script"));

@@ -36,16 +36,31 @@ THE SOFTWARE.
         <st:attribute name="confirm" use="optional">
             If defined, the user will be asked for confirmation first, and the value will be used as question.
         </st:attribute>
+        <st:attribute name="size" use="optional">
+            Set to "large" to render the button as a tertiary jenkins-button.
+        </st:attribute>
+        <st:attribute name="icon" use="optional">
+            Icon to show. Defaults to symbol-close.
+        </st:attribute>
     </st:documentation>
     <j:choose>
+      <j:when test="${attrs.get('size') == 'large'}">
+        <j:set var="stopButtonClass" value="jenkins-button jenkins-button--tertiary jenkins-!-destructive-color" />
+        <j:set var="stopButtonType" value="stop-button" />
+      </j:when>
+      <j:otherwise>
+        <j:set var="stopButtonClass" value="stop-button-link" />
+      </j:otherwise>
+    </j:choose>
+    <j:choose>
       <j:when test="${confirm == null}">
-        <a class="stop-button-link" href="${href}" tooltip="${alt}" data-tooltip-append-to-parent="true">
-          <l:icon src="symbol-close" />
+        <a class="${stopButtonClass}" data-type="${stopButtonType}" href="${href}" tooltip="${alt}" data-tooltip-append-to-parent="true">
+          <l:icon src="${attrs.icon ?: 'symbol-close'}" />
         </a>
       </j:when>
       <j:otherwise>
-        <a class="stop-button-link" href="${href}" data-confirm="${confirm}" tooltip="${alt}" data-tooltip-append-to-parent="true">
-          <l:icon src="symbol-close" />
+        <a class="${stopButtonClass}" data-type="${stopButtonType}" href="${href}" data-confirm="${confirm}" tooltip="${alt}" data-tooltip-append-to-parent="true">
+          <l:icon src="${attrs.icon ?: 'symbol-close'}" />
         </a>
       </j:otherwise>
     </j:choose>

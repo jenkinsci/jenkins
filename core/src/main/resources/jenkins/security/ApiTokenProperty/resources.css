@@ -22,10 +22,7 @@
  * THE SOFTWARE.
  */
 
-.token-list {
-  max-width: 700px;
-}
-
+.token-list-empty-item,
 #api-tokens {
   width: 100%;
 }
@@ -33,17 +30,27 @@
 #api-token-list {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
+  gap: calc(var(--jenkins-border-width) * 2);
+  margin-bottom: 1rem;
 }
 
 .token-card {
   flex-direction: row;
   display: flex;
   gap: 0.5rem;
-  border-radius: var(--form-input-border-radius);
+  border-radius: calc(var(--form-input-border-radius) / 2);
   background: var(--card-background);
   position: relative;
+}
+
+.token-card:first-of-type {
+  border-top-left-radius: var(--form-input-border-radius);
+  border-top-right-radius: var(--form-input-border-radius);
+}
+
+.token-card:last-of-type {
+  border-bottom-left-radius: var(--form-input-border-radius);
+  border-bottom-right-radius: var(--form-input-border-radius);
 }
 
 .token-card::after {

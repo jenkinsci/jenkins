@@ -2,6 +2,7 @@ package jenkins.model.run;
 
 import hudson.Extension;
 import hudson.model.Action;
+import hudson.model.Item;
 import hudson.model.Run;
 import java.util.Collection;
 import java.util.Set;
@@ -29,14 +30,14 @@ public class StopRunAction extends TransientActionFactory<Run> {
             return Set.of();
         }
 
-        if (!target.isBuilding()) {
+        if (!target.isBuilding() || !target.hasPermission(Item.CANCEL)) {
             return Set.of();
         }
 
         return Set.of(new Action() {
             @Override
             public String getDisplayName() {
-                return "Cancel";
+                return "Stop";
             }
 
             @Override
@@ -57,9 +58,9 @@ public class StopRunAction extends TransientActionFactory<Run> {
             @Override
             public Event getEvent() {
                 return ConfirmationEvent.of(
-                        Messages.StopRunAction_confirm(target.getFullDisplayName()),
+                        Messages.StopRunAction_confirm(target.getDisplayName()),
                         null, "stop"
-                );
+                ).withButtonText(Messages.StopRunAction_confirmOk(), Messages.StopRunAction_confirmCancel());
             }
 
             @Override

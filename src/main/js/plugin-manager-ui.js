@@ -56,6 +56,19 @@ function applyFilter(searchQuery) {
 
       tbody.insertAdjacentHTML("beforeend", rows);
 
+      if (tbody.querySelector("tr")) {
+        pluginsTable.classList.remove("jenkins-hidden");
+      } else {
+        pluginsTable.classList.add("jenkins-hidden");
+      }
+
+      const noResults = document.getElementById("plugins-no-results");
+      if (plugins.length > 0) {
+        noResults.classList.add("jenkins-hidden");
+      } else {
+        noResults.classList.remove("jenkins-hidden");
+      }
+
       updateInstallButtonState();
     },
   );

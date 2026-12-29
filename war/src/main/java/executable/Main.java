@@ -156,26 +156,21 @@ public class Main {
      *
      * @see #ENABLE_FUTURE_JAVA_CLI_SWITCH
      */
-    private static boolean isFutureJavaEnabled(String[] args) {
+    private static boolean isFutureJavaEnabled(List<String> args) {
         return hasArgument(ENABLE_FUTURE_JAVA_CLI_SWITCH, args) || Boolean.parseBoolean(System.getenv("JENKINS_ENABLE_FUTURE_JAVA"));
     }
 
-    // TODO: Rework everything to use List
-    private static boolean hasArgument(@NonNull String argument, @NonNull String[] args) {
-        for (String arg : args) {
-            if (argument.equals(arg)) {
-                return true;
-            }
-        }
-        return false;
+    private static boolean hasArgument(@NonNull String argument, @NonNull List<String> args) {
+        return args.contains(argument);
     }
 
     @SuppressFBWarnings(
             value = "PATH_TRAVERSAL_IN",
             justification = "User provided values for running the program")
     public static void main(String[] args) throws IllegalAccessException {
+        List<String> arguments = new ArrayList<>(List.of(args));
         try {
-            verifyJavaVersion(Runtime.version().feature(), isFutureJavaEnabled(args));
+            verifyJavaVersion(Runtime.version().feature(), isFutureJavaEnabled(arguments));
         } catch (UnsupportedClassVersionError e) {
             System.err.println(e.getMessage());
             System.err.println("See https://jenkins.io/redirect/java-support/ for more information.");
@@ -184,7 +179,7 @@ public class Main {
 
         //Allows to pass arguments through stdin to "hide" sensitive parameters like httpsKeyStorePassword
         //to achieve this use --paramsFromStdIn
-        if (hasArgument("--paramsFromStdIn", args)) {
+        if (hasArgument("--paramsFromStdIn", arguments)) {
             System.out.println("--paramsFromStdIn detected. Parameters are going to be read from stdin. Other parameters passed directly will be ignored.");
             String argsInStdIn;
             try {
@@ -192,18 +187,17 @@ public class Main {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-            args = argsInStdIn.split(" +");
+            arguments = new ArrayList<>(List.of(argsInStdIn.split(" +")));
         }
         // If someone just wants to know the version, print it out as soon as possible, with no extraneous file or webroot info.
         // This makes it easier to grab the version from a script
-        final List<String> arguments = new ArrayList<>(List.of(args));
         if (arguments.contains("--version")) {
             System.out.println(getVersion("?"));
             return;
         }
 
         File extractedFilesFolder = null;
-        for (String arg : args) {
+        for (String arg : arguments) {
             if (arg.startsWith("--extractedFilesFolder=")) {
                 extractedFilesFolder = new File(arg.substring("--extractedFilesFolder=".length()));
                 if (!extractedFilesFolder.isDirectory()) {
@@ -213,7 +207,20 @@ public class Main {
             }
         }
 
-        for (String arg : args) {
+        File explodedWar = null;
+        for (String arg : arguments) {
+            if (arg.startsWith("--explodedWar=")) {
+                explodedWar = new File(arg.substring("--explodedWar=".length()));
+                if (!new File(explodedWar, "WEB-INF/web.xml").isFile()) {
+                    System.err.println("The explodedWar value is not an expanded WAR file: no WEB-INF/web.xml in " + explodedWar);
+                    System.exit(1);
+                }
+                // if specified multiple times, the first one wins
+                break;
+            }
+        }
+
+        for (String arg : arguments) {
             if (arg.startsWith("--pluginroot=")) {
                 System.setProperty("hudson.PluginManager.workDir",
                         new File(arg.substring("--pluginroot=".length())).getAbsolutePath());
@@ -231,14 +238,22 @@ public class Main {
 
         // figure out the arguments
         trimOffOurOptions(arguments);
-        arguments.add(0, "--warfile=" + me.getAbsolutePath());
-        if (!hasOption(arguments, "--webroot=")) {
-            // defaults to ~/.jenkins/war since many users reported that cron job attempts to clean up
-            // the contents in the temporary directory.
-            final File jenkinsHome = getJenkinsHome();
-            final File webRoot = new File(jenkinsHome, "war");
-            System.out.println("webroot: " + webRoot);
-            arguments.add("--webroot=" + webRoot);
+        if (explodedWar != null) {
+            // Serve the directory as it is. Passing --warfile as well would make Winstone extract the
+            // WAR over the top of it, wiping it in the process.
+            arguments.removeIf(arg -> arg.startsWith("--webroot="));
+            System.out.println("webroot: " + explodedWar + " (already expanded)");
+            arguments.add("--webroot=" + explodedWar);
+        } else {
+            arguments.add(0, "--warfile=" + me.getAbsolutePath());
+            if (!hasOption(arguments, "--webroot=")) {
+                // defaults to ~/.jenkins/war since many users reported that cron job attempts to clean up
+                // the contents in the temporary directory.
+                final File jenkinsHome = getJenkinsHome();
+                final File webRoot = new File(jenkinsHome, "war");
+                System.out.println("webroot: " + webRoot);
+                arguments.add("--webroot=" + webRoot);
+            }
         }
 
         // only do a cleanup if you set the extractedFilesFolder property.
@@ -292,6 +307,8 @@ public class Main {
                 "\n" +
                 "Options:\n" +
                 "   --webroot                = folder where the WAR file is expanded into. Default is ${JENKINS_HOME}/war\n" +
+                "   --explodedWar            = folder holding an already expanded WAR file, served as is. No extraction\n" +
+                "                              is performed and --webroot is ignored\n" +
                 "   --pluginroot             = folder where the plugin archives are expanded into. Default is ${JENKINS_HOME}/plugins\n" +
                 "                              (NOTE: this option does not change the directory where the plugin archives are stored)\n" +
                 "   --extractedFilesFolder   = folder where extracted files are to be located. Default is the temp folder\n" +
@@ -348,7 +365,8 @@ public class Main {
 
     private static void trimOffOurOptions(List<String> arguments) {
         arguments.removeIf(arg -> arg.startsWith("--extractedFilesFolder")
-                || arg.startsWith("--pluginroot") || arg.startsWith(ENABLE_FUTURE_JAVA_CLI_SWITCH));
+                || arg.startsWith("--pluginroot") || arg.startsWith("--explodedWar")
+                || arg.startsWith(ENABLE_FUTURE_JAVA_CLI_SWITCH));
     }
 
     /**

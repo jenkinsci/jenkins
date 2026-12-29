@@ -90,6 +90,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -391,7 +392,13 @@ public class UpdateCenter extends AbstractModelObject implements Loadable, Savea
             // Do not display message during this page load, but possibly later.
             return null;
         }
-        List<Plugin> plugins = getUpdates();
+        // Match the updates page, which disables successfully installed versions awaiting restart.
+        List<Plugin> plugins = getUpdates().stream()
+                .filter(plugin -> {
+                    InstallationJob job = getJob(plugin);
+                    return job == null || !job.status.isSuccess() || !job.plugin.version.equals(plugin.version);
+                })
+                .toList();
         int size = plugins.size();
         if (size > 0) {
             StringBuilder tooltip = new StringBuilder();
@@ -2197,7 +2204,7 @@ public class UpdateCenter extends AbstractModelObject implements Loadable, Savea
                 return VerificationResult.PASS;
             }
         } else {
-            if (MessageDigest.isEqual(expectedDigest.toLowerCase().getBytes(StandardCharsets.US_ASCII), actualDigest.toLowerCase().getBytes(StandardCharsets.US_ASCII))) {
+            if (MessageDigest.isEqual(expectedDigest.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.US_ASCII), actualDigest.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.US_ASCII))) {
                 return VerificationResult.PASS;
             }
         }

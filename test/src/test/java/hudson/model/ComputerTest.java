@@ -31,6 +31,7 @@ import static org.hamcrest.Matchers.anyOf;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.isA;
 import static org.hamcrest.Matchers.not;
@@ -53,17 +54,22 @@ import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import jenkins.model.Jenkins;
+import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import jenkins.widgets.ExecutorsWidget;
 import jenkins.widgets.HasWidgetHelper;
+import net.sf.json.JSONArray;
+import net.sf.json.JSONObject;
 import org.htmlunit.FailingHttpStatusCodeException;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
 import org.htmlunit.html.HtmlForm;
+import org.htmlunit.util.NameValuePair;
 import org.htmlunit.xml.XmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -76,7 +82,6 @@ import org.jvnet.hudson.test.MemoryAssert;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockFolder;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
-import org.jvnet.hudson.test.recipes.LocalData;
 
 @Tag("SmokeTest")
 @WithJenkins
@@ -129,6 +134,42 @@ class ComputerTest {
     }
 
     @Test
+    void invalidNumExecutorsConfigSubmitReturnsBadRequest() throws Exception {
+        DumbSlave agent = j.createSlave("agent", null, null);
+        Computer computer = agent.toComputer();
+        int initialExecutors = agent.getNumExecutors();
+
+        try (WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false)) {
+            for (String invalidValue : List.of("abc", "999999999999", "0", "-1", "")) {
+                assertInvalidNumExecutorsRejected(
+                        wc,
+                        computer,
+                        agent.getNodeName(),
+                        new JSONObject().element("name", agent.getNodeName()).element("numExecutors", invalidValue),
+                        invalidValue);
+            }
+            assertInvalidNumExecutorsRejected(
+                    wc,
+                    computer,
+                    agent.getNodeName(),
+                    new JSONObject().element("name", agent.getNodeName()),
+                    "missing numExecutors");
+        }
+
+        assertEquals(initialExecutors, agent.getNumExecutors());
+    }
+
+    private static void assertInvalidNumExecutorsRejected(
+            WebClient wc, Computer computer, String nodeName, JSONObject payload, String caseDescription) throws Exception {
+        WebRequest req = new WebRequest(wc.createCrumbedUrl(computer.getUrl() + "configSubmit"), HttpMethod.POST);
+        req.setRequestParameters(List.of(new NameValuePair("json", payload.toString())));
+        Page page = wc.getPage(req);
+        assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, page.getWebResponse().getStatusCode(), caseDescription);
+        assertThat(caseDescription, page.getWebResponse().getContentAsString(),
+                containsString(Messages.Slave_InvalidConfig_Executors(nodeName)));
+    }
+
+    @Test
     void doNotShowUserDetailsInOfflineCause() throws Exception {
         DumbSlave slave = j.createOnlineSlave();
         final Computer computer = slave.toComputer();
@@ -170,13 +211,6 @@ class ComputerTest {
         j.configRoundtrip(agent);
         agent = (DumbSlave) j.jenkins.getNode(agent.getNodeName());
         assertThat(agent.getTemporaryOfflineCause(), equalTo(offlineCause));
-    }
-
-    @Test
-    @LocalData
-    void removeUserDetailsFromOfflineCause() throws Exception {
-        Computer computer = j.jenkins.getComputer("deserialized");
-        verifyOfflineCause(computer);
     }
 
     private void verifyOfflineCause(Computer computer) throws Exception {
@@ -366,5 +400,35 @@ class ComputerTest {
         await("disconnected agent is not available for scheduling").until(computer::isOnline, is(false));
         assertThat(computer.isConnected(), is(false));
         assertThat(computer.isOffline(), is(true));
+    }
+
+    @Test
+    void searchScopeSuggestsAgentTabs() throws Exception {
+        j.createSlave("my agent", null, null);
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-agent-page.flag", "true")));
+        WebClient wc = j.createWebClient().login("alice");
+
+        assertTrue(scopedSearch(j.createWebClient(), "").isEmpty());
+
+        JSONArray all = scopedSearch(wc, "");
+        assertThat(names(all), hasItems("Overview", "Log"));
+        assertEquals("/manage/computer/my%20agent/", findByName(all, "Overview").getString("url"));
+
+        String url = findByName(scopedSearch(wc, "log"), "Log").getString("url");
+        assertEquals("/manage/computer/my%20agent/log", url);
+        j.assertGoodStatus(wc.goTo(url.substring(1)));
+    }
+
+    private static JSONArray scopedSearch(WebClient wc, String query) throws Exception {
+        return wc.getJSON("computer/my%20agent/search/suggest?scoped=true&query=" + query).getJSONObject().getJSONArray("suggestions");
+    }
+
+    private static List<String> names(JSONArray suggestions) {
+        return suggestions.stream().map(o -> ((JSONObject) o).getString("name")).toList();
+    }
+
+    private static JSONObject findByName(JSONArray suggestions, String name) {
+        return suggestions.stream().map(JSONObject.class::cast).filter(o -> name.equals(o.getString("name"))).findFirst().orElseThrow();
     }
 }

@@ -43,6 +43,10 @@ THE SOFTWARE.
           </l:isAdmin>
         </j:if>
         <t:help href="https://www.jenkins.io/redirect/distributed-builds" />
+        <!-- pages that plugins add, such as statistics for all clouds, like the Build Queue button on the Nodes page -->
+        <j:forEach var="action" items="${it.appBarActions}">
+          <a class="jenkins-button" href="${h.getActionUrl('manage/cloud', action)}">${action.displayName}</a>
+        </j:forEach>
       </l:app-bar>
       <p class="jenkins-page-description">
         <j:choose>
@@ -57,7 +61,7 @@ THE SOFTWARE.
     </l:view>
   </j:set>
 
-  <l:settings-subpage header="${header}" noDefer="true">
+  <l:settings-subpage header="${header}">
     <j:set var="readOnlyMode" value="${!app.hasPermission(app.ADMINISTER)}"/>
     <j:choose>
       <j:when test="${it.cloudAvailable and it.hasClouds()}">
@@ -76,16 +80,18 @@ THE SOFTWARE.
                   <div>
                     <input type="hidden" name="name" value="${cloud.name}" />
                     <a href="${it.getCloudUrl(request2,app,cloud)}">
-                      ${cloud.name}
+                      ${cloud.displayName}
                     </a>
                   </div>
                   <div class="app-cloud-item__actions ignore-dirty-panel">
                     <a href="${it.getCloudUrl(request2,app,cloud)}configure"
                        class="jenkins-button jenkins-button--tertiary">
-                      <l:icon src="symbol-settings" />
+                      <l:icon src="symbol-settings" alt="${%configureName(cloud.displayName)}" />
                     </a>
+                    <!-- the menu leaves out the actions shown as buttons, such as Configure, as on the cloud's page -->
                     <button type="button"
                             data-href="${it.getCloudUrl(request2,app,cloud)}"
+                            data-jumplist-type="menu"
                             class="jenkins-button jenkins-button--tertiary jenkins-jumplist-link">
                       <l:icon src="symbol-menu" />
                     </button>
