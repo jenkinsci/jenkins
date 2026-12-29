@@ -288,6 +288,22 @@ public class PinnedByDefaultViewPropertyTest {
     }
 
     @Test
+    void pinningASuggestedViewAgainKeepsItWhenItIsNoLongerPinnedByDefault() throws Exception {
+        pinByDefault("one", new EveryoneViewAudience());
+        choose("bob", List.of(), List.of("one"));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
+            HtmlForm form = openDialog(wc);
+            HtmlCheckBoxInput one = form.querySelector("input[type=checkbox][value=one]");
+            assertThat(rowOf(one).getTextContent(), containsString("Suggested"));
+            one.setChecked(true);
+            ((HtmlElement) form.querySelector("button[type=submit]")).click();
+        }
+        assertThat(preferences("bob").getDefaultViews(), empty());
+        j.jenkins.getView("one").getProperties().remove(PinnedByDefaultViewProperty.class);
+        assertThat(tabs("bob"), contains("one"));
+    }
+
+    @Test
     void unpinningIsOnlyRememberedForViewsThatArePinnedByDefault() throws Exception {
         pinByDefault("one", new EveryoneViewAudience());
         choose("bob", List.of(), List.of("one"));
@@ -472,13 +488,22 @@ public class PinnedByDefaultViewPropertyTest {
         return page.querySelector("dialog .app-dashboard-pin-views__pinned");
     }
 
+    /**
+     * Saves the dialog as a user, who was shown the views pinned by default as pinned.
+     */
     private void choose(String user, List<String> views, List<String> byDefault) throws Exception {
+        choose(user, views, byDefault, byDefault);
+    }
+
+    private void choose(String user, List<String> views, List<String> byDefault, List<String> shownPinned)
+            throws Exception {
         try (JenkinsRule.WebClient wc = j.createWebClient().login(user)) {
             WebRequest request = new WebRequest(wc.createCrumbedUrl(
                     "descriptorByName/jenkins.model.dashboard.DashboardUserProperty/pinViews"), HttpMethod.POST);
             StringBuilder body = new StringBuilder();
             views.forEach(v -> body.append("&view=").append(v));
             byDefault.forEach(v -> body.append("&byDefault=").append(v));
+            shownPinned.forEach(v -> body.append("&byDefaultPinned=").append(v));
             request.setRequestBody(body.toString());
             request.setAdditionalHeader("Content-Type", "application/x-www-form-urlencoded");
             wc.getPage(request);

@@ -174,12 +174,17 @@ public class DashboardUserProperty extends UserProperty {
      * @param chosen the views to pin, in order
      * @param offeredByDefault the views that the user was shown as pinned by default, so that leaving one out unpins
      *     it, unlike one that became pinned by default since
+     * @param shownPinnedByDefault those of them that were shown pinned rather than suggested, so that keeping one
+     *     pinned keeps it only while it is pinned by default, unlike pinning a suggested one again
      */
-    private void choose(@NonNull List<String> chosen, @NonNull List<String> offeredByDefault) {
+    private void choose(@NonNull List<String> chosen, @NonNull List<String> offeredByDefault,
+            @NonNull List<String> shownPinnedByDefault) {
         // A view the user pinned themselves stays theirs when it also becomes pinned by default
         Set<String> ownPins = new HashSet<>(getPinnedViews());
         getDefaultViews().forEach(ownPins::remove);
-        setDefaultViews(chosen.stream().filter(key -> offeredByDefault.contains(key) && !ownPins.contains(key)).toList());
+        setDefaultViews(chosen.stream()
+                .filter(key -> shownPinnedByDefault.contains(key) && !ownPins.contains(key))
+                .toList());
         // Only the views still pinned by default are worth remembering as unpinned
         List<String> unpinned = new ArrayList<>(offeredByDefault);
         unpinned.removeAll(chosen);
@@ -320,7 +325,7 @@ public class DashboardUserProperty extends UserProperty {
             if (property == null) {
                 property = new DashboardUserProperty();
             }
-            property.choose(keys(req, "view"), keys(req, "byDefault"));
+            property.choose(keys(req, "view"), keys(req, "byDefault"), keys(req, "byDefaultPinned"));
             // Also saves the user
             user.addProperty(property);
             rsp.sendRedirect2(req.getContextPath() + '/');

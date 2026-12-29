@@ -108,6 +108,10 @@ THE SOFTWARE.
                           <j:if test="${choice.byDefault()}">
                             <!-- Tells unpinning a view from not having been offered it -->
                             <input type="hidden" name="byDefault" value="${choice.key()}" />
+                            <j:if test="${choice.pinned()}">
+                              <!-- Tells keeping a view pinned by default from pinning a suggested one again -->
+                              <input type="hidden" name="byDefaultPinned" value="${choice.key()}" />
+                            </j:if>
                           </j:if>
                           <j:if test="${choice.configurable()}">
                             <a href="${rootURL}/${choice.view().viewUrl}configure?from=dashboard"

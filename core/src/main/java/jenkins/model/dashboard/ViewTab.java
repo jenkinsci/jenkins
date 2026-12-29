@@ -40,13 +40,14 @@ import hudson.model.ViewGroup;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
@@ -286,9 +287,33 @@ public final class ViewTab extends ItemListTab {
         if (!dashboard.isRoot()) {
             return List.of();
         }
-        return pinned(choices(user), user).stream()
+        return pinned(user).stream()
                 .map(choice -> new ViewTab(dashboard, choice.view(), choice.personal()))
                 .toList();
+    }
+
+    /**
+     * The views pinned for a user, as {@link #pinned(Map, DashboardUserProperty)}. Only the views they pinned and
+     * those pinned by default are looked at, as the dashboard asks for every page, and several times per request for
+     * the tab bar, the default tab and the tab requested, so the answer is kept for the rest of the request.
+     */
+    private static @NonNull List<Choice> pinned(@CheckForNull User user) {
+        StaplerRequest2 request = Stapler.getCurrentRequest2();
+        String attribute = ViewTab.class.getName() + ".pinned:" + Jenkins.getAuthentication2().getName() + ':'
+                + (user == null ? "" : user.getId());
+        if (request != null && request.getAttribute(attribute) instanceof List<?> cached) {
+            @SuppressWarnings("unchecked")
+            List<Choice> pinned = (List<Choice>) cached;
+            return pinned;
+        }
+        DashboardUserProperty preferences = user == null ? null : user.getProperty(DashboardUserProperty.class);
+        Set<String> chosen = preferences == null ? Set.of() : Set.copyOf(preferences.getPinnedViews());
+        List<Choice> pinned = pinned(choices(user, (view, key) -> chosen.contains(key)
+                || view.getProperties().get(PinnedByDefaultViewProperty.class) != null), preferences);
+        if (request != null) {
+            request.setAttribute(attribute, pinned);
+        }
+        return pinned;
     }
 
     /**
@@ -296,8 +321,8 @@ public final class ViewTab extends ItemListTab {
      * did not unpin, in their usual order. Of the views they only kept as they were pinned by default, those that no
      * longer are go.
      */
-    private static @NonNull List<Choice> pinned(@NonNull Map<String, Choice> choices, @CheckForNull User user) {
-        DashboardUserProperty preferences = user == null ? null : user.getProperty(DashboardUserProperty.class);
+    private static @NonNull List<Choice> pinned(
+            @NonNull Map<String, Choice> choices, @CheckForNull DashboardUserProperty preferences) {
         Set<String> keys = new LinkedHashSet<>();
         Set<String> unpinned = Set.of();
         if (preferences != null) {
@@ -321,32 +346,18 @@ public final class ViewTab extends ItemListTab {
     /**
      * The views a user can pin, by key: the views of Jenkins, then their own views, each in their usual order, leaving
      * out "All" views, which list the same items as {@link AllTab}, and those the current user cannot see.
+     *
+     * @param wanted which views to look at, given the view and its key, before checking that the current user can see
+     *     them
      */
-    private static @NonNull Map<String, Choice> choices(@CheckForNull User user) {
-        // The dashboard asks several times per request, for the tab bar, the default tab and the tab requested, and
-        // each time every view is checked for who it is pinned for by default
-        StaplerRequest2 request = Stapler.getCurrentRequest2();
-        String attribute = ViewTab.class.getName() + ".choices:" + Jenkins.getAuthentication2().getName() + ':'
-                + (user == null ? "" : user.getId());
-        if (request != null && request.getAttribute(attribute) instanceof Map<?, ?> cached) {
-            @SuppressWarnings("unchecked")
-            Map<String, Choice> copy = new LinkedHashMap<>((Map<String, Choice>) cached);
-            return copy;
-        }
-        Map<String, Choice> choices = computeChoices(user);
-        if (request != null) {
-            request.setAttribute(attribute, Collections.unmodifiableMap(new LinkedHashMap<>(choices)));
-        }
-        return choices;
-    }
-
-    private static @NonNull Map<String, Choice> computeChoices(@CheckForNull User user) {
+    private static @NonNull Map<String, Choice> choices(
+            @CheckForNull User user, @NonNull BiPredicate<View, String> wanted) {
         Map<String, Choice> choices = new LinkedHashMap<>();
         Authentication authentication = authenticationOf(user);
-        add(choices, Jenkins.get().getViews(), false, authentication);
+        add(choices, Jenkins.get().getViews(), false, authentication, wanted);
         MyViewsProperty myViews = user == null ? null : user.getProperty(MyViewsProperty.class);
         if (myViews != null) {
-            add(choices, myViews.getViews(), true, authentication);
+            add(choices, myViews.getViews(), true, authentication, wanted);
         }
         return choices;
     }
@@ -370,11 +381,12 @@ public final class ViewTab extends ItemListTab {
         }
     }
 
-    private static void add(
-            Map<String, Choice> choices, Collection<View> views, boolean personal, Authentication authentication) {
+    private static void add(Map<String, Choice> choices, Collection<View> views, boolean personal,
+            Authentication authentication, BiPredicate<View, String> wanted) {
         for (View view : views) {
-            if (!(view instanceof AllView) && view.hasPermission(View.READ)) {
-                choices.put(keyOf(view, personal), new Choice(view, personal, false,
+            String key = keyOf(view, personal);
+            if (!(view instanceof AllView) && wanted.test(view, key) && view.hasPermission(View.READ)) {
+                choices.put(key, new Choice(view, personal, false,
                         !personal && PinnedByDefaultViewProperty.isPinnedFor(view, authentication)));
             }
         }
@@ -386,13 +398,16 @@ public final class ViewTab extends ItemListTab {
      */
     static @NonNull List<Choice> choicesForCurrentUser() {
         User user = User.current();
-        Map<String, Choice> choices = choices(user);
+        List<Choice> pinned = pinned(user);
+        Set<String> pinnedKeys = new HashSet<>();
         List<Choice> result = new ArrayList<>();
-        for (Choice choice : pinned(choices, user)) {
-            choices.remove(choice.key());
+        for (Choice choice : pinned) {
+            pinnedKeys.add(choice.key());
             result.add(new Choice(choice.view(), choice.personal(), true, choice.byDefault()));
         }
-        result.addAll(choices.values());
+        for (Choice choice : choices(user, (view, key) -> !pinnedKeys.contains(key)).values()) {
+            result.add(choice);
+        }
         return result;
     }
 
