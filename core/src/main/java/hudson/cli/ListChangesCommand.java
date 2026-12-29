@@ -3,7 +3,6 @@ package hudson.cli;
 import hudson.Extension;
 import hudson.model.Run;
 import hudson.scm.ChangeLogSet;
-import hudson.util.QuotedStringTokenizer;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
@@ -78,8 +77,8 @@ public class ListChangesCommand extends RunRangeCommand {
                     for (ChangeLogSet<?> cs : ((RunWithSCM<?, ?>) build).getChangeSets()) {
                         for (ChangeLogSet.Entry e : cs) {
                             stdout.printf("%s,%s%n",
-                                    QuotedStringTokenizer.quote(e.getAuthor().getId()),
-                                    QuotedStringTokenizer.quote(e.getMsg()));
+                                    quoteCsv(e.getAuthor().getId()),
+                                    quoteCsv(e.getMsg()));
                         }
                     }
                 }
@@ -104,6 +103,13 @@ public class ListChangesCommand extends RunRangeCommand {
         }
 
         return 0;
+    }
+
+    private static String quoteCsv(String value) {
+        if (value == null) {
+            return "\"\"";
+        }
+        return '"' + value.replace("\"", "\"\"") + '"';
     }
 
 }
