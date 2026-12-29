@@ -9,10 +9,14 @@ import hudson.tasks.ArtifactArchiver;
 import hudson.util.OneShotEvent;
 import java.io.IOException;
 import java.util.Locale;
+import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.concurrent.Future;
+import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
+import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.TestBuilder;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -50,6 +54,44 @@ class RunArtifactListTest {
             assertThat(listOfARunningBuild(), containsString(">" + german + "</a>"));
         } finally {
             Locale.setDefault(previous);
+        }
+    }
+
+    @Issue("JENKINS-73220")
+    @Test
+    void lastSuccessfulArtifactsUsesPermalinkBaseUrl() throws Exception {
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-job-page.flag", "false")));
+
+        FreeStyleProject p = j.createFreeStyleProject("demo");
+        p.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws IOException, InterruptedException {
+                build.getWorkspace().child("artifact-" + build.getNumber() + ".txt").write("build " + build.getNumber(), "UTF-8");
+                return true;
+            }
+        });
+        p.getPublishersList().add(new ArtifactArchiver("*.txt"));
+
+        j.buildAndAssertSuccess(p);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage projectPage = wc.getPage(p);
+            String html = projectPage.getWebResponse().getContentAsString();
+            String expectedBase = "/jenkins/" + p.getUrl() + "lastSuccessfulBuild/";
+            assertThat(html, containsString("href=\"" + expectedBase + "artifact/\""));
+            assertThat(html, containsString("href=\"" + expectedBase + "artifact/artifact-1.txt\""));
+            assertThat(html, not(containsString("href=\"/jenkins/" + p.getUrl() + "1/artifact/\"")));
+
+            String ajaxHtml = wc.goTo(p.getUrl() + "lastSuccessfulBuild/artifactList?caption=Last%20Successful%20Artifacts", "text/html")
+                    .getWebResponse()
+                    .getContentAsString();
+            assertThat(ajaxHtml, containsString("href=\"" + expectedBase + "artifact/artifact-1.txt\""));
+
+            j.buildAndAssertSuccess(p);
+
+            HtmlPage artifactsFromStaleProjectPage = projectPage.getAnchorByText("Last Successful Artifacts").click();
+            assertThat(artifactsFromStaleProjectPage.getWebResponse().getContentAsString(), containsString("artifact-2.txt"));
         }
     }
 

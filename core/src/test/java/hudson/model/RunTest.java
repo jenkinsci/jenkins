@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.PermalinkList;
 import hudson.console.AnnotatedLargeText;
 import java.io.File;
 import java.io.IOException;
@@ -126,6 +127,29 @@ class RunTest {
         List<? extends Run<?, ?>.Artifact> a = createArtifactList("a.xml", "a/a.xml");
         assertEquals("a.xml", a.get(0).getDisplayPath());
         assertEquals("a/a.xml", a.get(1).getDisplayPath());
+    }
+
+    @Issue("JENKINS-73220")
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    @Test
+    void artifactListUrlResolution() {
+        Job job = Mockito.mock(Job.class);
+        Mockito.when(job.getUrl()).thenReturn("job/demo/");
+        PermalinkList permalinks = new PermalinkList(List.of(PermalinkProjectAction.Permalink.LAST_BUILD));
+        Mockito.when(job.getPermalinks()).thenReturn(permalinks);
+
+        Run run = new Run(job, 0) {};
+        assertEquals("/jenkins/job/demo/0/", run.getArtifactListBaseUrl("/jenkins", null));
+        assertEquals("/job/demo/0/", run.getArtifactListBaseUrl("", "  "));
+        assertEquals("/jenkins/job/demo/lastBuild/", run.getArtifactListBaseUrl("/jenkins", "lastBuild/"));
+        assertEquals("/jenkins/job/demo/lastBuild/", run.getArtifactListBaseUrl("/jenkins", "lastBuild"));
+        assertEquals("/custom/artifacts/", run.getArtifactListBaseUrl("/jenkins", "/custom/artifacts"));
+        assertEquals("/jenkins/job/demo/0/", run.getArtifactListBaseUrl("/jenkins", "javascript:alert(1)"));
+        assertEquals("/jenkins/job/demo/0/", run.getArtifactListBaseUrl("/jenkins", "//evil.example/"));
+
+        assertEquals("/jenkins/job/demo/lastBuild/artifactList", run.getArtifactListDataUrl("/jenkins", "lastBuild/"));
+        assertEquals("/jenkins/job/demo/0/artifactList", run.getArtifactListDataUrl("/jenkins", "custom/"));
+        assertEquals("/jenkins/job/demo/0/artifactList", run.getArtifactListDataUrl("/jenkins", null));
     }
 
     @Issue("JENKINS-26777")

@@ -1157,6 +1157,50 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         return artifactManager != null;
     }
 
+    private static String normalizeRootPrefix(@CheckForNull String rootURL) {
+        String prefix = Util.fixNull(rootURL);
+        if (prefix.endsWith("/")) {
+            prefix = prefix.substring(0, prefix.length() - 1);
+        }
+        return prefix;
+    }
+
+    @Restricted(DoNotUse.class) // Jelly
+    public final String getArtifactListBaseUrl(@CheckForNull String rootURL, @CheckForNull String baseURL) {
+        String prefix = normalizeRootPrefix(rootURL);
+        String normalized = Util.fixEmptyAndTrim(baseURL);
+        if (normalized == null) {
+            return prefix + "/" + getUrl();
+        }
+        String withSlash = normalized.endsWith("/") ? normalized : normalized + "/";
+        if ((withSlash.startsWith("/") && !withSlash.startsWith("//"))
+                || withSlash.startsWith("http://")
+                || withSlash.startsWith("https://")) {
+            return withSlash;
+        }
+        if (withSlash.contains(":") || withSlash.startsWith("//")) {
+            return prefix + "/" + getUrl();
+        }
+        return prefix + "/" + getParent().getUrl() + withSlash;
+    }
+
+    @Restricted(DoNotUse.class) // Jelly
+    public final String getArtifactListDataUrl(@CheckForNull String rootURL, @CheckForNull String baseURL) {
+        String prefix = normalizeRootPrefix(rootURL);
+        String normalized = Util.fixEmptyAndTrim(baseURL);
+        if (normalized != null) {
+            String candidateId = normalized.endsWith("/")
+                    ? normalized.substring(0, normalized.length() - 1)
+                    : normalized;
+            for (PermalinkProjectAction.Permalink p : getParent().getPermalinks()) {
+                if (p.getId().equals(candidateId)) {
+                    return prefix + "/" + getParent().getUrl() + candidateId + "/artifactList";
+                }
+            }
+        }
+        return prefix + "/" + getUrl() + "artifactList";
+    }
+
     /**
      * Gets the directory where the artifacts are archived.
      * @deprecated Should only be used from {@link StandardArtifactManager} or subclasses.
