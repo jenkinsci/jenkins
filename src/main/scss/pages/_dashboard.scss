@@ -524,7 +524,9 @@ div.listview-jobs {
 
   flex-wrap: nowrap;
   justify-content: safe center;
-  max-width: 100%;
+
+  // The column is sized without the padding, which the margin takes back
+  max-width: calc(100% + 8px);
   overflow-x: auto;
   scrollbar-width: none;
 
