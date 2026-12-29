@@ -99,6 +99,11 @@ public final class Dashboard extends Actionable {
      */
     private final @NonNull ItemGroup<?> owner;
 
+    /**
+     * The tabs, looked up once, as a dashboard lasts for one request and a page asks for them several times.
+     */
+    private @CheckForNull List<Tab> tabs;
+
     private Dashboard(@NonNull ItemGroup<?> owner) {
         this.owner = owner;
     }
@@ -352,11 +357,14 @@ public final class Dashboard extends Actionable {
      * The tabs to show, in extension order.
      */
     public @NonNull List<Tab> getDashboardTabs() {
-        boolean root = isRoot();
-        return getActions(Tab.class).stream()
-                .filter(e -> e.getIconFileName() != null)
-                .filter(e -> root || e instanceof ShownInItemGroups)
-                .toList();
+        if (tabs == null) {
+            boolean root = isRoot();
+            tabs = getActions(Tab.class).stream()
+                    .filter(e -> e.getIconFileName() != null)
+                    .filter(e -> root || e instanceof ShownInItemGroups)
+                    .toList();
+        }
+        return tabs;
     }
 
     /**
@@ -421,15 +429,12 @@ public final class Dashboard extends Actionable {
      *
      * @param defaultTab the tab from {@link #getDefaultTab()}, which callers listing every tab look up once
      */
-    @Restricted(NoExternalUse.class)
-    public @NonNull String getTabUrl(@NonNull Tab tab, @CheckForNull Tab defaultTab) {
+    private @NonNull String getTabUrl(@NonNull Tab tab, @CheckForNull Tab defaultTab) {
         String externalUrl = tab instanceof ViewTab view ? view.getExternalUrl() : null;
         if (externalUrl != null) {
             return externalUrl;
         }
-        boolean isDefault = defaultTab != null && defaultTab.getClass() == tab.getClass()
-                && Objects.equals(defaultTab.getUrlName(), tab.getUrlName());
-        if (isDefault) {
+        if (defaultTab != null && isSameTab(defaultTab, tab)) {
             return getUrl();
         }
         return getUrl() + (tab.getUrlName() == null ? UNNAMED_TAB : tab.getUrlName()) + '/';
@@ -441,8 +446,28 @@ public final class Dashboard extends Actionable {
     @Override
     @Restricted(NoExternalUse.class)
     public List<Action> getAppBarActions() {
-        View primaryView = getViewGroup().getPrimaryView();
-        List<Action> actions = new ArrayList<>(primaryView.getAppBarActions());
+        return appBarActions(new ArrayList<>(getViewGroup().getPrimaryView().getAppBarActions()));
+    }
+
+    /**
+     * The actions of the app bar on a tab: on the tab of a view, those of the view, such as to edit it, as on its own
+     * page; on other tabs, {@link #getAppBarActions()}.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<Action> getAppBarActionsFor(@NonNull Tab tab) {
+        if (!(tab instanceof ViewTab viewTab)) {
+            return getAppBarActions();
+        }
+        View view = viewTab.getView();
+        List<Action> actions = new ArrayList<>();
+        for (Action action : view.getAppBarActions()) {
+            // Relative to the view, not to the tab's URL
+            actions.add(new BaseUrlAction(action, view.getViewUrl()));
+        }
+        return appBarActions(actions);
+    }
+
+    private @NonNull List<Action> appBarActions(@NonNull List<Action> actions) {
         // View URLs are relative to the root URL, wherever the menu is opened
         actions.add(new BaseUrlAction(new ViewsAction(getViewGroup()), ""));
         if (isRoot()) {
@@ -496,7 +521,115 @@ public final class Dashboard extends Actionable {
                 return tab;
             }
         }
-        return null;
+        // A view the current user has not pinned, which the dashboard lists all the same when its page is opened
+        ViewTab view = ViewTab.find(this, token);
+        return view != null && view.isListed() ? view : null;
+    }
+
+    /**
+     * The tabs to show while one of them is open, with their URLs: the dashboard's tabs, then the open tab if it is
+     * not one of them, such as a view the current user has not pinned.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<TabLink> getTabLinks(@NonNull Tab current) {
+        Tab defaultTab = getDefaultTab();
+        List<TabLink> links = new ArrayList<>();
+        boolean currentShown = false;
+        for (Tab tab : getDashboardTabs()) {
+            boolean selected = isSameTab(tab, current);
+            currentShown |= selected;
+            links.add(new TabLink(tab, getTabUrl(tab, defaultTab), selected));
+        }
+        if (!currentShown) {
+            links.add(new TabLink(current, getTabUrl(current, defaultTab), true));
+        }
+        return links;
+    }
+
+    /**
+     * A tab as the tab bar shows it.
+     *
+     * @param url the URL of the tab, relative to the root URL
+     * @param selected whether it is the open tab
+     */
+    @Restricted(NoExternalUse.class)
+    public record TabLink(@NonNull Tab tab, @NonNull String url, boolean selected) {}
+
+    /**
+     * Whether two tabs are the same tab. Tabs are created per request, so they are compared by type and URL.
+     */
+    private static boolean isSameTab(@NonNull Tab tab, @NonNull Tab other) {
+        return tab.getClass() == other.getClass() && Objects.equals(tab.getUrlName(), other.getUrlName());
+    }
+
+    /**
+     * The dashboard whose tabs show on the page of a view: that of the group the view belongs to, or the root
+     * dashboard for the current user's own views. Not for their "All" view, whose page is where they keep their
+     * views, with tabs of its own.
+     *
+     * @return {@code null} without the experimental dashboard, for a view of another user, or for the current user's
+     *     "All" view
+     */
+    @Restricted(NoExternalUse.class)
+    public static @CheckForNull Dashboard forView(@NonNull View view) {
+        if (!isEnabled()) {
+            return null;
+        }
+        if (view.getOwner() instanceof ItemGroup<?> group) {
+            return of(group);
+        }
+        return ViewTab.isOfCurrentUser(view) && view.getClass() != AllView.class ? of(Jenkins.get()) : null;
+    }
+
+    /**
+     * Whether a view is an "All" view of the dashboard's owner, which lists the same items as {@link AllTab}.
+     */
+    private boolean isAllViewOfOwner(@NonNull View view) {
+        return view.getClass() == AllView.class && view.getOwner() == owner;
+    }
+
+    /**
+     * The tab of a view on this dashboard: {@link AllTab} for the owner's "All" view, the tab of a view the current
+     * user pinned, or else a tab of its own.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull Tab getTabOf(@NonNull View view) {
+        boolean allView = isAllViewOfOwner(view);
+        for (Tab tab : getDashboardTabs()) {
+            if (allView ? tab instanceof AllTab : tab instanceof ViewTab v && v.getView() == view) {
+                return tab;
+            }
+        }
+        return ViewTab.of(this, view);
+    }
+
+    /**
+     * Where the page of a view that the dashboard lists goes instead, relative to the root URL: the view's tab, so
+     * that it shows the same way wherever it is opened from, such as a bookmark of its page or after configuring it.
+     *
+     * @return {@code null} if the view keeps its own page, as one that the dashboard does not list does, or without
+     *     the experimental dashboard. Also {@code null} for a user without {@link View#READ} on the view, such as one
+     *     who can see none of its items: the view's page still shows to them, but its tab would not.
+     */
+    @Restricted(NoExternalUse.class)
+    public static @CheckForNull String tabUrlOf(@NonNull View view) {
+        Dashboard dashboard = forView(view);
+        if (dashboard == null || !(dashboard.isAllViewOfOwner(view) || ViewTab.isListed(view)) || !view.hasPermission(View.READ)) {
+            return null;
+        }
+        return dashboard.getTabUrl(dashboard.getTabOf(view), dashboard.getDefaultTab());
+    }
+
+    /**
+     * The actions of the page of a view that shows the dashboard's tabs: the view's own, plus a menu of the views
+     * next to it, as on the dashboard.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<Action> getAppBarActionsOf(@NonNull View view) {
+        List<Action> actions = new ArrayList<>(view.getAppBarActions());
+        actions.add(new BaseUrlAction(new ViewsAction(view.getOwner()), ""));
+        actions.sort(Actionable.APP_BAR_ORDER);
+        return actions;
     }
 
     /**

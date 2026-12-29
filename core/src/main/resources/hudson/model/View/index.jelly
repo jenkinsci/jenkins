@@ -33,7 +33,18 @@ THE SOFTWARE.
     </j:invokeStatic>
   </j:if>
 
+  <j:if test="${newDashboardPage and dashboard == null}">
+    <!-- A view that the dashboard lists opens as its tab, wherever it is opened from -->
+    <j:invokeStatic var="dashboardTabUrl" className="jenkins.model.dashboard.Dashboard" method="tabUrlOf">
+      <j:arg type="hudson.model.View" value="${it}" />
+    </j:invokeStatic>
+  </j:if>
+
   <j:choose>
+    <j:when test="${dashboardTabUrl != null}">
+      <!-- A 302, keeping the query, such as the page of a tab's list -->
+      <st:redirect url="${request2.contextPath}/${dashboardTabUrl}${request2.queryString != null ? '?' + request2.queryString : ''}" />
+    </j:when>
     <j:when test="${dashboard != null}">
       <!-- The URL of the owner shows the dashboard; the view stays reachable at its own URL -->
       <st:include it="${dashboard}" page="index.jelly" />

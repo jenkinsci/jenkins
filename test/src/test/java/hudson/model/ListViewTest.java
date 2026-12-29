@@ -31,6 +31,7 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -63,6 +64,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import jenkins.model.Jenkins;
 import org.apache.commons.io.IOUtils;
 import org.htmlunit.AlertHandler;
+import org.htmlunit.html.DomNode;
 import org.htmlunit.html.HtmlAnchor;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
@@ -138,7 +140,21 @@ class ListViewTest {
 
     private void checkLinkFromItemExistsAndIsValid(Item item, ItemGroup ig, Item top, WebClient webClient) throws IOException, SAXException {
       HtmlPage page = webClient.goTo(top.getUrl());
-      HtmlAnchor link = page.getAnchorByText(Functions.getRelativeDisplayNameFrom(item, ig));
+      String name = Functions.getRelativeDisplayNameFrom(item, ig);
+      HtmlAnchor link;
+      if (page.querySelector("[data-testid=dashboard-tabs]") == null) {
+        link = page.getAnchorByText(name);
+      } else {
+        // the new dashboard of a folder opens on its recent builds, and lists its items on the All tab, where the
+        // name of a folder expands its row and the row's Open button links to it
+        page = webClient.goTo(top.getUrl() + "all/");
+        DomNode row = page.querySelectorAll(".jenkins-item-list__item").stream()
+                .filter(r -> name.equals(r.querySelector(".app-dashboard-items__name").getTextContent().trim()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no row for " + name));
+        link = row.querySelector("a.jenkins-item-list__item__label, a[aria-label='Open " + name + "']");
+        assertNotNull(link, "a link to " + name);
+      }
       webClient.getPage(page.getFullyQualifiedUrl(link.getHrefAttribute()));
     }
 

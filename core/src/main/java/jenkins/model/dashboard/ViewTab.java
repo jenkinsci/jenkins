@@ -79,6 +79,49 @@ public final class ViewTab extends ItemListTab {
         this.personal = personal;
     }
 
+    /**
+     * The tab of a view on a dashboard, whether or not the current user pinned it.
+     */
+    static @NonNull ViewTab of(@NonNull Dashboard dashboard, @NonNull View view) {
+        return new ViewTab(dashboard, view, view.getOwner() instanceof MyViewsProperty);
+    }
+
+    /**
+     * The tab of a view on a dashboard by its URL name, whether or not the current user pinned it: the views of the
+     * dashboard's owner, and on the root dashboard the current user's own views. Only views the current user can
+     * see, and not "All" views, which list the same items as {@link AllTab}.
+     *
+     * @param token the URL name, decoded, as Stapler passes it
+     */
+    static @CheckForNull ViewTab find(@NonNull Dashboard dashboard, @NonNull String token) {
+        boolean personal = token.startsWith(MY_VIEW_PREFIX);
+        String prefix = personal ? MY_VIEW_PREFIX : VIEW_PREFIX;
+        if (!token.startsWith(prefix)) {
+            return null;
+        }
+        ViewGroup group;
+        if (personal) {
+            User user = User.current();
+            group = user == null || !dashboard.isRoot() ? null : user.getProperty(MyViewsProperty.class);
+        } else {
+            group = dashboard.getOwner() instanceof ViewGroup owner ? owner : null;
+        }
+        View view = group == null ? null : group.getView(token.substring(prefix.length()));
+        // getView also finds views nested in other views, which have pages of their own
+        if (view == null || view.getOwner() != group || view instanceof AllView || !view.hasPermission(View.READ)) {
+            return null;
+        }
+        return new ViewTab(dashboard, view, personal);
+    }
+
+    /**
+     * Whether a view is one of the current user's own views.
+     */
+    static boolean isOfCurrentUser(@NonNull View view) {
+        User user = User.current();
+        return user != null && view.getOwner() instanceof MyViewsProperty myViews && myViews.getUser() == user;
+    }
+
     public @NonNull View getView() {
         return view;
     }
@@ -110,8 +153,11 @@ public final class ViewTab extends ItemListTab {
         return urlNameOf(view.getViewName(), personal);
     }
 
+    private static final String VIEW_PREFIX = "view-";
+    private static final String MY_VIEW_PREFIX = "my-view-";
+
     private static @NonNull String urlNameOf(@NonNull String viewName, boolean personal) {
-        return (personal ? "my-view-" : "view-") + Util.rawEncode(viewName);
+        return (personal ? MY_VIEW_PREFIX : VIEW_PREFIX) + Util.rawEncode(viewName);
     }
 
     /**
@@ -149,13 +195,6 @@ public final class ViewTab extends ItemListTab {
         return isFolder(item) && !(view instanceof ListView list && list.isRecurse());
     }
 
-    /**
-     * Whether the current user can configure the view.
-     */
-    public boolean isConfigurable() {
-        return view.hasPermission(View.CONFIGURE);
-    }
-
     @Override
     public String getEmptyMessage() {
         return Messages.ViewTab_Empty();
@@ -166,27 +205,6 @@ public final class ViewTab extends ItemListTab {
      */
     static @NonNull String keyOf(@NonNull View view, boolean personal) {
         return personal ? MY_VIEWS_PREFIX + view.getViewName() : view.getViewName();
-    }
-
-    /**
-     * The page to go back to after configuring a view from the dashboard, relative to the root URL: the view's tab,
-     * if the current user pinned it and the dashboard lists it, otherwise the dashboard itself, or else the view's
-     * own page, if the dashboard does not list it.
-     */
-    @Restricted(NoExternalUse.class)
-    public static @NonNull String dashboardUrlOf(@NonNull View view) {
-        if (!isListed(view)) {
-            return view.getViewUrl();
-        }
-        Dashboard dashboard = Dashboard.of(Jenkins.get());
-        if (dashboard != null) {
-            for (ViewTab tab : pinnedFor(dashboard)) {
-                if (tab.view == view) {
-                    return tab.getUrlName() + '/';
-                }
-            }
-        }
-        return "";
     }
 
     /**

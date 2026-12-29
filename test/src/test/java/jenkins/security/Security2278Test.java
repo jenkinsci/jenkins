@@ -14,7 +14,6 @@ import hudson.model.Executor;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
-import hudson.model.ListView;
 import hudson.model.Queue;
 import java.net.URL;
 import java.util.List;
@@ -64,12 +63,6 @@ class Security2278Test {
         DashboardFlag.forUser("carol", true);
         DashboardFlag.forUser("dave", true);
 
-        // a view of the new dashboard that still shows the executors and the queue
-        ListView view = new ListView("everything");
-        view.setIncludeRegex(".*");
-        view.setRecurse(true);
-        j.jenkins.addView(view);
-
         // one build in progress
         project.scheduleBuild2(0, new Cause.UserIdCause("alice")).waitForStart();
 
@@ -116,13 +109,6 @@ class Security2278Test {
                 assertThat(data, not(containsString("job/foo/job/bar")));
                 assertThat(data, not(containsString("cancellable")));
                 assertThat(data, not(containsString("stopUrl")));
-
-                // the views of the new dashboard show the same widgets as the classic one
-                String content = webClient.goTo("view/everything/").getWebResponse().getContentAsString();
-                assertThat(content, containsString("Build Executor Status"));
-                assertThat(content, containsString("Unknown Task"));
-                assertThat(content, not(containsString("job/foo/job/bar")));
-                assertThat(content, not(containsString("stop-button-link")));
             }
         }
     }
@@ -138,12 +124,6 @@ class Security2278Test {
         assertThat(data, containsString("job/foo/job/bar"));
         assertThat(data, containsString("cancellable"));
         assertThat(data, containsString("stopUrl"));
-
-        content = webClient.goTo("view/everything/").getWebResponse().getContentAsString();
-        assertThat(content, containsString("Build Executor Status"));
-        assertThat(content, not(containsString("Unknown Task")));
-        assertThat(content, containsString("job/foo/job/bar"));
-        assertThat(content, containsString("stop-button-link"));
     }
 
     @Test

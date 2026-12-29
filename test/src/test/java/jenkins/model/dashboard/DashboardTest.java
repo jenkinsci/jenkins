@@ -144,9 +144,10 @@ class DashboardTest {
         enableFlag("admin");
         j.createFreeStyleProject("p");
         try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
-            // The view's own URL shows the view, not the dashboard
+            // The view's own URL opens its tab on the dashboard
             HtmlPage view = wc.goTo("view/all/");
-            assertThat(view.querySelector("[data-testid=dashboard-tabs]"), nullValue());
+            assertThat(view.getUrl().getPath(), is(j.contextPath + "/all/"));
+            assertThat(view.querySelector("[data-testid=dashboard-tabs]"), notNullValue());
             assertThat(view.getWebResponse().getContentAsString(), containsString("job/p/"));
 
             // URLs served by the primary view through the root fallback

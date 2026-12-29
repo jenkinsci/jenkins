@@ -224,7 +224,7 @@ public class DashboardUserProperty extends UserProperty {
 
         /**
          * Replaces the views the current user pinned to the root dashboard with the {@code view} parameters, in
-         * order, then goes back to the dashboard.
+         * order, then goes back to the page they were on, the {@code from} parameter, or else to the dashboard.
          */
         @RequirePOST
         public void doPinViews(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
@@ -243,7 +243,11 @@ public class DashboardUserProperty extends UserProperty {
                 property.setPinnedViews(views == null ? null : List.of(views));
                 user.save();
             }
-            rsp.sendRedirect2(req.getContextPath() + '/');
+            String from = req.getParameter("from");
+            String contextPath = req.getContextPath();
+            // Only a page of Jenkins, so that the form cannot send the user to another site
+            boolean safe = from != null && from.startsWith(contextPath + '/') && Util.isSafeToRedirectTo(from);
+            rsp.sendRedirect2(safe ? from : contextPath + '/');
         }
 
         /**

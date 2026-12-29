@@ -43,7 +43,7 @@ THE SOFTWARE.
           </j:if>
         </j:forEach>
         <j:forEach var="job" items="${jobs}">
-          <t:jobListItem job="${job}" />
+          <t:jobListItem job="${job}" relativeTo="${attrs.itemGroup}" />
         </j:forEach>
       </div>
     </j:if>

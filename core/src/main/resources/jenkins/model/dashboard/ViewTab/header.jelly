@@ -23,21 +23,13 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout">
-  <!-- The view's description, and a way to choose what it lists, for those who can -->
-  <j:if test="${!empty(it.view.description) or it.configurable}">
+<j:jelly xmlns:j="jelly:core">
+  <!-- The view's description. Editing the view is in the app bar, as on the view's own page -->
+  <j:if test="${!empty(it.view.description)}">
     <div class="app-dashboard-view-header">
       <div class="app-dashboard-view-header__description">
-        <j:if test="${!empty(it.view.description)}">
-          <j:out value="${app.markupFormatter.translate(it.view.description)}" />
-        </j:if>
+        <j:out value="${app.markupFormatter.translate(it.view.description)}" />
       </div>
-      <j:if test="${it.configurable}">
-        <a href="${rootURL}/${it.view.viewUrl}configure?from=dashboard" class="jenkins-button jenkins-button--tertiary">
-          <l:icon src="symbol-settings" />
-          ${%Edit view}
-        </a>
-      </j:if>
     </div>
   </j:if>
 </j:jelly>

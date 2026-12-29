@@ -161,7 +161,8 @@ class FolderDashboardTest {
             for (String url : List.of("view/all/job/team/", "view/all/job/team/job/nested/", "job/team/view/All/job/nested/")) {
                 assertThat(url, tabNames(wc.goTo(url)), contains("Recent", "All"));
             }
-            assertThat(wc.goTo("job/team/view/All/").querySelector("[data-testid=dashboard-tabs]"), nullValue());
+            // The view's own URL opens its tab
+            assertThat(tabNames(wc.goTo("job/team/view/All/")), contains("Recent", "All"));
         }
     }
 
@@ -188,11 +189,9 @@ class FolderDashboardTest {
         ListView mine = new ListView("mine", folder);
         folder.addView(mine);
         try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
-            // The views' own URLs show the views, not the dashboard
-            for (String view : List.of("job/team/view/All/", "job/team/view/mine/")) {
-                HtmlPage page = wc.goTo(view);
-                assertThat(view, page.querySelector("[data-testid=dashboard-tabs]"), nullValue());
-            }
+            // The views' own URLs open their tabs on the folder's dashboard
+            assertThat(wc.goTo("job/team/view/All/").getUrl().getPath(), is(j.contextPath + "/job/team/all/"));
+            assertThat(wc.goTo("job/team/view/mine/").getUrl().getPath(), is(j.contextPath + "/job/team/view-mine/"));
             assertThat(wc.goTo("job/team/view/All/").querySelector("a[href$='job/p/']"), notNullValue());
 
             // The tabs are not reachable under a view's own URL
@@ -279,6 +278,26 @@ class FolderDashboardTest {
             assertThat(page.querySelector(".app-dashboard-description #description-content").getTextContent(),
                     is("Owned by the platform team"));
             assertThat(page.querySelector("#description-link"), nullValue());
+        }
+    }
+
+    @Test
+    void folderViewTabShowsOnlyTheViewDescription() throws Exception {
+        enableFlag("admin");
+        MockFolder team = createFolder(j.jenkins, "team");
+        team.createProject(FreeStyleProject.class, "p");
+        team.setDescription("Owned by the platform team");
+        ListView mine = new ListView("mine", team);
+        team.addView(mine);
+        mine.setIncludeRegex(".*");
+        mine.setDescription("Jobs I look after");
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            HtmlPage page = wc.goTo("job/team/view-mine/");
+            String html = page.getWebResponse().getContentAsString();
+            assertThat(html, containsString("Jobs I look after"));
+            assertThat(html.split("Jobs I look after", -1).length - 1, is(1));
+            assertThat(html, not(containsString("Owned by the platform team")));
         }
     }
 

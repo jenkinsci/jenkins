@@ -27,6 +27,8 @@ THE SOFTWARE.
   <l:userExperimentalFlag var="newDashboardPage" flagClassName="jenkins.model.experimentalflags.NewDashboardPageUserExperimentalFlag" />
 
   <j:choose>
+    <!-- The page of the view already shows the tabs of the dashboard -->
+    <j:when test="${viewTabsShown}" />
     <j:when test="${newDashboardPage}">
       <div class="jenkins-tabs">
         <j:forEach var="tab" items="${it.sort(views)}">
