@@ -56,6 +56,7 @@
                   }
                   if (button.dataset.compact === "true") {
                     button.setAttribute("tooltip", label);
+                    button.setAttribute("aria-label", label);
                     Behaviour.applySubtree(button, true);
                   } else {
                     button.querySelector("span").textContent = label;

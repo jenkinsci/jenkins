@@ -25,16 +25,25 @@ THE SOFTWARE.
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:st="jelly:stapler">
   <l:dashboard-subpage>
-    <!-- Scripts in a decorator's entry view don't run for the rows a refresh adds, so it loads them from here -->
-    <j:forEach var="entryDecorator" items="${it.entryDecoratorTypes}">
-      <st:include from="${entryDecorator}" it="${entryDecorator}" page="entryResources.jelly" optional="true" />
-    </j:forEach>
-    <p class="app-dashboard-recent__error jenkins-hidden" role="status">
-      <l:icon src="symbol-warning" />
-      ${%RefreshFailed}
-    </p>
-    <div id="dashboard-recent" data-rows-url="${rootURL}/${it.dashboard.url}${it.urlName ?: 'defaultTab'}/rows">
-      <st:include page="rows.jelly" />
-    </div>
+    <!-- With nothing to build yet, the welcome page, as on the All tab -->
+    <j:set var="welcomeView" value="${it.dashboard.welcomeView}" />
+    <j:choose>
+      <j:when test="${welcomeView != null}">
+        <st:include it="${welcomeView}" page="noJob.jelly" />
+      </j:when>
+      <j:otherwise>
+        <!-- Scripts in a decorator's entry view don't run for the rows a refresh adds, so it loads them from here -->
+        <j:forEach var="entryDecorator" items="${it.entryDecoratorTypes}">
+          <st:include from="${entryDecorator}" it="${entryDecorator}" page="entryResources.jelly" optional="true" />
+        </j:forEach>
+        <p class="app-dashboard-recent__error jenkins-hidden" role="status">
+          <l:icon src="symbol-warning" />
+          ${%RefreshFailed}
+        </p>
+        <div id="dashboard-recent" data-rows-url="${rootURL}/${it.dashboard.url}${it.urlName ?: 'defaultTab'}/rows">
+          <st:include page="rows.jelly" />
+        </div>
+      </j:otherwise>
+    </j:choose>
   </l:dashboard-subpage>
 </j:jelly>

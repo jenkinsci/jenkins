@@ -34,11 +34,11 @@ THE SOFTWARE.
           <j:when test="${it.emptyMessage != null}">
             <l:notice title="${it.emptyMessage}" icon="${it.iconFileName}" />
           </j:when>
-          <j:when test="${it.emptyStateView == null}">
+          <j:when test="${it.dashboard.emptyStateView == null}">
             <l:notice title="${%Nothing to show yet}" icon="${it.iconFileName}" />
           </j:when>
           <j:otherwise>
-            <st:include it="${it.emptyStateView}" page="noJob.jelly" />
+            <st:include it="${it.dashboard.emptyStateView}" page="noJob.jelly" />
           </j:otherwise>
         </j:choose>
       </j:when>

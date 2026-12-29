@@ -241,8 +241,44 @@ class FolderDashboardTest {
             HtmlAnchor createJob = all.getAnchorByHref(j.contextPath + "/job/empty/newJob");
             assertThat(createJob.click().getWebResponse().getStatusCode(), is(200));
 
+            // The Recent tab has the same empty state while there is nothing in the folder
             HtmlPage recent = wc.goTo("job/empty/");
-            assertThat(recent.getAnchorByHref(j.contextPath + "/job/empty/all/"), notNullValue());
+            assertThat(recent.getWebResponse().getContentAsString(), containsString("This folder is empty"));
+            assertThat(recent.getAnchorByHref(j.contextPath + "/job/empty/newJob"), notNullValue());
+        }
+        // Without a job to create there, only that nothing has run
+        enableFlag("alice");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            String recent = wc.goTo("job/empty/").getWebResponse().getContentAsString();
+            assertThat(recent, not(containsString("This folder is empty")));
+            assertThat(recent, containsString("Nothing has run recently"));
+        }
+    }
+
+    @Test
+    void folderDashboardShowsTheFolderDescriptionAndLetsThoseWhoCanConfigureItEditIt() throws Exception {
+        enableFlag("admin");
+        enableFlag("alice");
+        MockFolder team = createFolder(j.jenkins, "team");
+        team.createProject(FreeStyleProject.class, "p");
+        team.setDescription("Owned by the platform team");
+        j.jenkins.getPrimaryView().setDescription("Root description");
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            for (String url : List.of("job/team/", "job/team/all/")) {
+                HtmlPage page = wc.goTo(url);
+                assertThat(url, page.querySelector(".app-dashboard-description #description-content").getTextContent(),
+                        is("Owned by the platform team"));
+                assertThat(url, page.getWebResponse().getContentAsString(), not(containsString("Root description")));
+                assertThat(url, ((DomElement) page.querySelector(".app-build-bar__controls #description-link")).getAttribute("data-url"),
+                        is(j.contextPath + "/job/team/submitDescription"));
+            }
+        }
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("job/team/");
+            assertThat(page.querySelector(".app-dashboard-description #description-content").getTextContent(),
+                    is("Owned by the platform team"));
+            assertThat(page.querySelector("#description-link"), nullValue());
         }
     }
 

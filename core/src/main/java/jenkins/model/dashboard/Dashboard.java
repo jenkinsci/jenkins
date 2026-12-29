@@ -26,11 +26,16 @@ package jenkins.model.dashboard;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.Functions;
 import hudson.Util;
+import hudson.model.AbstractItem;
 import hudson.model.Action;
 import hudson.model.Actionable;
+import hudson.model.AllView;
+import hudson.model.Computer;
 import hudson.model.Item;
 import hudson.model.ItemGroup;
+import hudson.model.ModifiableItemGroup;
 import hudson.model.ModifiableViewGroup;
 import hudson.model.MyViewsProperty;
 import hudson.model.User;
@@ -40,10 +45,13 @@ import hudson.model.ViewGroup;
 import hudson.search.Search;
 import hudson.search.SearchIndexBuilder;
 import hudson.search.SearchableModelObject;
+import hudson.security.AccessControlled;
+import hudson.security.Permission;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 import jenkins.model.Jenkins;
 import jenkins.model.ModelObjectWithContextMenu;
 import jenkins.model.Tab;
@@ -184,6 +192,124 @@ public final class Dashboard extends Actionable {
 
     private @NonNull ViewGroup getViewGroup() {
         return (ViewGroup) getOwner();
+    }
+
+    /**
+     * Whether the current user can see any item directly inside {@link #getOwner()}, stopping at the first one.
+     */
+    private boolean hasVisibleItems() {
+        // The items of Jenkins, unlike those of other groups, can be checked without first listing every visible one
+        Stream<? extends Item> items = getOwner() instanceof Jenkins jenkins
+                ? jenkins.getItemMap().values().stream()
+                : getOwner().getItemsStream();
+        return items.anyMatch(item -> item.hasPermission(Item.READ));
+    }
+
+    /**
+     * The page shown when there is nothing to list: the empty state of the "All" view of {@link #getOwner()},
+     * whichever view is the primary one. For the root of Jenkins, that is the welcome page.
+     * Its empty state offers to create a job, so it is {@code null} for an owner that users cannot add items to
+     * themselves, such as a multibranch project, unless its primary view is an "All" view.
+     */
+    @Restricted(NoExternalUse.class)
+    public @CheckForNull View getEmptyStateView() {
+        ViewGroup group = getViewGroup();
+        if (group.getPrimaryView() instanceof AllView all) {
+            return all;
+        }
+        return group instanceof ModifiableItemGroup<?> ? new AllView(AllView.DEFAULT_VIEW_NAME, group) : null;
+    }
+
+    /**
+     * The empty state the Recent tab shows instead of its builds, as the All tab does, while the current user can see
+     * no item here: {@link #getEmptyStateView()}, when it has something to offer this user. That is a way to sign in,
+     * to create an item, or at the root to set up agents, as its {@code noJob} view decides. Otherwise {@code null},
+     * and the tab says that nothing has run.
+     */
+    @Restricted(NoExternalUse.class)
+    public @CheckForNull View getWelcomeView() {
+        if (hasVisibleItems()) {
+            return null;
+        }
+        View view = getEmptyStateView();
+        if (view == null) {
+            return null;
+        }
+        if (Functions.isAnonymous()
+                || view.getOwner().getItemGroup() instanceof AccessControlled group && group.hasPermission(Item.CREATE)) {
+            return view;
+        }
+        Jenkins jenkins = Jenkins.get();
+        boolean canSetUpAgents = isRoot()
+                && jenkins.hasPermission(Computer.CREATE)
+                && jenkins.clouds.isEmpty()
+                && jenkins.getNodes().isEmpty();
+        return canSetUpAgents ? view : null;
+    }
+
+    /**
+     * The description this dashboard shows: that of the owner, if it is an item such as a folder, otherwise that of
+     * its primary view, which the root of Jenkins shows on its page without the dashboard.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull Description getShownDescription() {
+        if (getOwner() instanceof AbstractItem item) {
+            return new Description(item, item.getDescription(), Item.CONFIGURE, item.getUrl());
+        }
+        View view = getViewGroup().getPrimaryView();
+        return new Description(view, view.getDescription(), View.CONFIGURE, view.getViewUrl());
+    }
+
+    /**
+     * Whether a tab shows {@link #getShownDescription()}: all but the tabs of views, which show the view's own description
+     * instead, as each view's page does without the dashboard.
+     */
+    @Restricted(NoExternalUse.class)
+    public boolean showsDescription(@NonNull Tab tab) {
+        return !(tab instanceof ViewTab);
+    }
+
+    /**
+     * A description shown on a dashboard, and what is needed to change it.
+     */
+    @Restricted(NoExternalUse.class)
+    public static final class Description {
+        private final AccessControlled owner;
+        private final String text;
+        private final Permission permission;
+        private final String ownerUrl;
+
+        Description(@NonNull AccessControlled owner, @CheckForNull String text, @NonNull Permission permission, @NonNull String ownerUrl) {
+            this.owner = owner;
+            this.text = text;
+            this.permission = permission;
+            this.ownerUrl = ownerUrl;
+        }
+
+        /**
+         * What the description belongs to, whose permissions decide who can change it.
+         */
+        public @NonNull AccessControlled getOwner() {
+            return owner;
+        }
+
+        public @CheckForNull String getText() {
+            return text;
+        }
+
+        /**
+         * The permission on {@link #getOwner()} needed to change the description.
+         */
+        public @NonNull Permission getPermission() {
+            return permission;
+        }
+
+        /**
+         * Where a new description is submitted to, relative to the root URL.
+         */
+        public @NonNull String getSubmissionUrl() {
+            return ownerUrl + "submitDescription";
+        }
     }
 
     @Override
