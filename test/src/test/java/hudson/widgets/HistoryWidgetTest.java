@@ -7,6 +7,7 @@ import static org.hamcrest.Matchers.lessThan;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.sameInstance;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -83,7 +84,9 @@ class HistoryWidgetTest {
                         Map.of("new-job-page.flag", "true")));
 
         FreeStyleProject project = j.createFreeStyleProject();
-        j.buildAndAssertSuccess(project);
+        for (int i = 0; i < 11; i++) {
+            j.buildAndAssertSuccess(project);
+        }
 
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             HtmlPage workspace = wc.goTo("job/" + project.getName());
@@ -95,10 +98,12 @@ class HistoryWidgetTest {
             String legacyHtml = legacyResponse.getWebResponse().getContentAsString();
             assertThat(legacyHtml, containsString("app-builds-container__item"));
             assertFalse(legacyHtml.contains("app-build-item--columns"));
+            assertEquals(11, legacyHtml.split("app-builds-container__item", -1).length - 1);
 
             HtmlPage newResponse = wc.goTo("job/" + project.getName() + "/buildHistory/ajax?newUi=true");
             String newHtml = newResponse.getWebResponse().getContentAsString();
             assertThat(newHtml, containsString("app-build-item--columns"));
+            assertEquals(10, newHtml.split("app-build-item--columns", -1).length - 1);
         }
     }
 
