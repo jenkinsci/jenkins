@@ -54,7 +54,7 @@ describe("dialog.nextPage", () => {
     expect(title()).toBe("Second");
     expect(isHidden("form[action='/first']")).toBe(true);
     expect(isHidden(".jenkins-dialog__title__actions")).toBe(true);
-    expect(find(".jenkins-dialog__back-button")).not.toBeNull();
+    expect(find(".jenkins-dialog__title__back-button")).not.toBeNull();
     expect(document.activeElement.name).toBe("second");
   });
 
@@ -63,7 +63,7 @@ describe("dialog.nextPage", () => {
     page.innerHTML = `<div class="jenkins-dialog"><div class="jenkins-dialog__title"><span>Sample</span></div><div class="jenkins-dialog__contents">${form("sample")}</div></div>`;
     document.body.prepend(page);
 
-    find(".jenkins-dialog__back-button").click();
+    find(".jenkins-dialog__title__back-button").click();
     await window.dialog.nextPage("/second");
 
     expect(title()).toBe("Second");
@@ -72,15 +72,15 @@ describe("dialog.nextPage", () => {
   });
 
   it("goes back to the previous page", () => {
-    find(".jenkins-dialog__back-button").click();
+    find(".jenkins-dialog__title__back-button").click();
 
     expect(title()).toBe("First");
     expect(find("form[action='/second']")).toBeNull();
     expect(isHidden("form[action='/first']")).toBe(false);
     expect(isHidden(".jenkins-dialog__title__actions")).toBe(false);
     expect(
-      find(".jenkins-dialog__back-button").classList.contains(
-        "jenkins-dialog__back-button--hidden",
+      find(".jenkins-dialog__title__back-button").classList.contains(
+        "jenkins-dialog__title__back-button--hidden",
       ),
     ).toBe(true);
     expect(document.activeElement).toBe(

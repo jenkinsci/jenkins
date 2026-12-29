@@ -5,7 +5,7 @@ describe("dialog back button", () => {
   let dialogElement;
 
   const backButtons = () =>
-    dialogElement.querySelectorAll(".jenkins-dialog__back-button");
+    dialogElement.querySelectorAll(".jenkins-dialog__title__back-button");
 
   beforeEach(() => {
     window.dialog = { translations: { back: "Back" } };
@@ -41,7 +41,7 @@ describe("dialog back button", () => {
   it("hides the button and shows it again", () => {
     const isHidden = () =>
       backButtons()[0].classList.contains(
-        "jenkins-dialog__back-button--hidden",
+        "jenkins-dialog__title__back-button--hidden",
       );
 
     setBackButton(dialogElement, vi.fn());
