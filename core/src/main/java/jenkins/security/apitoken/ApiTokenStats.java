@@ -333,17 +333,10 @@ public class ApiTokenStats implements Saveable {
      * as when users are reloaded. Their uses are written first; if that fails, a copy of their statistics is
      * returned, so that the statistics loaded again take over the uses not on disk.
      */
-    private static @CheckForNull List<SingleTokenStats> retireStatisticsIn(
-            @NonNull File userFolder, @CheckForNull User loadingUser) {
+    private static @CheckForNull List<SingleTokenStats> retireStatisticsIn(@NonNull File userFolder) {
         List<SingleTokenStats> unwritten = null;
         for (ApiTokenStats stats : PENDING_SAVES) {
             if (Objects.equals(stats.getUserFolder(), userFolder)) {
-                if (loadingUser != null
-                        && stats.user != null
-                        && stats.user != loadingUser
-                        && canonicalUserFor(stats.user) == stats.user) {
-                    continue;
-                }
                 synchronized (stats) {
                     stats.savePendingUses();
                     if (PENDING_SAVES.contains(stats)) {
@@ -359,14 +352,25 @@ public class ApiTokenStats implements Saveable {
         return unwritten;
     }
 
-    private static @CheckForNull User canonicalUserFor(@NonNull User user) {
-        String id = user.getId();
-        if (id == null
-                || Jenkins.getInstanceOrNull() == null
-                || ExtensionList.lookup(User.AllUsers.class).isEmpty()) {
-            return null;
+    /**
+     * Retires any pending unwritten statistics associated with {@code userFolder} without flushing them to disk,
+     * for use when a user is deleted or removed during reload.
+     */
+    @Restricted(NoExternalUse.class)
+    public static void retirePending(@NonNull File userFolder) {
+        for (ApiTokenStats stats : PENDING_SAVES) {
+            if (Objects.equals(stats.getUserFolder(), userFolder)) {
+                stats.retire();
+            }
         }
-        return User.getById(id, false);
+    }
+
+    /**
+     * Reports whether this instance currently holds unwritten statistics queued for persistence.
+     */
+    @Restricted(NoExternalUse.class)
+    public boolean hasPendingSaves() {
+        return PENDING_SAVES.contains(this);
     }
 
     /**
@@ -503,29 +507,49 @@ public class ApiTokenStats implements Saveable {
      * If the folder does not exist yet, a fresh new instance is created.
      */
     public static @NonNull ApiTokenStats load(@NonNull User user) {
+        if (Jenkins.getInstanceOrNull() != null
+                && !ExtensionList.lookup(User.AllUsers.class).isEmpty()) {
+            String id = user.getId();
+            if (id == null) {
+                return createRetired(user);
+            }
+            return User.AllUsers.withPublicationLock(id, () -> {
+                User canonical = User.getById(id, false);
+                if (canonical == user) {
+                    return loadCanonical(user);
+                }
+                return createRetired(user);
+            });
+        }
+        return loadCanonical(user);
+    }
+
+    /**
+     * Loads and activates token statistics for a {@link User} being published as the canonical instance, or during
+     * an already-locked canonical reload.
+     */
+    @Restricted(NoExternalUse.class)
+    public static @NonNull ApiTokenStats loadCanonical(@NonNull User user) {
         // even if we are not using statistics, we load the existing one in case the configuration
         // is enabled afterwards to avoid erasing data
-
-        ApiTokenStats apiTokenStats = null;
-
-        User canonical = canonicalUserFor(user);
-        if (canonical == null || canonical == user) {
-            File userFolder = user.getUserFolder();
-            if (userFolder != null) {
-                apiTokenStats = internalLoad(userFolder, user);
-            }
-        }
-
+        File userFolder = user.getUserFolder();
+        ApiTokenStats apiTokenStats = userFolder != null ? internalLoad(userFolder, user) : null;
         if (apiTokenStats == null) {
             apiTokenStats = new ApiTokenStats();
+            apiTokenStats.user = user;
         }
+        return apiTokenStats;
+    }
 
+    /**
+     * Creates an isolated retired {@link ApiTokenStats} instance for an unpublished or non-canonical {@link User}
+     * without inspecting pending saves or disk state.
+     */
+    @Restricted(NoExternalUse.class)
+    public static @NonNull ApiTokenStats createRetired(@NonNull User user) {
+        ApiTokenStats apiTokenStats = new ApiTokenStats();
         apiTokenStats.user = user;
-        if (canonical != null && canonical != user) {
-            // Discarded or non-canonical instances must never retire or write statistics for the user folder.
-            apiTokenStats.retire();
-        }
-
+        apiTokenStats.retire();
         return apiTokenStats;
     }
 
@@ -535,8 +559,8 @@ public class ApiTokenStats implements Saveable {
     }
 
     private static @CheckForNull ApiTokenStats internalLoad(
-            @NonNull File userFolder, @CheckForNull User loadingUser) {
-        List<SingleTokenStats> unwritten = retireStatisticsIn(userFolder, loadingUser);
+            @NonNull File userFolder, @CheckForNull User canonicalUser) {
+        List<SingleTokenStats> unwritten = retireStatisticsIn(userFolder);
         ApiTokenStats apiTokenStats = null;
         XmlFile statsFile = getConfigFile(userFolder);
         if (statsFile.exists()) {
@@ -553,7 +577,10 @@ public class ApiTokenStats implements Saveable {
                 apiTokenStats = new ApiTokenStats();
                 apiTokenStats.parent = userFolder;
             }
+            apiTokenStats.user = canonicalUser;
             apiTokenStats.takeOver(unwritten);
+        } else if (apiTokenStats != null) {
+            apiTokenStats.user = canonicalUser;
         }
 
         return apiTokenStats;
