@@ -96,8 +96,12 @@ THE SOFTWARE.
                               <j:if test="${choice.personal()}">
                                 <span class="app-dashboard-pin-views__note">${%Only you}</span>
                               </j:if>
-                              <j:if test="${choice.byDefault()}">
+                              <j:if test="${choice.byDefault() and choice.pinned()}">
                                 <span class="app-dashboard-pin-views__note">${%Pinned by default}</span>
+                              </j:if>
+                              <!-- A view pinned by default that the user unpinned is only suggested to them -->
+                              <j:if test="${choice.byDefault() and !choice.pinned()}">
+                                <span class="app-dashboard-pin-views__note">${%Suggested}</span>
                               </j:if>
                             </label>
                           </span>

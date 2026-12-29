@@ -46,11 +46,13 @@ import hudson.security.ACLContext;
 import hudson.security.HudsonPrivateSecurityRealm;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import jenkins.model.Jenkins;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.WebRequest;
 import org.htmlunit.html.DomElement;
+import org.htmlunit.html.DomNode;
 import org.htmlunit.html.HtmlCheckBoxInput;
 import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlForm;
@@ -63,7 +65,10 @@ import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockFolder;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
+import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.HttpResponses;
 import org.springframework.security.core.Authentication;
 
 @WithJenkins
@@ -113,7 +118,7 @@ public class PinnedByDefaultViewPropertyTest {
             HtmlForm form = openDialog(wc);
             HtmlCheckBoxInput one = form.querySelector("input[type=checkbox][value=one]");
             assertThat(one.isChecked(), is(true));
-            assertThat(((DomElement) form.querySelector("[role=listitem]")).getTextContent(), containsString("Pinned by default"));
+            assertThat(rowOf(one).getTextContent(), containsString("Pinned by default"));
             one.setChecked(false);
             // Became pinned by default while the dialog was open, so it was not offered as such
             pinByDefault("three", new EveryoneViewAudience());
@@ -131,6 +136,7 @@ public class PinnedByDefaultViewPropertyTest {
             form = openDialog(wc);
             one = form.querySelector("input[type=checkbox][value=one]");
             assertThat(one.isChecked(), is(false));
+            assertThat(rowOf(one).getTextContent(), containsString("Suggested"));
             one.setChecked(true);
             ((HtmlElement) form.querySelector("button[type=submit]")).click();
             assertThat(tabs("bob"), contains("two", "three", "one"));
@@ -249,15 +255,151 @@ public class PinnedByDefaultViewPropertyTest {
     }
 
     @Test
-    void renamingAViewKeepsItUnpinnedForWhoeverRenamedIt() throws Exception {
+    void renamingAViewKeepsItUnpinnedForEveryone() throws Exception {
         pinByDefault("one", new EveryoneViewAudience());
         choose("alice", List.of(), List.of("one"));
+        choose("bob", List.of(), List.of("one"));
         assertThat(tabs("alice"), empty());
         try (ACLContext ignored = ACL.as2(User.getById("alice", false).impersonate2())) {
             j.jenkins.getView("one").rename("uno");
         }
         assertThat(tabs("alice"), empty());
-        assertThat(tabs("bob"), contains("uno"));
+        assertThat(tabs("bob"), empty());
+    }
+
+    @Test
+    void aViewKeptOnlyAsItWasPinnedByDefaultGoesWhenItNoLongerIs() throws Exception {
+        pinByDefault("one", new EveryoneViewAudience());
+        // bob pinned two before it was pinned by default too
+        choose("bob", List.of("two"), List.of());
+        pinByDefault("two", new EveryoneViewAudience());
+        choose("bob", List.of("two", "three", "one"), List.of("one", "two"));
+        assertThat(tabs("bob"), contains("two", "three", "one"));
+
+        j.jenkins.getView("one").getProperties().remove(PinnedByDefaultViewProperty.class);
+        j.jenkins.getView("two").getProperties().remove(PinnedByDefaultViewProperty.class);
+        assertThat(tabs("bob"), contains("two", "three"));
+
+        // Pinned by default again, it comes back
+        pinByDefault("one", new EveryoneViewAudience());
+        assertThat(tabs("bob"), contains("two", "three", "one"));
+    }
+
+    @Test
+    void unpinningIsOnlyRememberedForViewsThatArePinnedByDefault() throws Exception {
+        pinByDefault("one", new EveryoneViewAudience());
+        choose("bob", List.of(), List.of("one"));
+        assertThat(preferences("bob").getUnpinnedViews(), contains("one"));
+        j.jenkins.getView("one").getProperties().remove(PinnedByDefaultViewProperty.class);
+        choose("bob", List.of("two"), List.of());
+        assertThat(preferences("bob").getUnpinnedViews(), empty());
+    }
+
+    @Test
+    void whoAViewIsPinnedForIsKeptWhenThePluginForItIsMissing() throws Exception {
+        // As loaded when the plugin for its audience is not installed
+        j.jenkins.getView("one").getProperties().replace(new PinnedByDefaultViewProperty(null));
+        assertThat(tabs("bob"), empty());
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlForm form = wc.goTo("view/one/configure").getFormByName("viewConfig");
+            assertThat(form.querySelector(".jenkins-alert-warning"), notNullValue());
+            assertThat(form.querySelector("select.dropdownList"), nullValue());
+            j.submit(form);
+        }
+        assertThat(property("one"), notNullValue());
+        assertThat(property("one").getAudience(), nullValue());
+        assertThat(tabs("bob"), empty());
+    }
+
+    @Test
+    void whoAViewIsPinnedForIsLeftOutOfItsConfigDotXmlForThoseWhoCannotConfigureIt() throws Exception {
+        pinByDefault("one", new NameAudience("bob"));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(wc.goToXml("view/one/config.xml").getWebResponse().getContentAsString(),
+                    containsString("<name>bob</name>"));
+        }
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
+            String xml = wc.goToXml("view/one/config.xml").getWebResponse().getContentAsString();
+            assertThat(xml, containsString("<jenkins.model.dashboard.PinnedByDefaultViewProperty>"));
+            assertThat(xml, not(containsString("NameAudience")));
+            assertThat(xml, not(containsString("<name>bob</name>")));
+        }
+    }
+
+    @Test
+    void whoAViewIsPinnedForIsWorkedOutOncePerRequest() throws Exception {
+        pinByDefault("one", new CountingAudience());
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
+            wc.getOptions().setJavaScriptEnabled(false);
+            // Signing in also showed the dashboard
+            CountingAudience.calls.set(0);
+            wc.goTo("");
+            assertThat(CountingAudience.calls.get(), is(1));
+        }
+    }
+
+    @Test
+    void choosingWhoAViewIsPinnedForTakesConfiguringAViewThatCanBePinnedByDefault() throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            String check = "descriptorByName/" + CheckingAudience.class.getName() + "/check";
+            wc.login("alice");
+            assertThat(status(wc, "view/one/" + check), is(200));
+            // Anyone can configure their own views, which cannot be pinned by default
+            assertThat(status(wc, "me/my-views/view/all/" + check), is(403));
+            assertThat(status(wc, check), is(403));
+            wc.login("bob");
+            assertThat(status(wc, "view/one/" + check), is(403));
+        }
+    }
+
+    /**
+     * The row of the dialog with a checkbox.
+     */
+    private static DomNode rowOf(DomNode checkbox) {
+        DomNode row = checkbox;
+        while (!(row instanceof DomElement element && "listitem".equals(element.getAttribute("role")))) {
+            row = row.getParentNode();
+        }
+        return row;
+    }
+
+    private int status(JenkinsRule.WebClient wc, String path) throws Exception {
+        return wc.getPage(j.getURL() + path).getWebResponse().getStatusCode();
+    }
+
+    /**
+     * Counts the calls to see who a view is pinned for.
+     */
+    public static class CountingAudience extends ViewAudience {
+        static final AtomicInteger calls = new AtomicInteger();
+
+        @Override
+        public boolean includes(@NonNull Authentication authentication) {
+            calls.incrementAndGet();
+            return true;
+        }
+
+        @TestExtension("whoAViewIsPinnedForIsWorkedOutOncePerRequest")
+        public static class DescriptorImpl extends ViewAudienceDescriptor {}
+    }
+
+    /**
+     * Has a web method that checks who can choose who a view is pinned for, as a search for users would.
+     */
+    public static class CheckingAudience extends ViewAudience {
+        @Override
+        public boolean includes(@NonNull Authentication authentication) {
+            return false;
+        }
+
+        @TestExtension("choosingWhoAViewIsPinnedForTakesConfiguringAViewThatCanBePinnedByDefault")
+        public static class DescriptorImpl extends ViewAudienceDescriptor {
+            public HttpResponse doCheck(@AncestorInPath View view) {
+                checkCanChoose(view);
+                return HttpResponses.text("ok");
+            }
+        }
     }
 
     /**

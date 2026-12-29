@@ -40,12 +40,12 @@ import hudson.model.ViewGroup;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -195,22 +195,26 @@ public final class ViewTab extends ItemListTab {
     }
 
     /**
-     * Keeps a renamed view pinned, or unpinned, and the tab to open on, for the user who renamed it. Only for the
-     * views that can be pinned: those of Jenkins, and the user's own.
+     * Keeps a renamed view pinned, or unpinned, and the tab to open on: for every user if it is a view of Jenkins, and
+     * for its owner if it is one of theirs. Views elsewhere cannot be pinned.
      */
     @Restricted(NoExternalUse.class)
     public static void onRenamed(@NonNull View view, @NonNull String oldName) {
-        User user = User.current();
-        DashboardUserProperty preferences = user == null ? null : user.getProperty(DashboardUserProperty.class);
-        if (preferences == null) {
+        if (view.getOwner() == Jenkins.get()) {
+            for (User user : User.getAll()) {
+                onRenamed(user, view, oldName, false);
+            }
             return;
         }
-        boolean personal;
-        if (view.getOwner() == Jenkins.get()) {
-            personal = false;
-        } else if (view.getOwner() == user.getProperty(MyViewsProperty.class)) {
-            personal = true;
-        } else {
+        User user = User.current();
+        if (user != null && view.getOwner() == user.getProperty(MyViewsProperty.class)) {
+            onRenamed(user, view, oldName, true);
+        }
+    }
+
+    private static void onRenamed(@NonNull User user, @NonNull View view, @NonNull String oldName, boolean personal) {
+        DashboardUserProperty preferences = user.getProperty(DashboardUserProperty.class);
+        if (preferences == null) {
             return;
         }
         String oldKey = personal ? MY_VIEWS_PREFIX + oldName : oldName;
@@ -225,7 +229,8 @@ public final class ViewTab extends ItemListTab {
         try {
             user.save();
         } catch (IOException e) {
-            LOGGER.log(Level.WARNING, "Failed to update the preferences for the renamed view " + view.getViewName(), e);
+            LOGGER.log(Level.WARNING, "Failed to update the preferences of " + user.getId() + " for the renamed view "
+                    + view.getViewName(), e);
         }
     }
 
@@ -271,20 +276,29 @@ public final class ViewTab extends ItemListTab {
 
     /**
      * The views pinned for a user: those they pinned, in their order, then those pinned for them by default that they
-     * did not unpin, in their usual order.
+     * did not unpin, in their usual order. Of the views they only kept as they were pinned by default, those that no
+     * longer are go.
      */
     private static @NonNull List<Choice> pinned(@NonNull Map<String, Choice> choices, @CheckForNull User user) {
         DashboardUserProperty preferences = user == null ? null : user.getProperty(DashboardUserProperty.class);
         Set<String> keys = new LinkedHashSet<>();
+        Set<String> unpinned = Set.of();
         if (preferences != null) {
-            keys.addAll(preferences.getPinnedViews());
-        }
-        choices.forEach((key, choice) -> {
-            if (choice.byDefault() && (preferences == null || !preferences.getUnpinnedViews().contains(key))) {
-                keys.add(key);
+            Set<String> keptByDefault = Set.copyOf(preferences.getDefaultViews());
+            for (String key : preferences.getPinnedViews()) {
+                Choice choice = choices.get(key);
+                if (choice != null && (choice.byDefault() || !keptByDefault.contains(key))) {
+                    keys.add(key);
+                }
             }
-        });
-        return keys.stream().map(choices::get).filter(Objects::nonNull).toList();
+            unpinned = Set.copyOf(preferences.getUnpinnedViews());
+        }
+        for (Choice choice : choices.values()) {
+            if (choice.byDefault() && !unpinned.contains(choice.key())) {
+                keys.add(choice.key());
+            }
+        }
+        return keys.stream().map(choices::get).toList();
     }
 
     /**
@@ -292,6 +306,24 @@ public final class ViewTab extends ItemListTab {
      * out "All" views, which list the same items as {@link AllTab}, and those the current user cannot see.
      */
     private static @NonNull Map<String, Choice> choices(@CheckForNull User user) {
+        // The dashboard asks several times per request, for the tab bar, the default tab and the tab requested, and
+        // each time every view is checked for who it is pinned for by default
+        StaplerRequest2 request = Stapler.getCurrentRequest2();
+        String attribute = ViewTab.class.getName() + ".choices:" + Jenkins.getAuthentication2().getName() + ':'
+                + (user == null ? "" : user.getId());
+        if (request != null && request.getAttribute(attribute) instanceof Map<?, ?> cached) {
+            @SuppressWarnings("unchecked")
+            Map<String, Choice> copy = new LinkedHashMap<>((Map<String, Choice>) cached);
+            return copy;
+        }
+        Map<String, Choice> choices = computeChoices(user);
+        if (request != null) {
+            request.setAttribute(attribute, Collections.unmodifiableMap(new LinkedHashMap<>(choices)));
+        }
+        return choices;
+    }
+
+    private static @NonNull Map<String, Choice> computeChoices(@CheckForNull User user) {
         Map<String, Choice> choices = new LinkedHashMap<>();
         Authentication authentication = authenticationOf(user);
         add(choices, Jenkins.get().getViews(), false, authentication);

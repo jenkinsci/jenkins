@@ -24,7 +24,10 @@
 
 package jenkins.model.dashboard;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.model.Descriptor;
+import hudson.model.View;
+import jenkins.model.Jenkins;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.Beta;
 
@@ -34,4 +37,21 @@ import org.kohsuke.accmod.restrictions.Beta;
  * @since TODO
  */
 @Restricted(Beta.class)
-public abstract class ViewAudienceDescriptor extends Descriptor<ViewAudience> {}
+public abstract class ViewAudienceDescriptor extends Descriptor<ViewAudience> {
+
+    /**
+     * Checks that the current user can choose who a view is pinned for, for web methods of a descriptor, such as a
+     * search for users. Configuring the view is enough for a view that can be pinned by default. Otherwise, such as for
+     * a user's own views, which anyone can configure, or when there is no view, it takes administering Jenkins.
+     *
+     * @param view the view the request is for, if any, such as from {@link org.kohsuke.stapler.AncestorInPath}
+     * @throws org.springframework.security.access.AccessDeniedException if they cannot
+     */
+    protected static void checkCanChoose(@CheckForNull View view) {
+        if (view != null && PinnedByDefaultViewProperty.isApplicable(view)) {
+            view.checkPermission(View.CONFIGURE);
+        } else {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+        }
+    }
+}

@@ -42,8 +42,10 @@ import hudson.util.ListBoxModel;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
 import net.sf.json.JSONObject;
@@ -98,6 +100,12 @@ public class DashboardUserProperty extends UserProperty {
      */
     private List<String> unpinnedViews;
 
+    /**
+     * The keys of the pinned views that the user kept as they were {@linkplain PinnedByDefaultViewProperty pinned by
+     * default}, rather than pinning them themselves, so that they go when the view is no longer pinned by default.
+     */
+    private List<String> defaultViews;
+
     @DataBoundConstructor
     public DashboardUserProperty() {}
 
@@ -140,6 +148,18 @@ public class DashboardUserProperty extends UserProperty {
         this.unpinnedViews = cleanKeys(unpinnedViews);
     }
 
+    /**
+     * The pinned views that are only pinned while they are pinned by default for the user.
+     */
+    public @NonNull List<String> getDefaultViews() {
+        return defaultViews == null ? List.of() : List.copyOf(defaultViews);
+    }
+
+    @DataBoundSetter
+    public void setDefaultViews(@CheckForNull List<String> defaultViews) {
+        this.defaultViews = cleanKeys(defaultViews);
+    }
+
     private static @CheckForNull List<String> cleanKeys(@CheckForNull List<String> views) {
         // Not trimmed, as view names can start or end with spaces
         List<String> keys = views == null ? List.of() : new ArrayList<>(new LinkedHashSet<>(views.stream()
@@ -156,8 +176,12 @@ public class DashboardUserProperty extends UserProperty {
      *     it, unlike one that became pinned by default since
      */
     private void choose(@NonNull List<String> chosen, @NonNull List<String> offeredByDefault) {
-        List<String> unpinned = new ArrayList<>(getUnpinnedViews());
-        unpinned.addAll(offeredByDefault);
+        // A view the user pinned themselves stays theirs when it also becomes pinned by default
+        Set<String> ownPins = new HashSet<>(getPinnedViews());
+        getDefaultViews().forEach(ownPins::remove);
+        setDefaultViews(chosen.stream().filter(key -> offeredByDefault.contains(key) && !ownPins.contains(key)).toList());
+        // Only the views still pinned by default are worth remembering as unpinned
+        List<String> unpinned = new ArrayList<>(offeredByDefault);
         unpinned.removeAll(chosen);
         setUnpinnedViews(unpinned);
         setPinnedViews(chosen);
@@ -171,15 +195,18 @@ public class DashboardUserProperty extends UserProperty {
     boolean renameView(@NonNull String oldKey, @NonNull String newKey) {
         List<String> pinned = new ArrayList<>(getPinnedViews());
         List<String> unpinned = new ArrayList<>(getUnpinnedViews());
+        List<String> byDefault = new ArrayList<>(getDefaultViews());
         boolean changed = Collections.replaceAll(pinned, oldKey, newKey)
-                | Collections.replaceAll(unpinned, oldKey, newKey);
+                | Collections.replaceAll(unpinned, oldKey, newKey)
+                | Collections.replaceAll(byDefault, oldKey, newKey);
         setPinnedViews(pinned);
         setUnpinnedViews(unpinned);
+        setDefaultViews(byDefault);
         return changed;
     }
 
     /**
-     * Keeps the pinned and unpinned views, which the preferences form does not include.
+     * Keeps the pinned, unpinned and default views, which the preferences form does not include.
      */
     @Override
     public UserProperty reconfigure(StaplerRequest2 req, JSONObject form) throws Descriptor.FormException {
@@ -187,6 +214,7 @@ public class DashboardUserProperty extends UserProperty {
         if (property instanceof DashboardUserProperty dashboard) {
             dashboard.pinnedViews = pinnedViews;
             dashboard.unpinnedViews = unpinnedViews;
+            dashboard.defaultViews = defaultViews;
         }
         return property;
     }

@@ -33,7 +33,9 @@ import hudson.model.DescriptorVisibilityFilter;
 import hudson.model.View;
 import hudson.model.ViewProperty;
 import hudson.model.ViewPropertyDescriptor;
+import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
+import jenkins.security.ExtendedReadRedaction;
 import net.sf.json.JSONObject;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
@@ -71,12 +73,30 @@ public final class PinnedByDefaultViewProperty extends ViewProperty {
     }
 
     /**
-     * Keeps the property when someone who does not see the dashboard configures the view, as their form leaves it out.
+     * Whether a view can be pinned by default: only views that everyone can pin, not those of folders or users, nor
+     * "All" views.
+     */
+    static boolean isApplicable(@NonNull View view) {
+        return view.getOwner() == Jenkins.get() && !(view instanceof AllView);
+    }
+
+    /**
+     * Keeps the property when someone who does not see the dashboard configures the view, as their form leaves it out,
+     * and when who it is pinned for came from a plugin that is not installed, as the form cannot show that choice.
      */
     @Override
     public ViewProperty reconfigure(StaplerRequest2 req, JSONObject form) throws Descriptor.FormException {
-        return form == null && !Dashboard.isEnabled() ? this : super.reconfigure(req, form);
+        if (form == null && !Dashboard.isEnabled() || form != null && audience == null && form.optBoolean(KEEP_AUDIENCE)) {
+            return this;
+        }
+        return super.reconfigure(req, form);
     }
+
+    /**
+     * The form field that keeps who the view is pinned for when that came from a plugin that is not installed, as in
+     * {@code config.jelly}.
+     */
+    private static final String KEEP_AUDIENCE = "keepAudience";
 
     @Extension
     @Symbol("pinnedByDefault")
@@ -88,12 +108,27 @@ public final class PinnedByDefaultViewProperty extends ViewProperty {
             return Messages.PinnedByDefaultViewProperty_DisplayName();
         }
 
-        /**
-         * Only for the views that everyone can pin: not those of folders or users, nor "All" views.
-         */
         @Override
         public boolean isEnabledFor(View view) {
-            return view.getOwner() == Jenkins.get() && !(view instanceof AllView);
+            return isApplicable(view);
+        }
+    }
+
+    /**
+     * Leaves out who a view is pinned for from its {@code config.xml} for those who cannot configure it, as it can name
+     * users, groups and roles.
+     */
+    @Extension
+    public static final class AudienceRedaction implements ExtendedReadRedaction {
+
+        private static final Pattern PROPERTY = Pattern.compile(
+                "(<" + Pattern.quote(PinnedByDefaultViewProperty.class.getName()) + "\\b[^>]*>).*?(</"
+                        + Pattern.quote(PinnedByDefaultViewProperty.class.getName()) + ">)",
+                Pattern.DOTALL);
+
+        @Override
+        public String apply(String configDotXml) {
+            return PROPERTY.matcher(configDotXml).replaceAll("$1$2");
         }
     }
 
