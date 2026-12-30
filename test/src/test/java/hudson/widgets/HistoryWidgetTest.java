@@ -98,7 +98,11 @@ class HistoryWidgetTest {
             String legacyHtml = legacyResponse.getWebResponse().getContentAsString();
             assertThat(legacyHtml, containsString("app-builds-container__item"));
             assertFalse(legacyHtml.contains("app-build-item--columns"));
-            assertEquals(11, legacyHtml.split("app-builds-container__item", -1).length - 1);
+            assertEquals(
+                    11,
+                    legacyResponse
+                            .getByXPath("//div[contains(concat(' ', normalize-space(@class), ' '), ' app-builds-container__item ')]")
+                            .size());
 
             HtmlPage newResponse = wc.goTo("job/" + project.getName() + "/buildHistory/ajax?newUi=true");
             String newHtml = newResponse.getWebResponse().getContentAsString();
