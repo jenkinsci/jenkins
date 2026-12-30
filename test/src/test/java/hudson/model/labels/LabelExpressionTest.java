@@ -56,6 +56,8 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.SequenceLock;
@@ -451,7 +453,6 @@ class LabelExpressionTest {
         Label atom = j.jenkins.getLabel("a'b&&c");
         Label expression = j.jenkins.getLabel("\"a'b\"&&c");
 
-        assertEquals(atom.getName(), expression.getName());
         assertThat(atom, instanceOf(LabelAtom.class));
         assertThat(expression, instanceOf(LabelExpression.And.class));
         assertSame(atom, j.jenkins.getLabel("a'b&&c"));
@@ -464,9 +465,19 @@ class LabelExpressionTest {
         Label expression = j.jenkins.getLabel("\"a'b\"&&c");
         Label atom = j.jenkins.getLabel("a'b&&c");
 
-        assertEquals(atom.getName(), expression.getName());
         assertThat(expression, instanceOf(LabelExpression.And.class));
         assertThat(atom, instanceOf(LabelAtom.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"a'b\"&&c", "\"a\\\"b\"||c", "!\"a'b\""})
+    @Issue("#27452")
+    void expressionWithQuoteInAtomCanBeReadAgain(String text) {
+        Label expression = j.jenkins.getLabel(text);
+        assertThat(expression, instanceOf(LabelExpression.class));
+
+        assertSame(expression, j.jenkins.getLabel(expression.getExpression()));
+        assertSame(expression, j.jenkins.getLabel(expression.getName()));
     }
 
     @Test

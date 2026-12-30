@@ -689,8 +689,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
 
     /**
      * Cache of the labels parsed by {@link #getLabel}, keyed by the text that was parsed.
-     * Kept separate from {@link #labelExpressions} because the text of an atom can be the canonical name of an expression:
-     * {@code a'b&&c} is not a valid expression, so it is an atom, but {@code "a'b"&&c} is an expression with that name.
+     * Different texts can stand for the same label, for example {@code a&&b} and {@code a && b}.
      */
     private final transient ConcurrentHashMap<String, Label> parsedLabels = new ConcurrentHashMap<>();
 
@@ -2032,7 +2031,8 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     @CheckForNull
     public Label getLabel(String expr) {
         if (expr == null)  return null;
-        Label parsed = parsedLabels.get(expr);
+        Label cached = parsedLabels.get(expr);
+        Label parsed = cached;
         if (parsed == null) {
             // non-existent
             try {
@@ -2041,19 +2041,21 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
                 // laxly accept it as a single label atom for backward compatibility
                 parsed = getLabelAtom(QuotedStringTokenizer.unquote(expr));
             }
-            // For the record, this method creates temporary labels but there is a periodic task
-            // calling "trimLabels" to remove unused labels running every 5 minutes.
-            Label existing = parsedLabels.putIfAbsent(expr, parsed);
-            if (existing != null) {
-                parsed = existing;
-            }
         }
+        // For the record, this method creates temporary labels but there is a periodic task
+        // calling "trimLabels" to remove unused labels running every 5 minutes.
         // Always return the active label, so that all spellings share it and trimmed labels aren't reused
+        Label active;
         if (parsed.isAtom()) {
-            return getLabelAtom(parsed.getName());
+            active = getLabelAtom(parsed.getName());
+        } else {
+            Label existing = labelExpressions.putIfAbsent(parsed.getName(), parsed);
+            active = existing != null ? existing : parsed;
         }
-        Label active = labelExpressions.putIfAbsent(parsed.getName(), parsed);
-        return active != null ? active : parsed;
+        if (active != cached) {
+            parsedLabels.put(expr, active);
+        }
+        return active;
     }
 
     /**
@@ -2310,6 +2312,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
                     resetLabel(l);
                 } else {
                     itr.remove();
+                    resetLabel(l); // a concurrent getLabel can put it back, so don't keep the nodes it had
                 }
             }
         }
@@ -2320,6 +2323,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
                     resetLabel(l);
                 } else {
                     itr.remove();
+                    resetLabel(l); // as above
                 }
             }
         }

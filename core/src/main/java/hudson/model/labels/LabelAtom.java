@@ -113,15 +113,15 @@ public class LabelAtom extends Label implements Saveable {
         return "label/" + Util.rawEncode(isReadAsDifferentLabel() ? getExpression() : name) + '/';
     }
 
+    /**
+     * Most names that {@link #needsEscape need escaping} in an expression are not valid expressions on their own, such
+     * as {@code my agent}, so {@link Jenkins#getLabel} accepts them as an atom. This looks for the ones that can be
+     * valid. It doesn't parse the name, because that would create the labels in it.
+     */
     private boolean isReadAsDifferentLabel() {
-        if (!needsEscape(name)) {
-            return false;
-        }
-        try {
-            return !equals(Label.parseExpression(name));
-        } catch (IllegalArgumentException e) {
-            return false; // Jenkins.getLabel accepts it as an atom
-        }
+        return !name.equals(name.trim())
+                || name.startsWith("(") || name.startsWith("!") || name.startsWith("'")
+                || name.contains("\"") || name.contains("&&") || name.contains("||") || name.contains("->");
     }
 
     @Override
@@ -302,7 +302,7 @@ public class LabelAtom extends Label implements Saveable {
             // additional restricted chars
             for (int i = 0; i < name.length(); i++) {
                 char ch = name.charAt(i);
-                if (" ()\t\n".indexOf(ch) != -1)
+                if (" ()\t\n\"'".indexOf(ch) != -1)
                     return true;
             }
             return false;

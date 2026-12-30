@@ -104,7 +104,8 @@ describe("queue overview", () => {
         data-stop-confirm="Abort {0}?" data-unknown-task="Unknown Task" data-pending="Pending"
         data-executors="{0} of {1} executors busy" data-no-executors="No executors" data-online="Online"
         data-state-online="Idle" data-state-offline="Offline" data-flyweight="Light weight executor"
-        data-more-running="{0} more running"></template>`;
+        data-more-running="{0} more running" data-label-queued="{0} waiting"
+        data-label-no-agents="No agents have this label"></template>`;
   });
 
   afterEach(() => {
@@ -242,6 +243,7 @@ describe("queue overview", () => {
     starving.labels = [
       {
         name: "gpu",
+        url: "label/gpu/",
         queued: 2,
         stuck: 0,
         total: 0,
@@ -273,6 +275,35 @@ describe("queue overview", () => {
     pointer("pointerleave");
     expect(labels.hidden).toBe(true);
     expect(names()).toEqual(["second"]);
+  });
+
+  it("links to the atom and the expression that have the same name", async () => {
+    const { fetch, calls } = controlledFetch();
+    overview = initQueueOverview(document.getElementById("queue-overview"), {
+      fetch,
+      interval: 60_000,
+    });
+    const body = data(["first", "second"]);
+    body.labels = ["label/%22a&&b%22/", "label/a&&b/"].map((url) => ({
+      name: "a&&b",
+      url,
+      queued: 1,
+      online: 0,
+      nodes: 0,
+    }));
+    calls[0].resolve(response(body, '"a"'));
+    await flush();
+    // Drawn again, as rows are reused
+    overview.refresh();
+    calls[1].resolve(response(body, '"b"'));
+    await flush();
+
+    const links = Array.from(document.querySelectorAll("#queue-labels-list a"));
+    expect(links.map((link) => link.textContent)).toEqual(["a&&b", "a&&b"]);
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/jenkins/label/%22a&&b%22/",
+      "/jenkins/label/a&&b/",
+    ]);
   });
 
   it("lists a few of the builds an agent runs and links to the rest", async () => {
