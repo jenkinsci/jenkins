@@ -68,7 +68,7 @@ export function layoutBuildColumns(container) {
       // say how wide it wants to be until it's been offered the room
       const firstSeen =
         previous[i] === undefined && Number.isFinite(getMinWidth(cell));
-      needsRemeasure ||= firstSeen;
+      needsRemeasure = needsRemeasure || firstSeen;
       const unmeasured = isPending(cell) || firstSeen;
       const width = unmeasured
         ? 0
@@ -96,7 +96,7 @@ export function layoutBuildColumns(container) {
       }
       width = Math.max(width, widthsByRow[r][i] ?? 0);
       minWidth = Math.max(minWidth, getMinWidth(cell));
-      columnHasContent ||= hasContent(cell);
+      columnHasContent = columnHasContent || hasContent(cell);
       maxWidth = parseFloat(getComputedStyle(cell).maxWidth) || Infinity;
     });
     // Nothing has rendered in this column yet, so offer it all the room it may use
@@ -112,10 +112,14 @@ export function layoutBuildColumns(container) {
 
   container.classList.remove(MEASURING_CLASS);
 
-  // Every row is the same width, so fit the columns against the first one
-  const actions = rows[0].querySelector(ACTIONS_SELECTOR);
-  const available =
-    rows[0].clientWidth - (actions ? actions.getBoundingClientRect().width : 0);
+  // Fit the columns against the row with the least room beside its actions, as
+  // rows can have different actions, such as a cancel button on some
+  const available = rows.reduce((least, row) => {
+    const actions = row.querySelector(ACTIONS_SELECTOR);
+    const room =
+      row.clientWidth - (actions ? actions.getBoundingClientRect().width : 0);
+    return Math.min(least, room);
+  }, Infinity);
 
   // Show columns in order for as long as they fit at their smallest
   const first = columns[0];
@@ -127,7 +131,7 @@ export function layoutBuildColumns(container) {
     // Columns with nothing in any row are dropped without taking up space
     column.visible =
       !full && column.hasContent && used + column.minWidth <= available;
-    full ||= column.hasContent && !column.visible;
+    full = full || (column.hasContent && !column.visible);
     if (column.visible) {
       used += column.minWidth;
     }

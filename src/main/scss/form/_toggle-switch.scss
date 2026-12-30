@@ -9,6 +9,11 @@
     cursor: not-allowed;
   }
 
+  &--small {
+    --toggle-switch-height: 1.375rem;
+    --toggle-switch-padding: 0.1875rem;
+  }
+
   &--invert-label {
     label {
       flex-direction: row-reverse;
@@ -49,8 +54,7 @@
   &:checked + label::before {
     background-color: var(--focus-input-border);
     box-shadow:
-      inset 0 0 0 1px
-        color-mix(in sRGB, var(--text-color-secondary) 9%, transparent),
+      inset 0 0 0 1px var(--jenkins-border-color),
       inset 0 10px 10px color-mix(in sRGB, white 1.5%, transparent),
       0 2px 2px color-mix(in sRGB, var(--focus-input-border) 4%, transparent),
       var(--form-input-glow);
@@ -67,8 +71,7 @@
       &:focus {
         &::before {
           box-shadow:
-            inset 0 0 0 1px
-              color-mix(in sRGB, var(--text-color-secondary) 9%, transparent),
+            inset 0 0 0 1px var(--jenkins-border-color),
             inset 0 10px 10px color-mix(in sRGB, white 1.5%, transparent),
             0 2px 2px
               color-mix(in sRGB, var(--focus-input-border) 4%, transparent),
@@ -123,8 +126,7 @@
     transition: var(--standard-transition);
     margin-right: 1rem;
     box-shadow:
-      inset 0 0 0 1px
-        color-mix(in sRGB, var(--text-color-secondary) 9%, transparent),
+      inset 0 0 0 1px var(--jenkins-border-color),
       var(--form-input-glow);
   }
 
@@ -142,13 +144,12 @@
     left: var(--toggle-switch-padding);
     width: var(--thumb-size);
     height: var(--thumb-size);
-    background: var(--card-background);
+    background: var(--elevation-2-background);
     mask-size: calc(var(--thumb-size) * 3);
     mask-position: center;
     border-radius: 100px;
     transition: var(--standard-transition);
-    box-shadow: 0 0 0 1px
-      color-mix(in sRGB, var(--text-color-secondary) 9%, transparent);
+    box-shadow: 0 0 0 1px var(--jenkins-border-color);
   }
 
   &:hover::before {
@@ -159,8 +160,7 @@
   &:focus {
     &::before {
       box-shadow:
-        inset 0 0 0 1px
-          color-mix(in sRGB, var(--text-color-secondary) 9%, transparent),
+        inset 0 0 0 1px var(--jenkins-border-color),
         0 0 0 var(--focus-ring-width)
           color-mix(in sRGB, var(--text-color-secondary) 25%, transparent);
     }

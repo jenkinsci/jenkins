@@ -80,7 +80,7 @@ $min-button-size: var(--control-height);
     padding: calc(1rem - var(--card-border-width, 0));
     align-items: center;
     border-radius: 1rem;
-    background: var(--card-background);
+    background: var(--elevation-2-background);
     border: var(--card-border-width) solid var(--card-border-color);
     transition: var(--standard-transition);
 
@@ -238,6 +238,13 @@ div.listview-jobs {
   .jenkins-item-list__item__description .jenkins-details__item {
     white-space: normal;
   }
+
+  // Labels such as "Started by you" on a queued row go onto another line rather
+  // than being cut off when the row is narrow
+  .jenkins-item-list__item__description {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
 }
 
 .app-dashboard-section {
@@ -303,6 +310,26 @@ div.listview-jobs {
 
 .app-dashboard-involvement {
   vertical-align: middle;
+}
+
+// Above the row's link, which covers the row, so that hovering it shows its tooltip
+.app-dashboard-marker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-inline-end: 0.5rem;
+  color: var(--text-color-secondary);
+  border-radius: 0.25rem;
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring--keyboard);
+  }
+
+  svg {
+    width: 1rem;
+    height: 1rem;
+  }
 }
 
 .app-dashboard-why {
@@ -474,5 +501,154 @@ div.listview-jobs {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+// The dashboard's tabs stay on one row, however many views a user pins, and scroll sideways when they don't fit
+.app-build-bar:has(.app-dashboard-tabs) {
+  @media (width >= 740px) {
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(
+        max-content,
+        1fr
+      );
+
+    .app-build-bar__tabs {
+      min-width: 0;
+    }
+  }
+}
+
+.app-dashboard-tabs {
+  --fade-start: 0;
+  --fade-end: 0;
+
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  // Inside the scrolling box, so that it is not cut off
+  padding: 4px;
+  margin: -4px;
+
+  // Fades the edges that have more tabs beyond them, as set by the script
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 calc(var(--fade-start) * 2rem),
+    #000 calc(100% - var(--fade-end) * 2rem),
+    transparent
+  );
+
+  &--fade-start {
+    --fade-start: 1;
+  }
+
+  &--fade-end {
+    --fade-end: 1;
+  }
+
+  & > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+
+.app-dashboard-pin-views-button {
+  flex-shrink: 0;
+  width: var(--control-height);
+  margin-left: 0.25rem;
+  padding: 0;
+  border-radius: 100px;
+
+  &:not(:hover) {
+    color: color-mix(
+      in sRGB,
+      var(--text-color-secondary) 75%,
+      var(--text-color)
+    ) !important;
+  }
+}
+
+.app-dashboard-pin-views {
+  // Fills the dialog, which keeps one height for choosing views and creating one, so that each panel's buttons sit
+  // at the bottom
+  &__pinned,
+  &__create {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+
+  &__body {
+    flex-grow: 1;
+    min-height: 25rem;
+    margin-bottom: calc(var(--section-padding) * 2);
+  }
+
+  &__types {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+
+    legend {
+      padding: 0;
+    }
+  }
+
+  &__new {
+    // As tall as the back and close buttons, so the title bar keeps its height when switching panels
+    min-height: 2rem;
+    padding-block: 0;
+  }
+
+  &__edit {
+    flex-shrink: 0;
+    width: 2rem;
+    margin-inline: 0.5rem;
+    min-height: 2rem;
+    padding: 0;
+  }
+
+  &__list {
+    margin-bottom: 1rem;
+
+    .jenkins-checkbox {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  &__handle {
+    flex-shrink: 0;
+    padding: 0;
+    border: none;
+    border-radius: var(--form-input-border-radius);
+    background: none;
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring--keyboard);
+    }
+  }
+
+  &__personal {
+    margin-left: 0.5rem;
+    color: var(--text-color-secondary);
+  }
+}
+
+.app-dashboard-view-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+
+  &__description {
+    flex: 1;
+    min-width: 0;
   }
 }

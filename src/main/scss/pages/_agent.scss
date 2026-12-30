@@ -162,7 +162,7 @@ $agent-widget-breakpoint-side-panel: 1090px;
 .app-agent-details {
   display: flex;
   flex-direction: column;
-  background: var(--card-background);
+  background: var(--elevation-2-background);
   border: var(--card-border-width) solid var(--card-border-color);
   border-radius: var(--form-input-border-radius);
 
