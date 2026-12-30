@@ -1,15 +1,15 @@
 Behaviour.specify("#filter-box", "_table", 0, function (e) {
   /**
    * Returns the text a plugin row is matched against when filtering: the
-   * plugin id plus the visible name, description and categories. Other
-   * content of the row (e.g. the hidden list of dependencies) is deliberately
-   * not searched.
+   * plugin id plus the visible name, version, description and categories.
+   * Other content of the row (e.g. the hidden list of dependencies or the
+   * visually hidden "Version" label) is deliberately not searched.
    */
   function getPluginSearchText(row) {
     var parts = [row.getAttribute("data-plugin-id")];
     row
       .querySelectorAll(
-        ".app-plugin-manager__name, .app-plugin-manager__description, .app-plugin-manager__categories",
+        ".app-plugin-manager__name, .app-plugin-manager__version, .app-plugin-manager__description, .app-plugin-manager__categories",
       )
       .forEach(function (element) {
         parts.push(element.textContent);
