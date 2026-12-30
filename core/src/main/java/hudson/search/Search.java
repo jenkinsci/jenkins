@@ -49,6 +49,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
+import jenkins.model.ModelObjectWithContextMenu.MenuItem;
+import jenkins.model.dashboard.Dashboard;
 import jenkins.search.SearchGroup;
 import jenkins.search.SearchScope;
 import jenkins.security.stapler.StaplerNotDispatchable;
@@ -172,7 +174,11 @@ public class Search implements StaplerProxy {
         Result r = new Result();
         boolean scoped = isScoped(req);
         SearchableModelObject scope = scoped ? findClosestSearchableModelObject(req) : null;
-        for (SuggestedItem curItem : getSuggestions(req, query)) {
+        List<SuggestedItem> suggestions = new ArrayList<>(getSuggestions(req, query));
+        if (!scoped) {
+            suggestions.addAll(suggestRootActions(query));
+        }
+        for (SuggestedItem curItem : suggestions) {
             String iconName = curItem.item.getSearchIcon();
             String group = curItem.item.getSearchGroup().getDisplayName();
             String description = curItem.item.getSearchDescription();
@@ -186,13 +192,19 @@ public class Search implements StaplerProxy {
             List<String> segments = getSegments(curItem, scope);
             String name = segments.removeLast();
 
+            ActionSearchItem actionItem = curItem.item instanceof ActionSearchItem a ? a : null;
+            String url = actionItem == null || actionItem.isRelativeLink() ? curItem.getUrl() : actionItem.link();
+
             Item item;
             if (iconName.startsWith("symbol")) {
-                item = new Item(name, curItem.getUrl(), renderSymbol(iconName), "symbol", group, description);
+                item = new Item(name, url, renderSymbol(iconName), "symbol", group, description);
             } else {
-                item = new Item(name, curItem.getUrl(), iconName, "image", group, description);
+                item = new Item(name, url, iconName, "image", group, description);
             }
             item.setSearchScope(curItem.item.isSearchScope());
+            if (actionItem != null) {
+                item.setMenuItem(actionItem.getMenuItem());
+            }
             item.parent = segments.isEmpty() ? null : segments;
             r.suggestions.add(item);
         }
@@ -308,10 +320,38 @@ public class Search implements StaplerProxy {
         return scopes.toString();
     }
 
+    /**
+     * Whether the root can have actions for the current user, so that the command palette asks for them when it opens.
+     * Only the dashboard gives the root app bar actions, see {@link jenkins.model.ModelObjectWithContextMenu.ContextMenu#getAppBarActions}.
+     */
+    @Restricted(NoExternalUse.class)
+    public static boolean hasRootActions() {
+        return Dashboard.isEnabled();
+    }
+
+    /**
+     * The root's actions that match a query, for unscoped search. An empty query matches none, since unscoped search
+     * isn't run for one.
+     */
+    private static List<SuggestedItem> suggestRootActions(String query) {
+        String token = Util.fixEmptyAndTrim(query);
+        if (token == null) {
+            return List.of();
+        }
+        return ActionSearchItem.of(Jenkins.get(), token).stream().map(SuggestedItem::new).toList();
+    }
+
+    /**
+     * The scope's actions and its own search index. The root's search index is what unscoped search uses, so a search
+     * scoped to the root gives only its actions: the command palette uses it to list them when it opens.
+     */
     private static List<SuggestedItem> suggestScoped(SearchableModelObject scope, String query) {
-        SearchIndex index = scope instanceof SearchScope searchScope ? searchScope.getScopedSearchIndex() : scope.getSearchIndex();
-        List<SearchItem> items = new ArrayList<>();
-        index.suggest(query == null ? "" : query.trim(), items);
+        String token = query == null ? "" : query.trim();
+        List<SearchItem> items = new ArrayList<>(ActionSearchItem.of(scope, token));
+        if (!(scope instanceof Jenkins)) {
+            SearchIndex index = scope instanceof SearchScope searchScope ? searchScope.getScopedSearchIndex() : scope.getSearchIndex();
+            index.suggest(token, items);
+        }
 
         SuggestedItem scopeItem = SuggestedItem.build(null, scope);
         List<SuggestedItem> result = new ArrayList<>();
@@ -362,7 +402,7 @@ public class Search implements StaplerProxy {
 
     @ExportedBean
     public static class Result {
-        @Exported
+        @Exported(inline = true)
         public List<Item> suggestions = new ArrayList<>();
     }
 
@@ -373,6 +413,8 @@ public class Search implements StaplerProxy {
         public String name;
 
         private boolean searchScope;
+
+        private MenuItem menuItem;
 
         @Exported
         public List<String> parent;
@@ -412,6 +454,16 @@ public class Search implements StaplerProxy {
 
         void setSearchScope(boolean searchScope) {
             this.searchScope = searchScope;
+        }
+
+        @Exported(inline = true)
+        @Restricted(NoExternalUse.class)
+        public MenuItem getMenuItem() {
+            return menuItem;
+        }
+
+        void setMenuItem(MenuItem menuItem) {
+            this.menuItem = menuItem;
         }
 
         @Exported

@@ -142,10 +142,13 @@ function loadScriptIfNotLoaded(url, item) {
   if (!existingScript) {
     const script = document.createElement("script");
     script.src = url;
+    script.dataset.loading = "true";
 
     script.addEventListener("load", () => {
+      delete script.dataset.loading;
       behaviorShim.applySubtree(item, true);
     });
+    script.addEventListener("error", () => delete script.dataset.loading);
 
     document.body.appendChild(script);
   }

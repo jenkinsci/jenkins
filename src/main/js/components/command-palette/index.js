@@ -6,6 +6,7 @@ import makeKeyboardNavigable from "@/util/keyboard";
 import { xmlEscape } from "@/util/security";
 import { createElementFromHtml } from "@/util/dom";
 import { groupResultsByCategory } from "@/components/command-palette/utils";
+import { runAction } from "./actions";
 
 const datasources = [JenkinsSearchSource];
 const MAX_RESULTS_PER_GROUP = 5;
@@ -43,6 +44,8 @@ function init() {
   const resultSelector = ".jenkins-command-palette__results__item";
 
   const pageScopes = JSON.parse(commandPalette.dataset.scopes || "[]");
+  const rootScope = { url: document.head.dataset.rooturl + "/" };
+  const hasRootActions = commandPalette.dataset.rootActions === "true";
   const defaultPlaceholder = commandPaletteInput.placeholder;
   let scopes = [];
   const renderedResults = new WeakMap();
@@ -233,16 +236,22 @@ function init() {
     let results;
 
     if (showHelp) {
-      results = Promise.all([
-        LinkResult({
-          icon: Symbols.HELP,
-          type: "symbol",
-          label: i18n.dataset.getHelp,
-          url: document.querySelector("body").dataset.searchHelpUrl,
-          isExternal: true,
-          group: null,
-        }),
-      ]);
+      // Unscoped search includes the root's actions, but isn't run for an empty query, so ask for them here
+      const rootActions = hasRootActions
+        ? JenkinsSearchSource.execute("", rootScope).catch(() => [])
+        : Promise.resolve([]);
+      results = rootActions.then((actions) =>
+        actions.concat(
+          LinkResult({
+            icon: Symbols.HELP,
+            type: "symbol",
+            label: i18n.dataset.getHelp,
+            url: document.querySelector("body").dataset.searchHelpUrl,
+            isExternal: true,
+            group: actions.length > 0 ? i18n.dataset.help : null,
+          }),
+        ),
+      );
     } else {
       results = Promise.all(
         datasources.map((ds) => ds.execute(query, scope)),
@@ -291,17 +300,23 @@ function init() {
                   e.stopPropagation();
                   drillInto(obj);
                 });
+              if (obj.runsAction) {
+                link.addEventListener("click", () =>
+                  hideCommandPalette(() =>
+                    runAction(obj.menuItem, (scope ?? rootScope).url),
+                  ),
+                );
+              }
               searchResults.append(link);
             });
         }
 
         const rendered = searchResults.querySelectorAll(resultSelector);
         const restored = highlightOnRender
-          ? Array.from(rendered).findIndex(
-              (element) =>
-                withTrailingSlash(renderedResults.get(element).url) ===
-                highlightOnRender,
-            )
+          ? Array.from(rendered).findIndex((element) => {
+              const url = renderedResults.get(element).url;
+              return url && withTrailingSlash(url) === highlightOnRender;
+            })
           : -1;
         const index = Math.max(restored, 0);
         if (rendered[index]) {
@@ -381,7 +396,7 @@ function init() {
     renderResults();
   }
 
-  function hideCommandPalette() {
+  function hideCommandPalette(afterClose) {
     commandPalette.setAttribute("closing", "");
 
     commandPalette.addEventListener(
@@ -389,6 +404,7 @@ function init() {
       () => {
         commandPalette.removeAttribute("closing");
         commandPalette.close();
+        afterClose?.();
       },
       { once: true },
     );
