@@ -17,7 +17,7 @@ import { xmlEscape } from "@/util/security";
 export function LinkResult(params) {
   const runsAction = Boolean(params.menuItem) && !params.url;
   const semantic = params.menuItem?.semantic
-    ? ` jenkins-!-${xmlEscape(params.menuItem.semantic.toLowerCase())}-color`
+    ? ` jenkins-command-palette__results__item--semantic jenkins-!-${xmlEscape(params.menuItem.semantic.toLowerCase())}-color`
     : "";
 
   return {

@@ -226,11 +226,11 @@ $command-palette-padding: 0.375rem;
       padding: 0.625rem;
       border-radius: calc(1rem - $command-palette-padding);
 
-      &:not([class*="-color"]) {
+      &:not(.jenkins-command-palette__results__item--semantic) {
         color: var(--text-color) !important;
       }
 
-      &[class*="-color"] {
+      &--semantic {
         --item-background--hover: oklch(from currentColor l c h / 0.15);
         --item-background--active: oklch(from currentColor l c h / 0.25);
         --item-box-shadow--focus: oklch(from currentColor l c h / 0.125);
@@ -242,7 +242,7 @@ $command-palette-padding: 0.375rem;
           border: var(--jenkins-border) !important;
         }
 
-        &[class*="-color"]::before {
+        &.jenkins-command-palette__results__item--semantic::before {
           border: var(--jenkins-border--inherit-subtle) !important;
         }
       }
