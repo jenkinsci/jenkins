@@ -96,4 +96,29 @@ describe("dialog.nextPage", () => {
     expect(window.crumb.appendToForm).toHaveBeenCalledOnce();
     expect(window.fetch).toHaveBeenCalledOnce();
   });
+
+  it("runs the scripts of a page in document order", async () => {
+    window.fetch.mockResolvedValue({
+      ok: true,
+      url: "http://localhost/third",
+      headers: new Headers({ "X-Dialog-Title": "Third" }),
+      text: () =>
+        Promise.resolve(
+          `<form method="post" action="/third"><script src="/library.js"></script><script src="/independent.js" async></script><script src="/uses-library.js"></script></form>`,
+        ),
+    });
+
+    await window.dialog.nextPage("/third");
+
+    const scripts = [
+      ...document.querySelectorAll("dialog form[action='/third'] script"),
+    ];
+    expect(
+      scripts.map((script) => [script.getAttribute("src"), script.async]),
+    ).toEqual([
+      ["/library.js", false],
+      ["/independent.js", true],
+      ["/uses-library.js", false],
+    ]);
+  });
 });
