@@ -2102,7 +2102,11 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
     /** Only allow simple relative paths, including nested tabs contributed by plugins. */
     @Restricted(NoExternalUse.class)
     public boolean isValidDefaultTabName(@CheckForNull String name) {
-        return name != null && name.matches("[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*");
+        if (name == null || name.isEmpty() || name.startsWith("/") || name.endsWith("/") || name.contains("//")) {
+            return false;
+        }
+        return name.chars().allMatch(c -> c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+                || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '/');
     }
 
     private boolean isAvailableJobTab(String name) {
