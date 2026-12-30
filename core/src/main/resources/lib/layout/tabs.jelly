@@ -30,6 +30,9 @@ THE SOFTWARE.
     <st:attribute name="items" use="required">
       The object to display details for.
     </st:attribute>
+    <st:attribute name="overviewSuffix">
+      Optional query string for an explicit link to Overview.
+    </st:attribute>
   </st:documentation>
 
   <j:if test="${items.size() gt 1}">
@@ -43,7 +46,7 @@ THE SOFTWARE.
             <j:set var="isCurrentTab" value="${h.hyperlinkMatchesCurrentPageOrChild(url + '/' + tab.urlName)}" />
           </j:otherwise>
         </j:choose>
-        <a href="${url}/${tab.urlName}"
+        <a href="${url}/${tab.urlName}${tab.urlName == null ? attrs.overviewSuffix : ''}"
            class="jenkins-tabs__tab ${isCurrentTab ? 'jenkins-tabs__tab--selected' : ''}">
           <j:if test="${tab.iconFileName != null}">
             <l:icon src="${tab.iconFileName}" />

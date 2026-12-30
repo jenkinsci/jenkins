@@ -137,6 +137,7 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.args4j.Argument;
 import org.kohsuke.args4j.CmdLineException;
 import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.HttpResponses;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerOverridable;
 import org.kohsuke.stapler.StaplerRequest;
@@ -2088,6 +2089,39 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         @NonNull @Override public List<? extends Detail> createFor(@NonNull Job target) {
             return Stream.of(new UpstreamProjectsDetail(target), new DownstreamProjectsDetail(target), new ProjectNameDetail(target)).filter(e -> e.getIconClassName() != null).toList();
         }
+    }
+
+    /** An empty name represents Overview, including when the preferred tab is unavailable. */
+    @Restricted(NoExternalUse.class)
+    public String getDefaultJobTab() {
+        User user = User.current();
+        DefaultJobTabProperty preference = user == null ? null : user.getProperty(DefaultJobTabProperty.class);
+        return preference != null && isAvailableJobTab(preference.name) ? preference.name : "";
+    }
+
+    /** Only allow simple relative paths, including nested tabs contributed by plugins. */
+    @Restricted(NoExternalUse.class)
+    public boolean isValidDefaultTabName(@CheckForNull String name) {
+        return name != null && name.matches("[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*");
+    }
+
+    private boolean isAvailableJobTab(String name) {
+        return isValidDefaultTabName(name) && getJobTabs().stream().anyMatch(tab -> name.equals(tab.getUrlName()));
+    }
+
+    @RequirePOST
+    @Restricted(NoExternalUse.class)
+    public HttpResponse doSetDefaultJobTab(@QueryParameter String tab) throws IOException {
+        checkPermission(Item.READ);
+        User user = User.current();
+        if (user == null) {
+            return HttpResponses.forbidden();
+        }
+        if (!"".equals(tab) && !isAvailableJobTab(tab)) {
+            return HttpResponses.status(400);
+        }
+        user.addProperty(new DefaultJobTabProperty(tab));
+        return HttpResponses.redirectTo(".");
     }
 
     /**

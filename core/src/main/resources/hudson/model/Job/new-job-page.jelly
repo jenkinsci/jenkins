@@ -24,9 +24,16 @@ THE SOFTWARE.
 
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler">
-  <j:new className="jenkins.job.OverviewTab" var="it">
-    <j:arg value="${it}"/>
-  </j:new>
-
-  <st:include page="index.jelly" />
+  <j:set var="preferredTab" value="${it.defaultJobTab}" />
+  <j:choose>
+    <j:when test="${request2.method == 'GET' and request2.queryString == null and !empty(preferredTab)}">
+      <st:redirect url="./${preferredTab}" />
+    </j:when>
+    <j:otherwise>
+      <j:new className="jenkins.job.OverviewTab" var="it">
+        <j:arg value="${it}"/>
+      </j:new>
+      <st:include page="index.jelly" />
+    </j:otherwise>
+  </j:choose>
 </j:jelly>
