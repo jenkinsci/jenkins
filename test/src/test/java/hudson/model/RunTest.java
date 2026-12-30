@@ -384,8 +384,8 @@ class RunTest  {
         assertEquals("/job/my%20project/1/", findByName(all, "Overview").getString("url"));
 
         JSONArray filtered = scopedSearch(wc, "cons");
-        assertThat(names(filtered), not(hasItems("Overview")));
-        String url = findByName(filtered, "Console").getString("url");
+        assertEquals(List.of("Console"), names(filtered));
+        String url = filtered.getJSONObject(0).getString("url");
         assertEquals("/job/my%20project/1/console", url);
         j.assertGoodStatus(wc.goTo(url.substring(1)));
     }
