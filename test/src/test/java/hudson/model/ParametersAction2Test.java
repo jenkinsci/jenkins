@@ -58,7 +58,11 @@ class ParametersAction2Test {
 
     @Test
     @Issue("JENKINS-73713")
-    void noWarningForUndefinedParametersOnCompletedRun() throws Exception {
+    void warningOnlyLoggedForActiveRun() throws Exception {
+        // Covers every branch of `shouldKeepFlag == null && run.isBuilding()`:
+        //   * shouldKeepFlag null + active run   -> warning logged
+        //   * shouldKeepFlag null + completed    -> no warning, parameter still filtered
+        //   * shouldKeepFlag false + active run  -> no warning (short-circuits on shouldKeepFlag == null)
         FreeStyleProject p = j.createFreeStyleProject();
         p.addProperty(new ParametersDefinitionProperty(Arrays.asList(
                 new StringParameterDefinition("foo", "foo"),
@@ -67,6 +71,7 @@ class ParametersAction2Test {
         p.getBuildersList().add(new ParametersCheckBuilder(false));
         p.save();
 
+        // Active run with keepUndefinedParameters == null: warning must still be logged.
         FreeStyleBuild build;
         try (LogRecorder activeRecorder = new LogRecorder().record(ParametersAction.class, Level.WARNING).capture(10)) {
             build = j.assertBuildStatusSuccess(p.scheduleBuild2(0, new Cause.UserIdCause(), new ParametersAction(
@@ -78,6 +83,7 @@ class ParametersAction2Test {
         }
         assertFalse(build.isBuilding(), "build should be completed");
 
+        // Completed run with keepUndefinedParameters == null: no warning when reading env/params.
         try (LogRecorder completedRecorder = new LogRecorder().record(ParametersAction.class, Level.WARNING).capture(10)) {
             assertFalse(build.getEnvironment(TaskListener.NULL).containsKey("undef"), "undef not in environment");
             assertFalse(hasParameterWithName(build.getAction(ParametersAction.class), "undef"),
@@ -86,6 +92,7 @@ class ParametersAction2Test {
                     "no warning should be logged when reading the environment of a completed run");
         }
 
+        // Active run with keepUndefinedParameters == false: no warning (short-circuits shouldKeepFlag == null).
         try (LogRecorder suppressedRecorder = new LogRecorder().record(ParametersAction.class, Level.WARNING).capture(10)) {
             System.setProperty(ParametersAction.KEEP_UNDEFINED_PARAMETERS_SYSTEM_PROPERTY_NAME, "false");
             j.assertBuildStatusSuccess(p.scheduleBuild2(0, new Cause.UserIdCause(), new ParametersAction(
@@ -94,56 +101,6 @@ class ParametersAction2Test {
             )));
             assertEquals(Collections.emptyList(), suppressedRecorder.getMessages(),
                     "no warning should be logged when keepUndefinedParameters is explicitly false");
-        } finally {
-            System.clearProperty(ParametersAction.KEEP_UNDEFINED_PARAMETERS_SYSTEM_PROPERTY_NAME);
-        }
-    }
-
-    @Test
-    @Issue("JENKINS-73713")
-    void warningOnlyLoggedForActiveRunCoversAllBranches() throws Exception {
-        // Covers every branch of `shouldKeepFlag == null && run.isBuilding()`:
-        //   * shouldKeepFlag null + active run   -> warning logged
-        //   * shouldKeepFlag null + completed   -> no warning
-        //   * shouldKeepFlag false + active run -> no warning (short-circuits on shouldKeepFlag == null)
-        FreeStyleProject p = j.createFreeStyleProject();
-        p.addProperty(new ParametersDefinitionProperty(Arrays.asList(
-                new StringParameterDefinition("foo", "foo"),
-                new StringParameterDefinition("bar", "bar")
-        )));
-        p.getBuildersList().add(new ParametersCheckBuilder(false));
-        p.save();
-
-        // Active run with keepUndefinedParameters == null: warning must still be logged.
-        FreeStyleBuild activeBuild;
-        try (LogRecorder activeRecorder = new LogRecorder().record(ParametersAction.class, Level.WARNING).capture(10)) {
-            activeBuild = j.assertBuildStatusSuccess(p.scheduleBuild2(0, new Cause.UserIdCause(), new ParametersAction(
-                    new StringParameterValue("foo", "baz"),
-                    new StringParameterValue("undef", "undef")
-            )));
-            assertThat(String.join("\n", activeRecorder.getMessages()),
-                    containsString("Skipped parameter `undef` as it is undefined on"));
-        }
-        assertFalse(activeBuild.isBuilding(), "build should be completed");
-
-        // Completed run with keepUndefinedParameters == null: no warning when reading env/params.
-        try (LogRecorder completedRecorder = new LogRecorder().record(ParametersAction.class, Level.WARNING).capture(10)) {
-            assertFalse(activeBuild.getEnvironment(TaskListener.NULL).containsKey("undef"), "undef not in environment");
-            assertFalse(hasParameterWithName(activeBuild.getAction(ParametersAction.class), "undef"),
-                    "undef parameter is not listed in getParameters");
-            assertEquals(Collections.emptyList(), completedRecorder.getMessages(),
-                    "no warning should be logged when reading the environment of a completed run");
-        }
-
-        // Active run with keepUndefinedParameters == false: no warning (short-circuits shouldKeepFlag == null).
-        try (LogRecorder suppressedActiveRecorder = new LogRecorder().record(ParametersAction.class, Level.WARNING).capture(10)) {
-            System.setProperty(ParametersAction.KEEP_UNDEFINED_PARAMETERS_SYSTEM_PROPERTY_NAME, "false");
-            j.assertBuildStatusSuccess(p.scheduleBuild2(0, new Cause.UserIdCause(), new ParametersAction(
-                    new StringParameterValue("foo", "baz"),
-                    new StringParameterValue("undef", "undef")
-            )));
-            assertEquals(Collections.emptyList(), suppressedActiveRecorder.getMessages(),
-                    "no warning should be logged for active run when keepUndefinedParameters is false");
         } finally {
             System.clearProperty(ParametersAction.KEEP_UNDEFINED_PARAMETERS_SYSTEM_PROPERTY_NAME);
         }
