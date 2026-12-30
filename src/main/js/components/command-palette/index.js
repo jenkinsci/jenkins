@@ -45,6 +45,7 @@ function init() {
 
   const pageScopes = JSON.parse(commandPalette.dataset.scopes || "[]");
   const rootScope = { url: document.head.dataset.rooturl + "/" };
+  const hasRootActions = commandPalette.dataset.rootActions === "true";
   const defaultPlaceholder = commandPaletteInput.placeholder;
   let scopes = [];
   const renderedResults = new WeakMap();
@@ -232,12 +233,13 @@ function init() {
     const scope = scopes[scopes.length - 1];
     const request = ++latestRequest;
     const showHelp = !scope && query.length === 0;
-    const rootActions = scope
-      ? Promise.resolve([])
-      : JenkinsSearchSource.execute(query, rootScope).catch(() => []);
     let results;
 
     if (showHelp) {
+      // Unscoped search includes the root's actions, but isn't run for an empty query, so ask for them here
+      const rootActions = hasRootActions
+        ? JenkinsSearchSource.execute("", rootScope).catch(() => [])
+        : Promise.resolve([]);
       results = rootActions.then((actions) =>
         actions.concat(
           LinkResult({
@@ -252,7 +254,7 @@ function init() {
       );
     } else {
       results = Promise.all(
-        datasources.map((ds) => ds.execute(query, scope)).concat(rootActions),
+        datasources.map((ds) => ds.execute(query, scope)),
       ).then((e) => e.flat());
     }
 

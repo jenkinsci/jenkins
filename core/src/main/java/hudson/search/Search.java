@@ -50,6 +50,7 @@ import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
 import jenkins.model.ModelObjectWithContextMenu.MenuItem;
+import jenkins.model.dashboard.Dashboard;
 import jenkins.search.SearchGroup;
 import jenkins.search.SearchScope;
 import jenkins.security.stapler.StaplerNotDispatchable;
@@ -173,7 +174,11 @@ public class Search implements StaplerProxy {
         Result r = new Result();
         boolean scoped = isScoped(req);
         SearchableModelObject scope = scoped ? findClosestSearchableModelObject(req) : null;
-        for (SuggestedItem curItem : getSuggestions(req, query)) {
+        List<SuggestedItem> suggestions = new ArrayList<>(getSuggestions(req, query));
+        if (!scoped) {
+            suggestions.addAll(suggestRootActions(query));
+        }
+        for (SuggestedItem curItem : suggestions) {
             String iconName = curItem.item.getSearchIcon();
             String group = curItem.item.getSearchGroup().getDisplayName();
             String description = curItem.item.getSearchDescription();
@@ -315,6 +320,31 @@ public class Search implements StaplerProxy {
         return scopes.toString();
     }
 
+    /**
+     * Whether the root can have actions for the current user, so that the command palette asks for them when it opens.
+     * Only the dashboard gives the root app bar actions, see {@link jenkins.model.ModelObjectWithContextMenu.ContextMenu#getAppBarActions}.
+     */
+    @Restricted(NoExternalUse.class)
+    public static boolean hasRootActions() {
+        return Dashboard.isEnabled();
+    }
+
+    /**
+     * The root's actions that match a query, for unscoped search. An empty query matches none, since unscoped search
+     * isn't run for one.
+     */
+    private static List<SuggestedItem> suggestRootActions(String query) {
+        String token = Util.fixEmptyAndTrim(query);
+        if (token == null) {
+            return List.of();
+        }
+        return ActionSearchItem.of(Jenkins.get(), token).stream().map(SuggestedItem::new).toList();
+    }
+
+    /**
+     * The scope's actions and its own search index. The root's search index is what unscoped search uses, so a search
+     * scoped to the root gives only its actions: the command palette uses it to list them when it opens.
+     */
     private static List<SuggestedItem> suggestScoped(SearchableModelObject scope, String query) {
         String token = query == null ? "" : query.trim();
         List<SearchItem> items = new ArrayList<>(ActionSearchItem.of(scope, token));
