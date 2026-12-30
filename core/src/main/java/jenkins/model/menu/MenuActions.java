@@ -35,4 +35,8 @@ public final class MenuActions {
         }
         return IconSet.tryTranslateTangoIconToSymbol(tangoIcon.getClassSpec());
     }
+
+    public static boolean isShownInMenu(Action action) {
+        return hasIcon(action) && action.isVisibleInContextMenu() && Functions.isContextMenuVisible(action);
+    }
 }
