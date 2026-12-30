@@ -1,22 +1,19 @@
-$jenkins-dialog-padding: 1.25rem;
+@use "../abstracts/mixins";
 
 .jenkins-dialog {
-  --background: var(--dialog-background);
-  --section-padding: #{$jenkins-dialog-padding};
-  --bottom-app-bar-padding: #{$jenkins-dialog-padding};
+  @include mixins.overlay-surface;
 
+  --bottom-app-bar-padding: var(--section-padding);
+  --elevation-2-background: var(--elevation-4-background);
+
+  position: fixed;
   border-radius: 1rem;
-  border: none;
-  background-color: var(--dialog-background);
-  box-shadow: var(--dialog-box-shadow);
   animation: jenkins-dialog-animate-in 0.25s cubic-bezier(0, 0.68, 0.5, 1.5);
   overflow: hidden;
   padding: 0;
   display: flex;
   flex-direction: column;
-
-  // Thin highlight for dark themes to differentiate the dialog from its backdrop
-  outline: 1px solid rgb(255 255 255 / 0.05);
+  color: var(--text-color);
 
   &::backdrop {
     background: color-mix(
@@ -28,13 +25,17 @@ $jenkins-dialog-padding: 1.25rem;
     animation: jenkins-dialog-backdrop-animate-in 0.15s;
   }
 
+  div {
+    --background: var(--elevation-3-background);
+  }
+
   &__title {
     display: flex;
     gap: 1rem;
     align-items: center;
     font-size: 1rem;
     font-weight: var(--font-bold-weight);
-    padding: $jenkins-dialog-padding;
+    padding: var(--section-padding);
     color: var(--text-color);
     overflow-wrap: anywhere;
     text-box: cap alphabetic;
@@ -44,47 +45,68 @@ $jenkins-dialog-padding: 1.25rem;
       width: 2rem;
       min-height: 2rem;
       border-radius: 100%;
+      flex-shrink: 0;
+      align-self: start;
     }
 
-    &__close-button {
+    &__close-button:not(
+        .jenkins-dialog__title__actions:not(.jenkins-hidden) + *
+      ) {
       margin-left: auto !important;
+    }
+
+    // Buttons for the dialog's content, beside the close button
+    &__actions {
+      display: flex;
+      gap: 0.375rem;
+      margin-left: auto;
+      align-self: start;
+    }
+  }
+
+  &__back-button {
+    margin-right: -0.5rem;
+    transition:
+      margin 0.2s ease,
+      opacity 0.2s ease,
+      scale 0.2s ease,
+      visibility 0.2s;
+
+    &--hidden {
+      margin-right: -3rem;
+      opacity: 0;
+      scale: 75%;
+      visibility: hidden;
+    }
+
+    @starting-style {
+      margin-right: -3rem;
+      opacity: 0;
+      scale: 75%;
     }
   }
 
   &__contents {
     overflow-y: auto;
     overflow-wrap: break-word;
-    padding: 0 $jenkins-dialog-padding;
+    padding: 0 var(--section-padding) var(--section-padding);
     max-height: 75vh;
-    color: var(--text-color-secondary);
-
-    &--modal {
-      padding-bottom: $jenkins-dialog-padding;
-      color: var(--text-color);
-    }
 
     .jenkins-dialog__buttons {
       padding-inline: 0;
     }
-  }
 
-  &__input {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: 0 $jenkins-dialog-padding;
-    color: var(--text-color-secondary);
-  }
+    &:has(#bottom-sticker, .bottom-sticker) {
+      padding-bottom: 0;
+    }
 
-  &__buttons {
-    display: flex;
-    padding: $jenkins-dialog-padding;
-    justify-content: right;
-    flex-direction: row-reverse;
-    gap: 1.25rem;
+    .bottom-sticker-inner {
+      display: flex;
+      justify-content: stretch;
 
-    .jenkins-button {
-      min-width: 100px;
+      .jenkins-button {
+        width: 100%;
+      }
     }
   }
 
@@ -106,7 +128,7 @@ $jenkins-dialog-padding: 1.25rem;
 
   .jenkins-bottom-app-bar__shadow {
     margin-bottom: calc(
-      (2.375rem + calc(var(--bottom-app-bar-padding) * 2)) * -1
+      (var(--control-height) + calc(var(--bottom-app-bar-padding) * 2)) * -1
     );
   }
 }

@@ -8,13 +8,15 @@
                 </span>
             </td>
         {{/if}}
-        <td>
+        <td class="app-plugin-manager__details">
             <div>
-                <a href="{{ this.wiki }}" class="jenkins-table__link" target="_blank" rel="noopener noreferrer">
+                {{#if this.wiki }}
+                    <a href="{{ this.wiki }}" target="_blank" rel="noopener noreferrer">{{ this.displayName }}</a>
+                {{else}}
                     {{ this.displayName }}
-                    <span class="jenkins-visually-hidden">Version</span>
-                    <span class="jenkins-label jenkins-label--tertiary" style="margin-left: 1ch;">{{ this.version }}</span>
-                </a>
+                {{/if}}
+                <span class="jenkins-visually-hidden">Version</span>
+                <span class="jenkins-label jenkins-label--tertiary">{{ this.version }}</span>
             </div>
             {{#if this.categories }}
                 <div class="app-plugin-manager__categories">
@@ -73,11 +75,17 @@
         <td style="width: 15%">
             <div>
                 {{#if this.healthScore }}
-                    <a href="{{ this.wiki }}/healthScore"
-                       class="jenkins-healthScore--badge jenkins-healthScore--{{ this.healthScoreClass }}"
-                       target="_blank" rel="noopener noreferrer">
-                        {{ this.healthScore }}
-                    </a>
+                    {{#if this.wiki }}
+                        <a href="{{ this.wiki }}/healthScore"
+                           class="jenkins-button jenkins-health-score jenkins-health-score--{{ this.healthScoreClass }}-color"
+                           target="_blank" rel="noopener noreferrer">
+                            {{ this.healthScore }}
+                        </a>
+                    {{else}}
+                        <span class="jenkins-button jenkins-health-score jenkins-health-score--{{ this.healthScoreClass }}-color">
+                            {{ this.healthScore }}
+                        </span>
+                    {{/if}}
                 {{else}}
                   <div class="icon-lg">
                     <!-- symbol: status-aborted -->

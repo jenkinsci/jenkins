@@ -27,7 +27,7 @@ THE SOFTWARE.
 -->
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:f="/lib/form" xmlns:dd="/lib/layout/dropdowns">
-  <l:settings-subpage permission="${app.SYSTEM_READ}" header="${null}" noDefer="true" includeSidepanel="true">
+  <l:settings-subpage permission="${app.SYSTEM_READ}" header="${null}" includeSidepanel="true" width="wide">
       <div class="jenkins-app-bar jenkins-app-bar--sticky">
         <div class="jenkins-app-bar__content">
           <l:search-bar clazz="jenkins-search--app-bar"
@@ -75,11 +75,11 @@ THE SOFTWARE.
           <thead>
             <tr>
               <l:isAdmin>
-                <th data-sort-disable="true">
-                  ${%Install}
+                <th class="jenkins-table__cell--checkbox" data-sort-disable="true">
+                  <span class="jenkins-visually-hidden">${%Install}</span>
                 </th>
               </l:isAdmin>
-              <th initialSortDir="down">${%Name}</th>
+              <th>${%Name}</th>
               <th>${%Released}</th>
               <j:if test="${app.updateCenter.healthScoresAvailable}">
                 <th>
@@ -93,6 +93,7 @@ THE SOFTWARE.
           </thead>
           <tbody/>
         </table>
+        <l:notice id="plugins-no-results" icon="symbol-search" title="${%No results found}" clazz="jenkins-hidden" />
       </form>
   </l:settings-subpage>
 </j:jelly>

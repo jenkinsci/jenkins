@@ -171,8 +171,10 @@ function generateButtons() {
        */
       function toggleButtonState() {
         const templateCount = templates.length;
-        const selectedCount = Array.from(e.children).filter((e) =>
-          e.classList.contains("repeated-chunk"),
+        const selectedCount = Array.from(e.children).filter(
+          (e) =>
+            e.classList.contains("repeated-chunk") &&
+            !e.classList.contains("fade-out"),
         ).length;
 
         btn.disabled = oneEach && selectedCount >= templateCount;
@@ -180,7 +182,12 @@ function generateButtons() {
       const observer = new MutationObserver(() => {
         toggleButtonState();
       });
-      observer.observe(e, { childList: true });
+      observer.observe(e, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class"],
+      });
       toggleButtonState();
 
       generateDropDown(btn, (instance) => {
@@ -190,7 +197,7 @@ function generateButtons() {
           let disabled = oneEach && has(n.descriptorId);
           let type = disabled ? "DISABLED" : "button";
           let item = {
-            label: n.title,
+            displayName: n.title,
             onClick: (event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -247,6 +254,40 @@ function applyFilterKeyword(menu, filterInput) {
   }
 }
 
+function getStickerHeight(name) {
+  const sticker = document.getElementById(name);
+  let height = sticker ? sticker.clientHeight : 0;
+  document.querySelectorAll("." + name).forEach((element) => {
+    height += element.clientHeight;
+  });
+  return height;
+}
+
+/**
+ * Makes sure the given element is within the viewport.
+ *
+ * @param {HTMLElement} e
+ *      The element to bring into the viewport.
+ */
+function ensureVisible(e) {
+  const scrollTop = document.documentElement.scrollTop;
+
+  // if there are any stickers around, subtract them from the viewport
+  const topInset = getStickerHeight("jenkins-breadcrumbs");
+  const viewportHeight =
+    window.innerHeight - topInset - getStickerHeight("bottom-sticker");
+
+  const top = Math.round(e.getBoundingClientRect().top + scrollTop);
+  const height = e.offsetHeight;
+  const overflow = top + height - (scrollTop + topInset + viewportHeight);
+
+  if (height > viewportHeight) {
+    document.documentElement.scrollTop = top - topInset;
+  } else if (overflow > 0) {
+    document.documentElement.scrollTop += overflow;
+  }
+}
+
 function generateDropDown(button, callback) {
   tippy(
     button,
@@ -259,7 +300,7 @@ function generateDropDown(button, callback) {
         instance.popper.addEventListener("click", () => {
           instance.hide();
         });
-        instance.popper.addEventListener("keydown", () => {
+        instance.popper.addEventListener("keydown", (event) => {
           if (event.key === "Escape") {
             instance.hide();
           }

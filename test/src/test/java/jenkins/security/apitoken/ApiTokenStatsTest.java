@@ -30,10 +30,12 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.xml.HasXPath.hasXPath;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import hudson.model.User;
+import java.io.File;
 import java.net.URI;
 import java.net.URL;
 import java.util.List;
@@ -61,6 +63,39 @@ class ApiTokenStatsTest {
     @BeforeEach
     void setUp(JenkinsRule rule) {
         j = rule;
+    }
+
+    @Test
+    void usesAfterTheFinalWriteAreWrittenAsTheyHappen() throws Exception {
+        User u = User.getById("foo", true);
+        u.save();
+        ApiTokenStats tokenStats = u.getProperty(ApiTokenProperty.class).getTokenStats();
+        File statsFile = new File(u.getUserFolder(), "apiTokenStats.xml");
+
+        tokenStats.updateUsageForId("token");
+        assertFalse(statsFile.exists(), "uses are not written straight away");
+
+        // as when Jenkins stops
+        ApiTokenStats.savePendingUsesOfAll();
+        assertEquals(1, ApiTokenStats.internalLoad(u.getUserFolder()).findTokenStatsById("token").getUseCounter());
+
+        tokenStats.updateUsageForId("token");
+        assertEquals(2, ApiTokenStats.internalLoad(u.getUserFolder()).findTokenStatsById("token").getUseCounter());
+    }
+
+    @Test
+    void deletingAUserStopsItsStatisticsWriting() throws Exception {
+        User u = User.getById("foo", true);
+        u.save();
+        File userFolder = u.getUserFolder();
+        u.getProperty(ApiTokenProperty.class).getTokenStats().updateUsageForId("token");
+
+        ApiTokenStats tokenStats = u.getProperty(ApiTokenProperty.class).getTokenStats();
+        u.delete();
+        // as from a request that authenticated before the user was deleted
+        tokenStats.updateUsageForId("token");
+        ApiTokenStats.savePendingUsesOfAll();
+        assertFalse(userFolder.exists());
     }
 
     @Test

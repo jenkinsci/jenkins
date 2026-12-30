@@ -3,12 +3,19 @@ import debounce from "lodash/debounce";
 import pluginManagerAvailable from "./templates/plugin-manager/available.hbs";
 import pluginManager from "./api/pluginManager";
 
+var latestRequestId = 0;
+
 function applyFilter(searchQuery) {
   // debounce reduces number of server side calls while typing
+  var requestId = ++latestRequestId;
   pluginManager.availablePluginsSearch(
     searchQuery.toLowerCase().trim(),
     50,
     function (plugins) {
+      // Discard stale responses so they don't overwrite results for a newer query
+      if (requestId !== latestRequestId) {
+        return;
+      }
       var pluginsTable = document.getElementById("plugins");
       var tbody = pluginsTable.querySelector("tbody");
       var admin = pluginsTable.dataset.hasadmin === "true";
@@ -48,6 +55,19 @@ function applyFilter(searchQuery) {
       });
 
       tbody.insertAdjacentHTML("beforeend", rows);
+
+      if (tbody.querySelector("tr")) {
+        pluginsTable.classList.remove("jenkins-hidden");
+      } else {
+        pluginsTable.classList.add("jenkins-hidden");
+      }
+
+      const noResults = document.getElementById("plugins-no-results");
+      if (plugins.length > 0) {
+        noResults.classList.add("jenkins-hidden");
+      } else {
+        noResults.classList.remove("jenkins-hidden");
+      }
 
       updateInstallButtonState();
     },

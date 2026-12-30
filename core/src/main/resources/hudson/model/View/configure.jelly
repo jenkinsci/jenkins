@@ -32,7 +32,7 @@ THE SOFTWARE.
 
     <l:breadcrumb title="${title}" />
 
-    <l:main-panel>
+    <l:main-panel width="narrow">
       <l:app-bar title="${title}" />
 
       <!-- to make the form field binding work -->
@@ -40,6 +40,10 @@ THE SOFTWARE.
       <j:set var="descriptor" value="${it.descriptor}" />
 
       <f:form method="post" action="configSubmit" name="viewConfig" class="jenkins-form">
+        <!-- Goes back to the experimental dashboard when it opened this page -->
+        <j:if test="${request2.getParameter('from') == 'dashboard'}">
+          <input type="hidden" name="from" value="dashboard" />
+        </j:if>
         <f:section>
           <f:entry title="${%Name}">
             <f:textbox name="name" value="${it.viewName}" autocomplete="on" />
@@ -66,7 +70,7 @@ THE SOFTWARE.
           </f:entry>
         </f:section>
 
-        <f:saveApplyBar/>
+        <f:saveBar/>
       </f:form>
     </l:main-panel>
   </l:layout>

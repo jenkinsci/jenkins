@@ -95,17 +95,33 @@ function generateDropdowns() {
           return;
         }
 
-        fetch(Path.combinePath(href, jumplistType))
+        // If requested, only return menu actions rather than top-level app bar actions
+        let query = "";
+        if (element.dataset.jumplistType === "menu") {
+          query = "?menu-only=true";
+        }
+
+        // The page may point the menu elsewhere while it loads, such as the artifacts page opening another folder
+        const current = () => element.dataset.href === href;
+        fetch(Path.combinePath(href, jumplistType) + query)
           .then((response) => response.json())
-          .then((json) =>
-            instance.setContent(
-              Utils.generateDropdownItems(
-                mapChildrenItemsToDropdownItems(json.items),
-              ),
-            ),
-          )
-          .catch((error) => console.log(`Jumplist request failed: ${error}`))
-          .finally(() => (instance.loaded = true));
+          .then((json) => {
+            if (current()) {
+              instance.setContent(
+                Utils.generateDropdownItems(
+                  Utils.mapChildrenItemsToDropdownItems(json.items),
+                  false,
+                  href,
+                ),
+              );
+            }
+          })
+          .catch((error) => console.error(`Jumplist request failed:`, error))
+          .finally(() => {
+            if (current()) {
+              instance.loaded = true;
+            }
+          });
       }),
   );
 }
@@ -125,10 +141,12 @@ function createDropdownContent(element, hasModelLink, hasChildrenLink, href) {
       return fetch(Path.combinePath(href, urlSuffix))
         .then((response) => response.json())
         .then((json) => {
-          const items = Utils.generateDropdownItems(
-            mapChildrenItemsToDropdownItems(json.items),
+          const items = Utils.mapChildrenItemsToDropdownItems(json.items);
+          return Utils.generateDropdownItems(
+            items,
+            false,
+            element.dataset.href,
           );
-          return items;
         });
     };
 
@@ -182,81 +200,12 @@ function createDropdownContent(element, hasModelLink, hasChildrenLink, href) {
         instance.setContent(container);
       })
       .catch((error) => {
-        console.log(`Dropdown fetch failed: ${error}`);
+        console.log(`Dropdown fetch failed`, error);
       })
       .finally(() => {
         instance.loaded = true;
       });
   };
-}
-
-/*
- * Generates the contents for the dropdown
- */
-function mapChildrenItemsToDropdownItems(items) {
-  return items.map((item) => {
-    if (item.type === "HEADER") {
-      return {
-        type: "HEADER",
-        label: item.displayName,
-      };
-    }
-
-    if (item.type === "SEPARATOR") {
-      return {
-        type: "SEPARATOR",
-      };
-    }
-
-    return {
-      icon: item.icon,
-      iconXml: item.iconXml,
-      label: item.displayName,
-      url: item.url,
-      type: item.post || item.requiresConfirmation ? "button" : "link",
-      badge: item.badge,
-      onClick: () => {
-        if (item.post || item.requiresConfirmation) {
-          if (item.requiresConfirmation) {
-            dialog
-              .confirm(item.displayName, { message: item.message })
-              .then(() => {
-                const form = document.createElement("form");
-                form.setAttribute("method", item.post ? "POST" : "GET");
-                form.setAttribute("action", item.url);
-                if (item.post) {
-                  crumb.appendToForm(form);
-                }
-                document.body.appendChild(form);
-                form.submit();
-              });
-          } else {
-            fetch(item.url, {
-              method: "post",
-              headers: crumb.wrap({}),
-            }).then((rsp) => {
-              if (rsp.ok) {
-                notificationBar.show(
-                  item.displayName + ": Done.",
-                  notificationBar.SUCCESS,
-                );
-              } else {
-                notificationBar.show(
-                  item.displayName + ": Failed.",
-                  notificationBar.ERROR,
-                );
-              }
-            });
-          }
-        }
-      },
-      subMenu: item.subMenu
-        ? () => {
-            return mapChildrenItemsToDropdownItems(item.subMenu.items);
-          }
-        : null,
-    };
-  });
 }
 
 export default { init };

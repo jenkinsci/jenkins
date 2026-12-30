@@ -36,18 +36,24 @@ import hudson.util.AlternativeUiTextProvider;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 import jenkins.model.HistoricalBuild;
+import jenkins.model.experimentalflags.NewJobPageUserExperimentalFlag;
 import jenkins.util.SystemProperties;
 import jenkins.widgets.HistoryPageEntry;
+import jenkins.widgets.HistoryPageEntryDecorator;
 import jenkins.widgets.HistoryPageFilter;
 import jenkins.widgets.WidgetFactory;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.DoNotUse;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.Header;
 import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest2;
@@ -94,6 +100,7 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
     final Long newerThan;
     final Long olderThan;
     final String searchString;
+    final String status;
 
     /**
      * First transient build record. Everything >= this will be discarded when AJAX call is made.
@@ -105,14 +112,26 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
      *      The parent model object that owns this widget.
      */
     public HistoryWidget(O owner, Iterable<T> baseList, Adapter<? super T> adapter) {
+        this(owner, baseList, adapter, Functions.getNearestAncestorUrl(Stapler.getCurrentRequest2(), owner));
+    }
+
+    /**
+     * For a widget rendered on a page other than its owner's, which the owner's URL cannot be found from.
+     *
+     * @param ownerUrl the URL of the owner from the root of the server, including the context path, without a
+     *     trailing slash, as {@link #baseUrl}
+     */
+    @Restricted(NoExternalUse.class)
+    public HistoryWidget(O owner, Iterable<T> baseList, Adapter<? super T> adapter, String ownerUrl) {
         StaplerRequest2 currentRequest = Stapler.getCurrentRequest2();
         this.adapter = adapter;
         this.baseList = baseList;
-        this.baseUrl = Functions.getNearestAncestorUrl(currentRequest, owner);
+        this.baseUrl = ownerUrl;
         this.owner = owner;
         this.newerThan = getPagingParam(currentRequest, "newer-than");
         this.olderThan = getPagingParam(currentRequest, "older-than");
         this.searchString = currentRequest.getParameter("search");
+        this.status = currentRequest.getParameter("status");
     }
 
     @Override
@@ -134,6 +153,22 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
 
     public String getFirstTransientBuildKey() {
         return firstTransientBuildKey;
+    }
+
+    /**
+     * Returns one entry per registered {@link HistoryPageEntryDecorator}, in extension order, so that every row
+     * renders the same columns. Decorators that aren't applicable to the build are {@code null}.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<HistoryPageEntryDecorator.EntryContext> getEntryDecorators(@NonNull HistoryPageEntry<HistoricalBuild> pageEntry) {
+        List<HistoryPageEntryDecorator.EntryContext> entryDecorators = new ArrayList<>();
+        HistoricalBuild build = pageEntry.getEntry();
+        for (HistoryPageEntryDecorator decorator : HistoryPageEntryDecorator.all()) {
+            entryDecorators.add(decorator.isApplicable(this, build)
+                    ? new HistoryPageEntryDecorator.EntryContext(decorator, this, pageEntry)
+                    : null);
+        }
+        return entryDecorators;
     }
 
     /**
@@ -206,7 +241,8 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
     }
 
     protected HistoryPageFilter<T> newPageFilter() {
-        HistoryPageFilter<T> historyPageFilter = new HistoryPageFilter<>(THRESHOLD);
+        int maxEntries = new NewJobPageUserExperimentalFlag().getFlagValue() ? NEW_JOB_PAGE_THRESHOLD : THRESHOLD;
+        HistoryPageFilter<T> historyPageFilter = new HistoryPageFilter<>(maxEntries);
         historyPageFilter.widget = this;
 
         if (newerThan != null) {
@@ -217,6 +253,11 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
 
         if (searchString != null) {
             historyPageFilter.setSearchString(searchString);
+        }
+
+        if (status != null && !status.isEmpty()) {
+            Set<String> statuses = new HashSet<>(Arrays.asList(status.split(",")));
+            historyPageFilter.setStatuses(statuses);
         }
 
         return historyPageFilter;
@@ -279,6 +320,11 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
     }
 
     static final int THRESHOLD = SystemProperties.getInteger(HistoryWidget.class.getName() + ".threshold", 30);
+
+    /**
+     * Maximum number of builds shown in the builds list when the experimental new job page is enabled.
+     */
+    static final int NEW_JOB_PAGE_THRESHOLD = 10;
 
     public String getNextBuildNumberToFetch() {
         return nextBuildNumberToFetch;

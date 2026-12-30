@@ -1,0 +1,115 @@
+<!--
+The MIT License
+
+Copyright (c) 2026, the Jenkins project
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+-->
+
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:d="jelly:define" xmlns:st="jelly:stapler">
+  <st:documentation>
+    A reusable container for the pages of a cloud.
+    Renders the cloud's header, with its tabs and actions, below the Manage Jenkins navigation. For a cloud with a
+    side panel of its own, renders that side panel instead, so that the links it adds stay reachable.
+    <st:attribute name="cloud" use="required" type="hudson.slaves.Cloud">
+      The cloud that this page is related to.
+    </st:attribute>
+    <st:attribute name="title">
+      Breadcrumb title, for a page below the cloud's own page.
+    </st:attribute>
+    <st:attribute name="permission">
+      Permission to check for accessing the page. Defaults to Jenkins.SYSTEM_READ.
+    </st:attribute>
+    <st:attribute name="hideActions" type="boolean">
+      If true, leaves the cloud's actions out of the header, on a page such as its configuration, where configuring
+      or deleting the cloud is no use.
+    </st:attribute>
+  </st:documentation>
+
+
+  <l:layout title="${empty(attrs.title) ? attrs.cloud.displayName : attrs.cloud.displayName + ' - ' + attrs.title}"
+            permission="${attrs.permission ?: app.SYSTEM_READ}">
+    <j:if test="${not empty(attrs.title)}">
+      <l:breadcrumb title="${attrs.title}" />
+    </j:if>
+
+    <j:choose>
+      <j:when test="${!attrs.cloud.hasOwnSidePanel()}">
+        <l:side-panel>
+          <j:new className="hudson.model.ManageJenkinsAction" var="manageJenkinsAction" />
+          <l:app-bar title="${manageJenkinsAction.displayName}" />
+
+          <l:tasks>
+            <l:search-bar placeholder="${%Search}" id="settings-search-bar" />
+
+            <script src="${resURL}/jsbundles/pages/manage-jenkins.js" type="text/javascript" />
+
+            <j:forEach var="category" items="${app.categorizedManagementLinks.entrySet()}">
+              <summary class="jenkins-side-nav__heading">
+                ${category.key.label}
+              </summary>
+              <j:forEach var="item" items="${category.value}">
+                <l:task title="${item.displayName}"
+                        href="${rootURL}/manage/${item.urlName}"
+                        icon="${item.iconFileName}"
+                        badge="${item.badge}"
+                        requiresConfirmation="${item.requiresConfirmation}"
+                        post="${item.requiresPOST}"
+                        confirmationMessage="${%sure}" />
+              </j:forEach>
+            </j:forEach>
+          </l:tasks>
+        </l:side-panel>
+        <l:main-panel>
+          <div class="app-build-bar app-agent-bar app-agent-bar--with-side-panel">
+            <div class="app-build-bar__content">
+              <div>
+                <l:icon alt="${attrs.cloud.iconAltText}" src="${attrs.cloud.iconClassName}" class="icon-lg" />
+              </div>
+              <h1>${attrs.cloud.displayName}</h1>
+            </div>
+
+            <j:set var="url" value="${h.getNearestAncestorUrl(request2, attrs.cloud)}"/>
+            <div class="app-build-bar__tabs">
+              <l:tabs items="${attrs.cloud.cloudTabs}" />
+            </div>
+
+            <j:if test="${!attrs.hideActions}">
+              <div class="app-build-bar__controls">
+                <st:include page="app-controls.jelly" it="${attrs.cloud}" optional="true"/>
+                <l:actions it="${attrs.cloud}" />
+              </div>
+            </j:if>
+          </div>
+
+          <div class="app-build-content app-agent-content">
+            <d:invokeBody />
+          </div>
+        </l:main-panel>
+      </j:when>
+      <j:otherwise>
+        <st:include page="sidepanel.jelly" it="${attrs.cloud}"/>
+        <l:main-panel>
+          <d:invokeBody />
+        </l:main-panel>
+      </j:otherwise>
+    </j:choose>
+  </l:layout>
+</j:jelly>

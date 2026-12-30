@@ -1,8 +1,11 @@
 @use "about";
+@use "agent";
 @use "build";
 @use "dashboard";
 @use "icon-legend";
 @use "job";
+@use "labels";
+@use "log-recorder";
 @use "manage-jenkins";
 @use "plugin-manager";
 @use "setupWizardFirstUser";

@@ -8,20 +8,20 @@ div.repeated-chunk {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  background: var(--card-background);
+  background: var(--elevation-2-background);
   border-radius: calc(var(--form-input-border-radius) / 2);
   transition:
     max-height #{$exit-animation} ease,
     border-radius var(--standard-transition),
     box-shadow var(--standard-transition);
   height: unset !important;
-  margin: 0 0 calc(var(--card-border-width) * 2);
+  margin: 0 0 calc(var(--jenkins-border-width) * 2);
 
   &::after {
     content: "";
     position: absolute;
     inset: 0;
-    border: var(--card-border-width) solid var(--card-border-color);
+    border: var(--jenkins-border);
     border-radius: inherit;
     pointer-events: none;
   }
