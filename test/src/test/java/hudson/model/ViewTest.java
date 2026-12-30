@@ -495,6 +495,127 @@ class ViewTest {
     }
 
     @Test
+    void configSubmitWithDuplicateNameDoesNotMutateConfiguration() throws Exception {
+        ListView view = listView("foo");
+        view.setDescription("Original description");
+        view.setRecurse(true);
+        view.setIncludeRegex("original.*");
+
+        listView("bar");
+
+        WebClient wc = j.createWebClient();
+        HtmlForm form = wc.getPage(view, "configure").getFormByName("viewConfig");
+
+        form.getInputByName("name").setValue("bar");
+        form.getTextAreaByName("_.description").setText("Updated description");
+        form.getInputByName("_.recurse").setChecked(false);
+        form.getInputByName("useincluderegex").setChecked(true);
+        form.getInputByName("includeRegex").setValue("updated.*");
+
+        wc.setThrowExceptionOnFailingStatusCode(false);
+        Page page = j.submit(form);
+
+        assertEquals(
+                HttpURLConnection.HTTP_BAD_REQUEST,
+                page.getWebResponse().getStatusCode());
+
+        assertEquals("foo", view.getViewName());
+        assertEquals("Original description", view.getDescription());
+        assertTrue(view.isRecurse());
+        assertEquals("original.*", view.getIncludeRegex());
+    }
+
+    @Test
+    void configSubmitWithEmptyNameDoesNotMutateConfiguration() throws Exception {
+        ListView view = listView("foo");
+        view.setDescription("Original description");
+        view.setRecurse(true);
+        view.setIncludeRegex("original.*");
+
+        WebClient wc = j.createWebClient();
+        HtmlForm form = wc.getPage(view, "configure").getFormByName("viewConfig");
+
+        form.getInputByName("name").setValue("");
+        form.getTextAreaByName("_.description").setText("Updated description");
+        form.getInputByName("_.recurse").setChecked(false);
+        form.getInputByName("useincluderegex").setChecked(true);
+        form.getInputByName("includeRegex").setValue("updated.*");
+
+        wc.setThrowExceptionOnFailingStatusCode(false);
+        Page page = j.submit(form);
+
+        assertEquals(
+                HttpURLConnection.HTTP_BAD_REQUEST,
+                page.getWebResponse().getStatusCode());
+
+        assertEquals("foo", view.getViewName());
+        assertEquals("Original description", view.getDescription());
+        assertTrue(view.isRecurse());
+        assertEquals("original.*", view.getIncludeRegex());
+    }
+
+    @Test
+    void configSubmitWithSameNameAllowsConfigurationUpdate() throws Exception {
+        ListView view = listView("foo");
+        view.setDescription("Original description");
+
+        WebClient wc = j.createWebClient();
+        HtmlForm form = wc.getPage(view, "configure").getFormByName("viewConfig");
+
+        form.getInputByName("name").setValue("foo");
+        form.getTextAreaByName("_.description").setText("Updated description");
+
+        Page page = j.submit(form);
+
+        assertEquals(HttpURLConnection.HTTP_OK, page.getWebResponse().getStatusCode());
+        assertEquals("foo", view.getViewName());
+        assertEquals("Updated description", view.getDescription());
+    }
+
+    @Test
+    void configSubmitWithNewNameAllowsConfigurationUpdate() throws Exception {
+        ListView view = listView("foo");
+        view.setDescription("Original description");
+
+        WebClient wc = j.createWebClient();
+        HtmlForm form = wc.getPage(view, "configure").getFormByName("viewConfig");
+
+        form.getInputByName("name").setValue("bar");
+        form.getTextAreaByName("_.description").setText("Updated description");
+
+        Page page = j.submit(form);
+
+        assertEquals(HttpURLConnection.HTTP_OK, page.getWebResponse().getStatusCode());
+        assertEquals("bar", view.getViewName());
+        assertEquals("Updated description", view.getDescription());
+    }
+
+    @Test
+    void configSubmitWithInvalidNameDoesNotMutateConfiguration() throws Exception {
+        ListView view = listView("foo");
+        view.setDescription("Original description");
+        view.setRecurse(true);
+
+        WebClient wc = j.createWebClient();
+        HtmlForm form = wc.getPage(view, "configure").getFormByName("viewConfig");
+
+        form.getInputByName("name").setValue(".");
+        form.getTextAreaByName("_.description").setText("Updated description");
+        form.getInputByName("_.recurse").setChecked(false);
+
+        wc.setThrowExceptionOnFailingStatusCode(false);
+        Page page = j.submit(form);
+
+        assertEquals(
+                HttpURLConnection.HTTP_BAD_REQUEST,
+                page.getWebResponse().getStatusCode());
+
+        assertEquals("foo", view.getViewName());
+        assertEquals("Original description", view.getDescription());
+        assertTrue(view.isRecurse());
+    }
+
+    @Test
     void testGetOwnerItemGroup() throws Exception {
         ListView view = listView("foo");
         assertEquals(j.jenkins.getItemGroup(), view.getOwner().getItemGroup(), "View should have owner jenkins.");

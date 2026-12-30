@@ -256,13 +256,23 @@ public abstract class View extends AbstractModelObject implements AccessControll
     }
 
     /**
+     * Validates whether this view can be renamed.
+     */
+    private void checkRename(String newName) throws Failure, FormException {
+        if (name.equals(newName)) return; // noop
+        Jenkins.checkGoodName(newName);
+        if (owner.getView(newName) != null) {
+            throw new FormException(Messages.Hudson_ViewAlreadyExists(newName), "name");
+        }
+    }
+
+    /**
      * Renames this view.
      */
     public void rename(String newName) throws Failure, FormException {
-        if (name.equals(newName))    return; // noop
-        Jenkins.checkGoodName(newName);
-        if (owner.getView(newName) != null)
-            throw new FormException(Messages.Hudson_ViewAlreadyExists(newName), "name");
+        checkRename(newName);
+        if (name.equals(newName)) return;
+
         String oldName = name;
         name = newName;
         owner.onViewRenamed(this, oldName, newName);
@@ -774,6 +784,8 @@ public abstract class View extends AbstractModelObject implements AccessControll
     @POST
     public final synchronized void doConfigSubmit(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException, ServletException, FormException {
         checkPermission(CONFIGURE);
+
+        checkRename(req.getParameter("name"));
 
         submit(req);
 
