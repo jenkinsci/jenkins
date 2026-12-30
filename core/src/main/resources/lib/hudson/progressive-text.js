@@ -33,9 +33,9 @@ Behaviour.specify(
     let banner = null;
     let userRestored = false;
 
-    function countLines(html) {
-      const newlines = html.split("\n").length - 1;
-      return html.endsWith("\n") ? newlines : newlines + 1;
+    function countLines(text) {
+      const newlines = text.split("\n").length - 1;
+      return text.endsWith("\n") ? newlines : newlines + 1;
     }
 
     function shouldPrune() {
@@ -72,27 +72,29 @@ Behaviour.specify(
     // chunk is never split, so up to one more response can stay on the page.
     function pruneIfSticking(e) {
       if (shouldPrune() && scroller.isSticking()) {
+        let count = 0;
         while (
-          activeChunks.length > 0 &&
-          activeLines - activeChunks[0].lines >= maxLines
+          count < activeChunks.length &&
+          activeLines - activeChunks[count].lines >= maxLines
         ) {
-          const oldest = activeChunks.shift();
-          if (oldest.element.parentNode === e) {
-            e.removeChild(oldest.element);
-          }
-          activeLines -= oldest.lines;
-          prunedLines += oldest.lines;
-          prunedChunks.push(oldest.html);
+          activeLines -= activeChunks[count].lines;
+          prunedLines += activeChunks[count].lines;
+          count++;
         }
+        const oldest = activeChunks.splice(0, count);
+        // innerText needs the layout, so read all of it before removing anything.
+        const texts = oldest.map((chunk) => chunk.element.innerText);
+        oldest.forEach((chunk, i) => {
+          chunk.element.remove();
+          prunedChunks.push({ html: chunk.html, text: texts[i] });
+        });
         updateBanner(e);
       }
     }
 
+    // The text that the copy button would have read from the hidden chunks.
     function getHiddenText() {
-      // The content of a template is inert, so this does not load anything.
-      const template = document.createElement("template");
-      template.innerHTML = prunedChunks.join("");
-      return template.content.textContent;
+      return prunedChunks.map((chunk) => chunk.text).join("");
     }
 
     function restoreEarlierChunks(e) {
@@ -101,7 +103,7 @@ Behaviour.specify(
       }
       userRestored = true;
       const frag = document.createDocumentFragment();
-      prunedChunks.forEach((html) => {
+      prunedChunks.forEach(({ html }) => {
         const p = document.createElement("DIV");
         p.innerHTML = html;
         Behaviour.applySubtree(p);
@@ -212,9 +214,10 @@ Behaviour.specify(
             var p = document.createElement("DIV");
             e.appendChild(p); // Needs to be first for IE
             p.innerHTML = text;
+            // Count the text, as the markup of an annotation can end after the newline.
+            const lines = shouldPrune() ? countLines(p.textContent) : 0;
             Behaviour.applySubtree(p);
             if (shouldPrune()) {
-              const lines = countLines(text);
               activeChunks.push({ element: p, html: text, lines });
               activeLines += lines;
             }

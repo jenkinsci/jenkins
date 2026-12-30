@@ -493,6 +493,21 @@ describe("progressive-text output limit", () => {
     expect(pre.querySelectorAll("span").length).toBe(5000);
   });
 
+  it("counts an annotated line once when the markup wraps its newline", async () => {
+    const { pre, holder, container } = createFixture({ maxLines: "2" });
+
+    // MavenWarningNote and MavenErrorNote wrap the whole line like this.
+    await receive(holder, [
+      '<span class="warning-inline">warning 1\n</span>',
+      '<span class="warning-inline">warning 2\n</span>',
+      '<span class="warning-inline">warning 3\n</span>',
+    ]);
+
+    expect(pre.textContent).toBe("warning 2\nwarning 3\n");
+    const banner = container.querySelector(".progressive-text-expand-button");
+    expect(banner.textContent).toContain("Earlier output hidden (1 line(s))");
+  });
+
   it("never keeps fewer lines than the limit", async () => {
     const { pre, holder, container } = createFixture({ maxLines: "5" });
 
@@ -525,16 +540,48 @@ describe("progressive-text output limit", () => {
     expect(chevrons).toEqual([1, 1]);
   });
 
-  it("exposes the hidden output as text until it is restored", async () => {
-    const { pre, holder, container } = createFixture({ maxLines: "1" });
+  describe("hidden output for the copy button", () => {
+    beforeEach(() => {
+      // jsdom does not implement innerText, which leaves out what is not rendered.
+      Object.defineProperty(HTMLElement.prototype, "innerText", {
+        configurable: true,
+        get() {
+          const copy = this.cloneNode(true);
+          copy
+            .querySelectorAll(".expandable-detail")
+            .forEach((detail) => detail.remove());
+          return copy.textContent;
+        },
+      });
+    });
 
-    await receive(holder, ["<b>one</b> &lt;1&gt;\n", "two\n", "three\n"]);
+    afterEach(() => {
+      delete HTMLElement.prototype.innerText;
+    });
 
-    expect(pre.textContent).toBe("three\n");
-    expect(pre.getHiddenText()).toBe("one <1>\ntwo\n");
+    it("exposes the hidden output as text until it is restored", async () => {
+      const { pre, holder, container } = createFixture({ maxLines: "1" });
 
-    container.querySelector(".progressive-text-expand-button").click();
-    expect(pre.getHiddenText()).toBe("");
-    expect(pre.textContent).toBe("one <1>\ntwo\nthree\n");
+      await receive(holder, ["<b>one</b> &lt;1&gt;\n", "two\n", "three\n"]);
+
+      expect(pre.textContent).toBe("three\n");
+      expect(pre.getHiddenText()).toBe("one <1>\ntwo\n");
+
+      container.querySelector(".progressive-text-expand-button").click();
+      expect(pre.getHiddenText()).toBe("");
+      expect(pre.textContent).toBe("one <1>\ntwo\nthree\n");
+    });
+
+    it("leaves out details that were not shown on the page", async () => {
+      const { pre, holder } = createFixture({ maxLines: "1" });
+
+      await receive(holder, [
+        'error<div class="expandable-detail">stack trace</div>\n',
+        "last\n",
+      ]);
+
+      expect(pre.textContent).toBe("last\n");
+      expect(pre.getHiddenText()).toBe("error\n");
+    });
   });
 });
