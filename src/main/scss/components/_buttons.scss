@@ -12,10 +12,10 @@
   align-items: center;
   justify-content: center;
   margin: 0;
-  padding: 0.5rem 1rem;
+  padding: 0.4375rem 0.9375rem;
   font-size: var(--font-size-sm);
   color: var(--text-color) !important;
-  min-height: 2.375rem;
+  min-height: var(--control-height);
   white-space: nowrap;
   gap: 1ch;
   box-shadow:
@@ -77,6 +77,7 @@
 .jenkins-button--tertiary {
   --button-background: transparent !important;
 
+  &:disabled,
   &:not(
     :hover,
     &:active,
@@ -178,16 +179,6 @@
   }
 
   &--copied {
-    color: var(--success-color) !important;
-
-    --button-background: color-mix(
-      in sRGB,
-      var(--success-color) 10%,
-      transparent
-    ) !important;
-    --button-background--hover: var(--button-background);
-    --button-background--active: var(--button-background);
-
     .jenkins-copy-button__icon {
       &::before,
       &::after {
@@ -262,7 +253,7 @@
   }
 }
 
-$jenkins-split-button-border-radius: 0.2rem;
+$jenkins-split-button-border-radius: 0.25rem;
 
 .jenkins-split-button {
   display: flex;
@@ -273,14 +264,21 @@ $jenkins-split-button-border-radius: 0.2rem;
     border-bottom-right-radius: $jenkins-split-button-border-radius;
   }
 
-  & > * + * {
+  & > :first-child + * {
     padding: 0 5px;
     border-top-left-radius: $jenkins-split-button-border-radius;
     border-bottom-left-radius: $jenkins-split-button-border-radius;
 
     svg {
-      width: 0.75rem;
-      height: 0.75rem;
+      width: 0.875rem;
+      height: 0.875rem;
+    }
+  }
+
+  @media (width < 740px) {
+    & > :first-child + * {
+      flex: none;
+      width: 3rem;
     }
   }
 }

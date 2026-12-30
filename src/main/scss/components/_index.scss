@@ -13,8 +13,9 @@
 @use "details";
 @use "dialogs";
 @use "dropdowns";
-@use "healthScore";
+@use "health-score";
 @use "icons";
+@use "item-list";
 @use "notice";
 @use "notifications";
 @use "page-footer";
@@ -32,3 +33,4 @@
 @use "tabs";
 @use "tooltips";
 @use "experimental-flags";
+@use "graphs";

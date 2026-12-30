@@ -168,7 +168,7 @@ All proposed changes are submitted, and code reviewed, using a [GitHub pull requ
 To submit a pull request:
 
 1. Commit your changes and push them to your fork on GitHub.
-   It is a good practice is to create branches instead of pushing to master.
+   It is a good practice to create branches instead of pushing to master.
 2. In the GitHub Web UI, click the _New Pull Request_ button.
 3. Select `jenkinsci` as _base fork_ and `master` as `base`, then click _Create Pull Request_.
    - We integrate all changes into the master branch towards the Weekly releases.
@@ -178,7 +178,7 @@ To submit a pull request:
 5. Click _Create Pull Request_.
 6. Wait for CI results/reviews, process the feedback.
    - If you do not get feedback after 3 days, feel free to ping `@jenkinsci/core-pr-reviewers` in the comments.
-   - Usually we merge pull requests after 2 approvals from reviewers, no requested changes, and having waited some more time to give others an opportunity to provide their feedback.
+   - Usually we merge pull requests after 1 approval from reviewers, no requested changes, and having waited some more time to give others an opportunity to provide their feedback.
      See [this page](/docs/MAINTAINERS.adoc) for more information about our review process.
 
 Once your Pull Request is ready to be merged,

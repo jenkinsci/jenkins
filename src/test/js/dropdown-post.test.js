@@ -49,6 +49,7 @@ describe("POST dropdown actions", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    sessionStorage.clear();
     delete document.head.dataset.rooturl;
     delete document.head.dataset.dropdownPostError;
   });
@@ -88,6 +89,7 @@ describe("POST dropdown actions", () => {
       notificationBar.ERROR,
     );
     expect(button.disabled).toBe(false);
+    expect(sessionStorage.getItem("jenkins-dropdown-notification")).toBeNull();
   }
 
   it("fetches a fresh crumb and waits for the action before reloading", async () => {
@@ -118,6 +120,10 @@ describe("POST dropdown actions", () => {
     await respond(requests[1], {}, 201);
     expect(location.href).toBe(".");
     expect(notificationBar.show).not.toHaveBeenCalled();
+    // Shown after the reload, so that the user still gets confirmation.
+    expect(
+      JSON.parse(sessionStorage.getItem("jenkins-dropdown-notification")),
+    ).toEqual({ message: "Retry: Done.", type: "SUCCESS" });
   });
 
   it("preserves root-relative action URLs", async () => {

@@ -1,12 +1,15 @@
 name: Label PRs targeting LTS branches
 
-on: [pull_request_target]
+on:
+  pull_request_target:
+    types: [opened, edited]
 
 permissions:
   pull-requests: write
 
 jobs:
   label:
+    if: ${{ github.repository_owner == 'jenkinsci' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check if PR targets LTS branch

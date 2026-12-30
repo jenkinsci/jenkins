@@ -63,6 +63,11 @@ public class NodesLink extends ManagementLink {
         return "computer";
     }
 
+    @Override
+    public boolean isSearchScope() {
+        return true;
+    }
+
     @NonNull
     @Override
     public Category getCategory() {
