@@ -955,7 +955,7 @@ class PluginManagerTest {
                         .getTextContent().contains("This plugin is built for Jenkins 9999999"));
                 wc.waitForBackgroundJavaScript(100);
 
-                assertNull(available.querySelector(".jenkins-table__link"));
+                assertNull(available.querySelector(".app-plugin-manager__details > div:first-child > a"));
                 wc.waitForBackgroundJavaScript(100);
                 assertTrue(alertHandler.messages.isEmpty());
             }

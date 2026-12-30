@@ -63,7 +63,6 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.Vector;
 import java.util.concurrent.Future;
@@ -71,7 +70,6 @@ import jenkins.model.Jenkins;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
 import org.apache.commons.io.IOUtils;
-import org.htmlunit.ElementNotFoundException;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
@@ -86,6 +84,7 @@ import org.jenkinsci.plugins.matrixauth.AuthorizationType;
 import org.jenkinsci.plugins.matrixauth.PermissionEntry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.Actions;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
@@ -131,6 +130,26 @@ class AbstractProjectTest {
         assertFalse(b.getWorkspace().exists(), "Workspace should be gone by now");
     }
 
+    @Test
+    void wipeWorkspaceFromWorkspacePage() throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.getBuildersList().add(Functions.isWindows() ? new BatchFile("echo hello") : new Shell("echo hello"));
+
+        FreeStyleBuild b = j.buildAndAssertSuccess(project);
+
+        assertTrue(b.getWorkspace().exists(), "Workspace should exist by now");
+
+        JenkinsRule.WebClient wc = j.createWebClient();
+        HtmlPage workspace = wc.getPage(project, "ws/");
+        HtmlAnchor wipeOut = workspace.getAnchorByText("Wipe Out Current Workspace");
+        assertEquals("true", wipeOut.getAttribute("data-post"));
+
+        URL wipeOutUrl = workspace.getFullyQualifiedUrl(wipeOut.getAttribute("data-url"));
+        wc.getPage(wc.addCrumb(new WebRequest(wipeOutUrl, HttpMethod.POST)));
+
+        assertFalse(b.getWorkspace().exists(), "Workspace should be gone by now");
+    }
+
     /**
      * Makes sure that the workspace deletion is protected.
      */
@@ -170,9 +189,8 @@ class AbstractProjectTest {
         JenkinsRule.WebClient webClient = j.createWebClient();
         HtmlPage page = webClient.getPage(j.jenkins.getItem("test0"));
 
-        HtmlPage workspace = page.getAnchorByText("Workspace").click();
-        String wipeOutLabel = ResourceBundle.getBundle("hudson/model/AbstractProject/sidepanel").getString("Wipe Out Workspace");
-        assertThrows(ElementNotFoundException.class, () -> workspace.getAnchorByText(wipeOutLabel), "shouldn't find a link");
+        HtmlPage workspace = Actions.clickAction(page, "Workspace");
+        assertFalse(Actions.hasAction(workspace, "Wipe Out Current Workspace"), "shouldn't find a link");
     }
 
     /**

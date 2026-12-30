@@ -59,6 +59,18 @@ THE SOFTWARE.
     </l:app-bar>
 
     <j:set var="it" value="${it.object}" />
-    <st:include page="console-log.jelly" />
+    <j:choose>
+      <j:when test="${newBuildPage}">
+        <div class="app-console">
+          <div class="app-console__output">
+            <st:include page="console-log.jelly" />
+          </div>
+          <div id="console-side-panel" class="app-console__side-panel" />
+        </div>
+      </j:when>
+      <j:otherwise>
+        <st:include page="console-log.jelly" />
+      </j:otherwise>
+    </j:choose>
   </l:run-subpage>
 </j:jelly>

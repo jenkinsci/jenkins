@@ -164,6 +164,11 @@ public interface ModelObjectWithContextMenu extends ModelObject {
             }
 
             String icon = MenuActions.getIcon(action);
+            StaplerRequest2 request = Stapler.getCurrentRequest2();
+            if (icon != null && icon.startsWith("/") && request != null) {
+                // An icon file of a plugin or of core, such as /plugin/foo/images/icon.svg, relative to the context
+                icon = request.getContextPath() + icon;
+            }
             menuItem.icon = icon;
 
             // If Symbol, set iconXml
@@ -362,6 +367,10 @@ public interface ModelObjectWithContextMenu extends ModelObject {
 
             if (self instanceof Computer computer && new NewAgentPageUserExperimentalFlag().getFlagValue()) {
                 return computer.getAppBarActions();
+            }
+
+            if (self instanceof Cloud cloud && !cloud.hasOwnSidePanel()) {
+                return cloud.getAppBarActions();
             }
 
             if (self instanceof Label label) {

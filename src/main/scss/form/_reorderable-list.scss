@@ -8,7 +8,7 @@ div.repeated-chunk {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  background: var(--card-background);
+  background: var(--elevation-2-background);
   border-radius: calc(var(--form-input-border-radius) / 2);
   transition:
     max-height #{$exit-animation} ease,

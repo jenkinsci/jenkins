@@ -65,6 +65,7 @@ import jenkins.model.IComputer;
 import jenkins.model.Jenkins;
 import jenkins.model.ModelObjectWithChildren;
 import jenkins.model.ModelObjectWithContextMenu.ContextMenu;
+import jenkins.model.queue.QueueOverview;
 import jenkins.search.SearchScope;
 import jenkins.security.ExtendedReadRedaction;
 import jenkins.util.Timer;
@@ -73,6 +74,7 @@ import net.sf.json.JSONObject;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.DoNotUse;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.HttpResponse;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
@@ -250,6 +252,14 @@ public final class ComputerSet extends AbstractModelObject implements Describabl
                 .filter(SearchItem.class::isInstance)
                 .map(SearchItem.class::cast)
                 .toList());
+    }
+
+    /**
+     * The build queue and what every executor is doing, at {@code computer/queue/}.
+     */
+    @Restricted(NoExternalUse.class)
+    public QueueOverview getQueue() {
+        return new QueueOverview(this);
     }
 
     public Computer getDynamic(String token, StaplerRequest2 req, StaplerResponse2 rsp) {

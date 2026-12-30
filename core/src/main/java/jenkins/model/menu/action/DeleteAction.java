@@ -31,9 +31,11 @@ import hudson.model.Job;
 import hudson.model.Run;
 import hudson.model.TransientViewActionFactory;
 import hudson.model.View;
+import hudson.slaves.Cloud;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import jenkins.model.Jenkins;
 import jenkins.model.TransientActionFactory;
 import jenkins.model.experimentalflags.NewBuildPageUserExperimentalFlag;
 import jenkins.model.experimentalflags.NewDashboardPageUserExperimentalFlag;
@@ -204,6 +206,25 @@ public final class DeleteAction implements Action {
             }
 
             return Set.of(new DeleteAction("Agent", target.getDisplayName()));
+        }
+    }
+
+    @Extension(ordinal = 80)
+    @Restricted(Beta.class)
+    public static final class CloudFactory extends TransientActionFactory<Cloud> {
+
+        @Override
+        public Class<Cloud> type() {
+            return Cloud.class;
+        }
+
+        @Override
+        public Collection<? extends Action> createFor(Cloud target) {
+            if (target.hasOwnSidePanel() || !Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+                return Set.of();
+            }
+
+            return Set.of(new DeleteAction("Cloud", target.getDisplayName()));
         }
     }
 }

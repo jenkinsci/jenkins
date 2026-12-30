@@ -23,9 +23,10 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout">
   <st:documentation>
     Renders one item as a row of an experimental item list. Internal, not to be used outside of core.
+    The body, if any, is shown before the item's actions.
 
     <st:attribute name="job" use="required" type="hudson.model.Item">
       The item to show.
@@ -41,9 +42,13 @@ THE SOFTWARE.
   </st:documentation>
 
   <j:set var="job" value="${attrs.job}"/>
-  <div class="app-temporary-list__item" data-id="${job.fullName}">
+  <j:set var="lastBuild" value="${job.lastBuild}" />
+  <div class="jenkins-item-list__item" data-id="${job.fullName}">
     <div class="app-build-item">
-      <div class="app-build-item__icon">
+      <div class="app-build-item__icon"
+           data-build-progress="${lastBuild.building ? lastBuild.executor.progress : null}"
+           data-build-progress-url="${lastBuild.building ? rootURL + '/' + job.url + 'lastBuild/statusIcon' : null}"
+           data-build-progress-job="${rootURL}/${job.url}">
         <j:choose>
           <j:when test="${job.iconColor.iconName != null}">
             <l:icon src="symbol-status-${job.iconColor.iconName}" alt="${job.iconColor.description}" />
@@ -55,34 +60,34 @@ THE SOFTWARE.
         </j:choose>
       </div>
 
-      <div class="app-temporary-list__item__details" href="${rootURL}/${job.url}">
-        <div class="app-temporary-list__item__details__text">
+      <div class="jenkins-item-list__item__details" href="${rootURL}/${job.url}">
+        <div class="jenkins-item-list__item__details__text">
           <j:set var="name" value="${attrs.relativeTo != null ? h.getRelativeDisplayNameFrom(job, attrs.relativeTo) : job.displayName}" />
           <j:choose>
             <j:when test="${attrs.expandable}">
-              <button type="button" class="app-temporary-list__item__label app-dashboard-items__toggle"
+              <button type="button" class="jenkins-item-list__item__label app-dashboard-items__toggle"
                       aria-expanded="false">
                 <l:icon src="symbol-chevron-forward" class="app-dashboard-items__chevron" />
                 <span class="app-dashboard-items__name" title="${name}">${name}</span>
               </button>
             </j:when>
             <j:otherwise>
-              <a class="app-temporary-list__item__label" href="${rootURL}/${job.url}">
+              <a class="jenkins-item-list__item__label" href="${rootURL}/${job.url}">
                 <span class="app-dashboard-items__name" title="${name}">${name}</span>
               </a>
             </j:otherwise>
           </j:choose>
 
-          <j:set var="lastBuild" value="${job.lastBuild}" />
           <j:if test="${lastBuild != null}">
-            <div class="app-temporary-list__item__description">
+            <div class="jenkins-item-list__item__description">
               ${%Description(lastBuild.timestampString, lastBuild.durationString)}
             </div>
           </j:if>
         </div>
       </div>
 
-      <div class="app-temporary-list__item__actions">
+      <div class="jenkins-item-list__item__actions">
+        <d:invokeBody />
         <j:if test="${attrs.expandable}">
           <a class="jenkins-button jenkins-button--tertiary" href="${rootURL}/${job.url}" tooltip="${%Open(name)}"
              aria-label="${%Open(name)}">

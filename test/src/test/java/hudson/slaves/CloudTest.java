@@ -1,9 +1,12 @@
 package hudson.slaves;
 
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.instanceOf;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -69,22 +72,23 @@ class CloudTest {
         ACloud aCloud = new ACloud("a", "0");
         j.jenkins.clouds.add(aCloud);
 
-        assertThat(aCloud.getAllActions(), containsInAnyOrder(
+        assertThat(aCloud.getAllActions(), hasItems(
                 instanceOf(TaskCloudAction.class),
                 instanceOf(ReportingCloudAction.class)
         ));
 
         HtmlPage page = j.createWebClient().goTo(aCloud.getUrl());
         String out = page.getWebResponse().getContentAsString();
-        assertThat(out, containsString("Cloud a")); // index.jelly
+        assertThat(page.querySelector(".app-build-bar h1").getTextContent(), is("a")); // index.jelly
         assertThat(out, containsString("Top cloud view.")); // top.jelly
         assertThat(out, containsString("custom cloud main groovy")); // main.jelly
-        assertThat(out, containsString("Task Action")); // TaskCloudAction
-        assertThat(out, containsString("Sidepanel action box.")); // TaskCloudAction/box.jelly
         assertThat(out, containsString("Report Here")); // ReportingCloudAction/summary.jelly
 
-        HtmlPage actionPage = page.getAnchorByText("Task Action").click();
-        out = actionPage.getWebResponse().getContentAsString();
+        // TaskCloudAction, in the overflow menu of the app bar
+        String menu = j.createWebClient().goTo(aCloud.getUrl() + "contextMenu?menu-only=true", "application/json")
+                .getWebResponse().getContentAsString();
+        assertThat(menu, containsString("Task Action"));
+        out = j.createWebClient().goTo(aCloud.getUrl() + "task", null).getWebResponse().getContentAsString();
         assertThat(out, containsString("doIndex called")); // doIndex
     }
 
@@ -155,6 +159,36 @@ class CloudTest {
 
         @Override public String getUrlName() {
             return null; // not URL space
+        }
+    }
+
+    @Test
+    void refreshLabelsUpdatesTheCloudsOfEachLabel() throws IOException {
+        j.jenkins.setLabelString("b");
+        TemplatedCloud cloud = new TemplatedCloud("templated", "a");
+        j.jenkins.clouds.add(cloud);
+        assertThat(j.jenkins.getLabel("a").getClouds(), contains(cloud));
+        assertThat(j.jenkins.getLabel("b").getClouds(), empty());
+
+        cloud.templateLabel = "b";
+        cloud.refreshLabels();
+
+        assertThat(j.jenkins.getLabel("b").getClouds(), contains(cloud));
+        assertThat(j.jenkins.getLabel("a").getClouds(), empty());
+    }
+
+    private static final class TemplatedCloud extends Cloud {
+
+        private String templateLabel;
+
+        TemplatedCloud(String name, String templateLabel) {
+            super(name);
+            this.templateLabel = templateLabel;
+        }
+
+        @Override public boolean canProvision(CloudState state) {
+            Label label = state.getLabel();
+            return label != null && label.getName().equals(templateLabel);
         }
     }
 }
