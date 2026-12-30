@@ -33,6 +33,7 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.isA;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -60,6 +61,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 import jenkins.model.ArtifactManager;
 import jenkins.model.ArtifactManagerConfiguration;
@@ -144,6 +146,42 @@ class RunTest  {
         b.delete();
         assertTrue(Mgr.deleted.get());
         assertTrue(ExtensionList.lookupSingleton(SaveableListenerImpl.class).deleted);
+    }
+
+    @Issue("JENKINS-28076")
+    @Test
+    void deleteCanBeRetriedAfterArtifactDeletionFailure() throws Exception {
+        RetryMgr.attempts.set(0);
+        ArtifactManagerConfiguration.get().getArtifactManagerFactories().add(new RetryMgr.Factory());
+
+        FreeStyleProject p = j.createFreeStyleProject();
+        j.jenkins.getWorkspaceFor(p).child("f").write("", null);
+        p.getPublishersList().add(new ArtifactArchiver("f"));
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+
+        assertThrows(IOException.class, b::delete);
+        assertEquals(1, RetryMgr.attempts.get());
+
+        b.delete();
+
+        assertEquals(2, RetryMgr.attempts.get());
+        assertFalse(b.getRootDir().exists());
+    }
+
+    @Issue("JENKINS-28076")
+    @Test
+    void deleteCleansUpTemporaryDirectoryWhenRootDirectoryIsMissing() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+
+        var rootDir = b.getRootDir();
+        var tmpDir = new java.io.File(rootDir.getParentFile(), "." + rootDir.getName());
+
+        assertTrue(rootDir.renameTo(tmpDir));
+
+        b.delete();
+
+        assertFalse(tmpDir.exists());
     }
 
     @TestExtension("deleteArtifactsCustom")
@@ -306,6 +344,44 @@ class RunTest  {
             }
 
             @TestExtension("deleteArtifactsCustom") public static final class DescriptorImpl extends ArtifactManagerFactoryDescriptor {}
+        }
+    }
+
+    public static final class RetryMgr extends ArtifactManager {
+        static final AtomicInteger attempts = new AtomicInteger();
+
+        @Override
+        public boolean delete() throws IOException {
+            if (attempts.incrementAndGet() == 1) {
+                throw new IOException("Simulated artifact deletion failure");
+            }
+            return true;
+        }
+
+        @Override
+        public void onLoad(Run<?, ?> build) {}
+
+        @Override
+        public void archive(FilePath workspace, Launcher launcher, BuildListener listener,
+                            Map<String, String> artifacts) {}
+
+        @Override
+        public VirtualFile root() {
+            return VirtualFile.forFile(Jenkins.get().getRootDir());
+        }
+
+        public static final class Factory extends ArtifactManagerFactory {
+            @SuppressWarnings("checkstyle:redundantmodifier")
+            @DataBoundConstructor
+            public Factory() {}
+
+            @Override
+            public ArtifactManager managerFor(Run<?, ?> build) {
+                return new RetryMgr();
+            }
+
+            @TestExtension("deleteCanBeRetriedAfterArtifactDeletionFailure")
+            public static final class DescriptorImpl extends ArtifactManagerFactoryDescriptor {}
         }
     }
 
