@@ -203,6 +203,9 @@ class BuildListTableTest {
         JSONObject data = r.createWebClient().getJSON("view/all/buildList?limit=1").getJSONObject().getJSONObject("data");
         assertEquals(1, data.getJSONArray("builds").size());
         assertEquals(p.getLastBuild().getTimeInMillis(), data.getLong("next"));
+        JSONObject build = data.getJSONArray("builds").getJSONObject(0);
+        assertEquals(p.getLastBuild().getTimeInMillis(), build.getLong("timestamp"));
+        assertEquals(p.getLastBuild().getTimestampString2(), build.getString("timestampString2"));
     }
 
     @Test
