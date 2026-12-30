@@ -38,11 +38,9 @@ import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.FilePath;
-import hudson.Functions;
 import hudson.Launcher;
 import hudson.Util;
 import hudson.model.AbstractBuild;
@@ -88,6 +86,8 @@ import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
@@ -254,8 +254,8 @@ class ArtifactsTabTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Relies on capabilities not available on Windows")
     void treeLeavesOutLinksOutOfTheArtifacts() throws Exception {
-        assumeFalse(Functions.isWindows());
         FreeStyleBuild build = buildWithArtifacts(FILES);
         Path outside = Files.createDirectories(j.jenkins.getRootDir().toPath().resolve("outside"));
         Files.writeString(outside.resolve("secret.txt"), "secret");
@@ -274,8 +274,8 @@ class ArtifactsTabTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Relies on capabilities not available on Windows")
     void treeListsArtifactsNamedLikeTheListing() throws Exception {
-        assumeFalse(Functions.isWindows());
         buildWithArtifacts(List.of("*tree*", "reports/*tree*/index.html"));
 
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
@@ -525,8 +525,8 @@ class ArtifactsTabTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Relies on capabilities not available on Windows")
     void renderingFollowsLinksOnlyAsServingFilesDoes() throws Exception {
-        assumeFalse(Functions.isWindows() || "true".equals(System.getenv("DISABLE_SYMLINK_TESTS")));
         FreeStyleProject p = j.createFreeStyleProject("p");
         j.buildAndAssertSuccess(p);
         File secret = new File(j.jenkins.getRootDir(), "secret.md");
