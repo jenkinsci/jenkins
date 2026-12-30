@@ -35,8 +35,8 @@ describe("progressive-text", () => {
     requests = [];
     globalThis.fetch = vi.fn(
       (url, options) =>
-        new Promise((resolve) => {
-          requests.push({ url, options, resolve });
+        new Promise((resolve, reject) => {
+          requests.push({ url, options, resolve, reject });
         }),
     );
 
@@ -115,6 +115,31 @@ describe("progressive-text", () => {
 
     expect(sentStart(requests[3])).toBe("12");
     expect(sentAnnotator(requests[3])).toBe("state-2");
+    expect(document.getElementById("out").textContent).toBe("line1\nline2\n");
+  });
+
+  it("resumes polling after a network error", async () => {
+    await respondWith(requests[0], "line1\n", {
+      completed: false,
+      start: 0,
+      end: 6,
+      consoleAnnotator: "state-1",
+    });
+
+    requests[1].reject(new TypeError("Failed to fetch"));
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(requests).toHaveLength(3);
+    expect(sentStart(requests[2])).toBe("6");
+    expect(sentAnnotator(requests[2])).toBe("state-1");
+
+    await respondWith(requests[2], "line2\n", {
+      completed: true,
+      start: 6,
+      end: 12,
+      consoleAnnotator: "state-2",
+    });
+
     expect(document.getElementById("out").textContent).toBe("line1\nline2\n");
   });
 });

@@ -30,86 +30,92 @@ Behaviour.specify(
         headers["X-ConsoleAnnotator"] = e.consoleAnnotator;
       }
 
+      function scheduleNext() {
+        setTimeout(function () {
+          fetchNext(e, href, onFinishEvent);
+        }, 1000);
+      }
+
       fetch(href, {
         method: "post",
         headers,
         body: new URLSearchParams({
           start,
         }),
-      }).then((rsp) => {
-        if (rsp.status >= 500 || rsp.status === 0) {
-          setTimeout(function () {
-            fetchNext(e, href, onFinishEvent);
-          }, 1000);
-          return;
-        }
-        if (rsp.status === 403) {
-          // likely an expired crumb
-          location.reload();
-          return;
-        }
-        var stickToBottom = scroller.isSticking();
-        if (rsp.status >= 400) {
-          var p = document.createElement("DIV");
-          e.appendChild(p);
-          p.innerHTML = '<br/><div class="error">' + errorMessage + "</div>";
-          if (stickToBottom) {
-            scroller.scrollToBottom();
+      })
+        .then((rsp) => {
+          if (rsp.status >= 500 || rsp.status === 0) {
+            scheduleNext();
+            return;
           }
-          if (spinner !== "") {
-            document.getElementById(spinner).style.display = "none";
+          if (rsp.status === 403) {
+            // likely an expired crumb
+            location.reload();
+            return;
           }
-          return;
-        }
-        let parse;
-        if (
-          rsp.headers.get("Content-Type")?.startsWith("multipart/form-data")
-        ) {
-          parse = rsp.formData().then((data) => {
-            const text = data.get("text");
-            const meta = JSON.parse(data.get("meta"));
-            return { text, ...meta };
-          });
-        } else {
-          parse = rsp.text().then((text) => {
-            return {
-              text,
-              end: rsp.headers.get("X-Text-Size"),
-              consoleAnnotator: rsp.headers.get("X-ConsoleAnnotator"),
-              completed: rsp.headers.get("X-More-Data") !== "true",
-            };
-          });
-        }
-        /* append text and do autoscroll if applicable */
-        parse.then(({ text, end, consoleAnnotator, completed }) => {
-          // An empty chunk carries no annotator state; keep the current one.
-          if (start !== end) {
-            e.consoleAnnotator = consoleAnnotator;
-          }
-          e.fetchedBytes = end;
-          if (text !== "") {
+          var stickToBottom = scroller.isSticking();
+          if (rsp.status >= 400) {
             var p = document.createElement("DIV");
-            e.appendChild(p); // Needs to be first for IE
-            p.innerHTML = text;
-            Behaviour.applySubtree(p);
+            e.appendChild(p);
+            p.innerHTML = '<br/><div class="error">' + errorMessage + "</div>";
             if (stickToBottom) {
               scroller.scrollToBottom();
             }
-          }
-          if (!completed) {
-            setTimeout(function () {
-              fetchNext(e, href, onFinishEvent);
-            }, 1000);
-          } else {
             if (spinner !== "") {
               document.getElementById(spinner).style.display = "none";
             }
-            if (onFinishEvent) {
-              window.dispatchEvent(new Event(onFinishEvent));
-            }
+            return;
           }
+          let parse;
+          if (
+            rsp.headers.get("Content-Type")?.startsWith("multipart/form-data")
+          ) {
+            parse = rsp.formData().then((data) => {
+              const text = data.get("text");
+              const meta = JSON.parse(data.get("meta"));
+              return { text, ...meta };
+            });
+          } else {
+            parse = rsp.text().then((text) => {
+              return {
+                text,
+                end: rsp.headers.get("X-Text-Size"),
+                consoleAnnotator: rsp.headers.get("X-ConsoleAnnotator"),
+                completed: rsp.headers.get("X-More-Data") !== "true",
+              };
+            });
+          }
+          /* append text and do autoscroll if applicable */
+          return parse.then(({ text, end, consoleAnnotator, completed }) => {
+            // An empty chunk carries no annotator state; keep the current one.
+            if (start !== end) {
+              e.consoleAnnotator = consoleAnnotator;
+            }
+            e.fetchedBytes = end;
+            if (text !== "") {
+              var p = document.createElement("DIV");
+              e.appendChild(p); // Needs to be first for IE
+              p.innerHTML = text;
+              Behaviour.applySubtree(p);
+              if (stickToBottom) {
+                scroller.scrollToBottom();
+              }
+            }
+            if (!completed) {
+              scheduleNext();
+            } else {
+              if (spinner !== "") {
+                document.getElementById(spinner).style.display = "none";
+              }
+              if (onFinishEvent) {
+                window.dispatchEvent(new Event(onFinishEvent));
+              }
+            }
+          });
+        })
+        .catch(() => {
+          scheduleNext();
         });
-      });
     }
     document.getElementById(idref).fetchedBytes =
       startOffset !== "" ? Number(startOffset) : 0;
