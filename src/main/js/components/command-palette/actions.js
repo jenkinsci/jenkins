@@ -11,8 +11,9 @@ runner.hidden = true;
  */
 export function runAction(menuItem, baseUrl) {
   const scriptUrl = (menuItem.event?.event ?? menuItem.event)?.javascriptUrl;
-  const pendingScript =
-    scriptUrl && !document.querySelector(`script[src="${scriptUrl}"]`);
+  const findScript = () =>
+    scriptUrl && document.querySelector(`script[src="${scriptUrl}"]`);
+  const existingScript = findScript();
 
   const element = Templates.menuItem(
     menuItem,
@@ -22,15 +23,24 @@ export function runAction(menuItem, baseUrl) {
   runner.replaceChildren(element);
   document.body.append(runner);
 
-  if (pendingScript) {
-    document
-      .querySelector(`script[src="${scriptUrl}"]`)
-      ?.addEventListener("load", () => element.click(), {
-        once: true,
-      });
+  if (!existingScript && findScript()) {
+    // The menu item started loading the script, and applies its behaviours to the item once it has loaded
+    findScript().addEventListener("load", () => element.click(), {
+      once: true,
+    });
     return;
   }
 
-  behaviorShim.applySubtree(runner, true);
-  element.click();
+  const run = () => {
+    behaviorShim.applySubtree(runner, true);
+    element.click();
+  };
+
+  if (existingScript?.dataset.loading) {
+    // Another menu item is still loading the script
+    existingScript.addEventListener("load", run, { once: true });
+    return;
+  }
+
+  run();
 }
