@@ -133,7 +133,7 @@ public class WindowsServiceLifecycle extends Lifecycle {
         File home = me.getParentFile();
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        StreamTaskListener task = new StreamTaskListener(baos);
+        StreamTaskListener task = new StreamTaskListener(baos, StandardCharsets.UTF_8);
         task.getLogger().println("Restarting a service");
         String exe = System.getenv("WINSW_EXECUTABLE");
         File executable;
