@@ -1135,6 +1135,33 @@ public class QueueTest {
     }
 
     @Test
+    void maintainAssignsAllFreeExecutorsOnNodeInOnePass() throws Exception {
+        int executors = 8;
+        r.jenkins.setNumExecutors(0);
+        Queue queue = r.jenkins.getQueue();
+        for (int i = 0; i < executors; i++) {
+            FreeStyleProject p = r.createFreeStyleProject("project" + i);
+            p.getBuildersList().add(new SleepBuilder(TimeUnit.SECONDS.toMillis(30)));
+            p.scheduleBuild2(0);
+        }
+        queue.maintain();
+        assertEquals(executors, queue.getBuildableItems().size());
+        int pending = Queue.withLock(() -> {
+            r.jenkins.setNumExecutors(executors);
+            await().atMost(Duration.ofSeconds(30)).until(() -> r.jenkins.toComputer().getExecutors().stream().allMatch(Executor::isParking));
+            queue.maintain();
+            return queue.getPendingItems().size();
+        });
+        assertEquals(executors, pending, "one maintain pass should assign every free executor on the node");
+        for (FreeStyleProject p : r.jenkins.allItems(FreeStyleProject.class)) {
+            if (p.getLastBuild() != null) {
+                p.getLastBuild().doStop();
+            }
+        }
+        r.waitUntilNoActivity();
+    }
+
+    @Test
     void cancelInQueue() throws Exception {
         // parepare an offline slave.
         DumbSlave slave = r.createOnlineSlave();

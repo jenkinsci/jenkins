@@ -1859,6 +1859,9 @@ public class Queue extends ResourceController implements Saveable {
                     List<JobOffer> candidates = new ArrayList<>(parked.size());
                     Map<Node, CauseOfBlockage> reasonMap = new HashMap<>();
                     for (JobOffer j : parked.values()) {
+                        if (j.workUnit != null) {
+                            continue;
+                        }
                         Node offerNode = j.getNode();
                         CauseOfBlockage reason;
                         if (reasonMap.containsKey(offerNode)) {
