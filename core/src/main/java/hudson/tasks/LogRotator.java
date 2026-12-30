@@ -139,14 +139,14 @@ public class LogRotator extends BuildDiscarder {
     }
 
     public LogRotator(int daysToKeep, int numToKeep, int artifactDaysToKeep, int artifactNumToKeep) {
-        this.daysToKeep = normalize( daysToKeep);
+        this.daysToKeep = normalize(daysToKeep);
         this.numToKeep = normalize(numToKeep);
         this.artifactDaysToKeep = normalize(artifactDaysToKeep);
         this.artifactNumToKeep = normalize(artifactNumToKeep);
 
     }
 
-    private static int normalize(int value){
+    private static int normalize(int value) {
         return Math.max(value, -1);
     }
 
@@ -157,9 +157,9 @@ public class LogRotator extends BuildDiscarder {
 
     private Object readResolve() {
         if (daysToKeep < -1
-                || numToKeep < 1 && numToKeep != -1
-                || artifactDaysToKeep != null && artifactDaysToKeep < 1 && artifactDaysToKeep != -1
-                || artifactNumToKeep != null && artifactNumToKeep < 1 && artifactNumToKeep != -1) {
+                || numToKeep < -1
+                || artifactDaysToKeep != null && artifactDaysToKeep < -1
+                || artifactNumToKeep != null && artifactNumToKeep < -1) {
             LogRotator fixed = new LogRotator(daysToKeep, numToKeep,
                     artifactDaysToKeep == null ? -1 : artifactDaysToKeep,
                     artifactNumToKeep == null ? -1 : artifactNumToKeep);
