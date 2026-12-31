@@ -6,7 +6,7 @@ set -o xtrace
 cd "$(dirname "$0")"
 
 # https://github.com/jenkinsci/acceptance-test-harness/releases
-export ATH_VERSION=6846.vd6fedf4a_7a_a_6
+export ATH_VERSION=6848.v723c8f970113
 
 if [[ $# -eq 0 ]]; then
 	export JDK=21
