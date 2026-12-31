@@ -165,16 +165,17 @@ Behaviour.specify("SELECT.select", "select", 1000, function (e) {
     updateListBox(e, e.getAttribute("fillUrl"), {
       parameters: params,
       onSuccess: function () {
-        if (value == "") {
-          // reflect the initial value. if the control depends on several other SELECT.select,
-          // it may take several updates before we get the right items, which is why all these precautions.
-          var v = e.getAttribute("value");
-          if (v) {
+        // reflect the initial value. if the control depends on several other SELECT.select,
+        // it may take several updates before we get the right items, which is why all these precautions.
+        var v = e.getAttribute("value");
+        if (v) {
+          if (value == "") {
             e.value = v;
-            // we were able to apply our initial value
-            if (e.value == v) {
-              e.removeAttribute("value");
-            }
+          }
+          // the initial value is selected, so later fills keep the user's choice,
+          // even an option whose value is empty
+          if (e.value == v) {
+            e.removeAttribute("value");
           }
         }
 
