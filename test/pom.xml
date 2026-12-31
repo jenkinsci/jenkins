@@ -238,13 +238,13 @@ THE SOFTWARE.
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>credentials</artifactId>
-      <version>1527.v7e6fddefd489</version>
+      <version>1529.v0a_e9c32e06fe</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>junit</artifactId>
-      <version>1481.ve00b_f8b_438b_9</version>
+      <version>1482.vc2ec2cc6808e</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -381,7 +381,7 @@ THE SOFTWARE.
                 <artifactItem>
                   <groupId>io.jenkins.plugins</groupId>
                   <artifactId>design-library</artifactId>
-                  <version>510.vb_e6ee985332b_</version>
+                  <version>527.vf035523fec32</version>
                   <type>hpi</type>
                   <outputDirectory>${project.build.outputDirectory}/plugins</outputDirectory>
                   <destFileName>design-library.jpi</destFileName>

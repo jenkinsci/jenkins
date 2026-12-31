@@ -3149,13 +3149,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"commander@npm:^14.0.3":
-  version: 14.0.3
-  resolution: "commander@npm:14.0.3"
-  checksum: 10c0/755652564bbf56ff2ff083313912b326450d3f8d8c85f4b71416539c9a05c3c67dbd206821ca72635bf6b160e2afdefcb458e86b317827d5cb333b69ce7f1a24
-  languageName: node
-  linkType: hard
-
 "commander@npm:^15.1.0":
   version: 15.1.0
   resolution: "commander@npm:15.1.0"
@@ -4137,13 +4130,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"interpret@npm:^3.1.1":
-  version: 3.1.1
-  resolution: "interpret@npm:3.1.1"
-  checksum: 10c0/6f3c4d0aa6ec1b43a8862375588a249e3c917739895cbe67fe12f0a76260ea632af51e8e2431b50fbcd0145356dc28ca147be08dbe6a523739fd55c0f91dc2a5
-  languageName: node
-  linkType: hard
-
 "is-alphabetical@npm:^2.0.0":
   version: 2.0.1
   resolution: "is-alphabetical@npm:2.0.1"
@@ -4299,7 +4285,7 @@ __metadata:
     vite: "npm:^8.2.2"
     vitest: "npm:5.1.2"
     webpack: "npm:5.114.4"
-    webpack-cli: "npm:7.3.4"
+    webpack-cli: "npm:8.0.0"
     webpack-remove-empty-scripts: "npm:1.1.1"
   languageName: unknown
   linkType: soft
@@ -5955,13 +5941,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"rechoir@npm:^1.0.0":
-  version: 1.0.0
-  resolution: "rechoir@npm:1.0.0"
-  checksum: 10c0/ead38482b4017c51785d5826f9b79a56e2fb6021d4adbc2b13c6a8c748d59e5a45845972f2ce6ef412edd0722d8fa1bc17c77ca244525a97f2aebe51729dd947
-  languageName: node
-  linkType: hard
-
 "regenerate-unicode-properties@npm:^10.3.0":
   version: 10.3.0
   resolution: "regenerate-unicode-properties@npm:10.3.0"
@@ -6776,24 +6755,22 @@ __metadata:
   languageName: node
   linkType: hard
 
-"webpack-cli@npm:7.3.4":
-  version: 7.3.4
-  resolution: "webpack-cli@npm:7.3.4"
+"webpack-cli@npm:8.0.0":
+  version: 8.0.0
+  resolution: "webpack-cli@npm:8.0.0"
   dependencies:
     "@discoveryjs/json-ext": "npm:^1.1.0"
-    commander: "npm:^14.0.3"
+    commander: "npm:^15.1.0"
     envinfo: "npm:^7.21.0"
-    interpret: "npm:^3.1.1"
-    rechoir: "npm:^1.0.0"
     webpack-merge: "npm:^6.0.1"
   peerDependencies:
     "@bomb.sh/tab": ~0.0.22
     js-yaml: ^4.0.0 || ^5.0.0
     json5: ^2.2.3
     toml: ^3.0.0 || ^4.0.0 || ^5.0.0
-    webpack: ^5.101.0
+    webpack: ^5.112.0
     webpack-bundle-analyzer: ^4.0.0 || ^5.0.0
-    webpack-dev-server: ^5.0.0 || ^6.0.0
+    webpack-dev-server: ^6.2.0
   peerDependenciesMeta:
     "@bomb.sh/tab":
       optional: true
@@ -6809,7 +6786,7 @@ __metadata:
       optional: true
   bin:
     webpack-cli: bin/cli.js
-  checksum: 10c0/413bfe61a7545669a3347cbf913aaa10647b86dd018cc97dba8728d416ceca916cc87d9a56bd3b73756cdea442e76ba4dc702a984018d5c452c2843c14d7fc98
+  checksum: 10c0/fe81a56720696a8b13b696a3f9727b57b3f5eb1b7ebf13f72a929b198a745e85d9e8f3f1e1d6abde7c4e879c4fd0e047f32ece2f834920682fd8a3faacdb4ec7
   languageName: node
   linkType: hard
 
