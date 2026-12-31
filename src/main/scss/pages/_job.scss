@@ -255,6 +255,10 @@
         border-radius: 1px;
       }
     }
+
+    &:empty {
+      pointer-events: none;
+    }
   }
 
   // The first column fits its content, only giving up space (and wrapping)
