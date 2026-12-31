@@ -1023,13 +1023,13 @@ public final class FilePath implements SerializableOnlyOverRemoting {
 
             if (con instanceof HttpURLConnection httpCon) {
                 int responseCode = httpCon.getResponseCode();
-                if (responseCode == HttpURLConnection.HTTP_MOVED_PERM
-                        || responseCode == HttpURLConnection.HTTP_MOVED_TEMP) {
+                if (isRedirect(responseCode)) {
                     // follows redirect
                     if (maxRedirects > 0) {
                         String location = httpCon.getHeaderField("Location");
                         listener.getLogger().println("Following redirect " + archive.toExternalForm() + " -> " + location);
-                        return installIfNecessaryFrom(getUrlFactory().newURL(location), listener, message, maxRedirects - 1);
+                        String target = new URL(httpCon.getURL(), location).toExternalForm();
+                        return installIfNecessaryFrom(getUrlFactory().newURL(target), listener, message, maxRedirects - 1);
                     } else {
                         listener.getLogger().println("Skipping installation of " + archive + " to " + remote + " due to too many redirects.");
                         return false;
@@ -1097,6 +1097,13 @@ public final class FilePath implements SerializableOnlyOverRemoting {
         } catch (IOException e) {
             throw new IOException("Failed to install " + archive + " to " + remote, e);
         }
+    }
+
+    private static boolean isRedirect(int responseCode) {
+        return switch (responseCode) {
+            case HttpURLConnection.HTTP_MOVED_PERM, HttpURLConnection.HTTP_MOVED_TEMP, HttpURLConnection.HTTP_SEE_OTHER, 307, 308 -> true;
+            default -> false;
+        };
     }
 
     /* Return true if etag1 equals etag2 as defined by the etag specification
