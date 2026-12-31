@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -97,24 +98,42 @@ public abstract class AbstractAsyncNodeMonitorDescriptor<T> extends AbstractNode
             }
         }
 
-        final long now = System.currentTimeMillis();
-        final long end = now + getMonitoringTimeOut();
+        final long start = System.currentTimeMillis();
+        final long end = start + getMonitoringTimeOut();
 
         final Map<Computer, T> data = new HashMap<>();
+        final Map<Computer, Future<T>> pending = new HashMap<>();
 
         for (Map.Entry<Computer, Future<T>> e : futures.entrySet()) {
             Computer c = e.getKey();
-            Future<T> f = futures.get(c);
             data.put(c, null);  // sentinel value
 
-            if (f != null) {
-                try {
-                    data.put(c, f.get(Math.max(0, end - System.currentTimeMillis()), MILLISECONDS));
-                } catch (RuntimeException | TimeoutException | ExecutionException x) {
-                    error(c, x);
-                }
+            if (e.getValue() != null) {
+                pending.put(c, e.getValue());
             } else {
                 skipped.add(c);
+            }
+        }
+
+        // A response is only deserialized by Future#get, and some monitors use that moment as the time of its arrival.
+        // So do not wait for one agent after another, but process every response as soon as it is there.
+        while (!pending.isEmpty()) {
+            final long now = System.currentTimeMillis();
+            for (Iterator<Map.Entry<Computer, Future<T>>> it = pending.entrySet().iterator(); it.hasNext();) {
+                Map.Entry<Computer, Future<T>> e = it.next();
+                Future<T> f = e.getValue();
+                if (f.isDone() || now >= end) {
+                    it.remove();
+                    try {
+                        data.put(e.getKey(), f.get(0, MILLISECONDS));
+                    } catch (RuntimeException | TimeoutException | ExecutionException x) {
+                        error(e.getKey(), x);
+                    }
+                }
+            }
+            if (!pending.isEmpty()) {
+                // Check less often the longer it takes, which is still precise compared to the response time
+                Thread.sleep(Math.min(100, 1 + (now - start) / 20));
             }
         }
 
