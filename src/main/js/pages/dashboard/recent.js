@@ -1,3 +1,4 @@
+import { observeBuildColumns } from "@/pages/project/build-columns";
 import { rememberEntries, updateEntries } from "@/pages/project/build-entries";
 
 const REFRESH_INTERVAL = 5000;
@@ -121,6 +122,7 @@ export function initRecent(root, options = {}) {
       entryId: entry ? entry.getAttribute("page-entry-id") : null,
       sectionId: section ? section.dataset.section : null,
       href: focused.getAttribute("href"),
+      tooltip: focused.getAttribute("tooltip"),
       className: focused.className,
     };
   }
@@ -145,9 +147,10 @@ export function initRecent(root, options = {}) {
         );
     const replacement =
       container &&
-      Array.from(container.querySelectorAll("a, button")).find(
+      Array.from(container.querySelectorAll("a, button, [tabindex]")).find(
         (e) =>
           e.getAttribute("href") === control.href &&
+          e.getAttribute("tooltip") === control.tooltip &&
           e.className === control.className,
       );
     replacement?.focus({ preventScroll: true });
@@ -352,6 +355,11 @@ export function initRecent(root, options = {}) {
   root.querySelectorAll(BODY).forEach(rememberEntries);
   applyToggles();
   timeout = window.setTimeout(tick, interval);
+  // Lines up the decorator columns of the build rows, as in a job's build history.
+  // Without ResizeObserver (e.g. HtmlUnit) the columns keep their natural widths.
+  if (typeof ResizeObserver !== "undefined") {
+    observeBuildColumns(root);
+  }
   root.dashboardRecent = {
     refresh: () => refresh(),
     ready: Promise.resolve(),

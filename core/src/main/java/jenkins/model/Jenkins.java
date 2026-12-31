@@ -2270,7 +2270,8 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
      * This should be called when the assumptions behind label cache computation changes,
      * but we also call this periodically to self-heal any data out-of-sync issue.
      */
-    /*package*/ void trimLabels() {
+    @Restricted(NoExternalUse.class)
+    public void trimLabels() {
         trimLabels((Set) null);
     }
 
@@ -4213,8 +4214,13 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     public HttpResponse doToggleCollapse() throws ServletException, IOException {
         final StaplerRequest2 request = Stapler.getCurrentRequest2();
         final String paneId = request.getParameter("paneId");
+        // The state the page asks for, if any: setting it rather than toggling keeps pages open in several tabs in step
+        final String collapsed = request.getParameter("collapsed");
 
-        PaneStatusProperties.forCurrentUser().toggleCollapsed(paneId);
+        PaneStatusProperties panes = PaneStatusProperties.forCurrentUser();
+        if (collapsed == null || Boolean.parseBoolean(collapsed) != panes.isCollapsed(paneId)) {
+            panes.toggleCollapsed(paneId);
+        }
 
         return HttpResponses.forwardToPreviousPage();
     }

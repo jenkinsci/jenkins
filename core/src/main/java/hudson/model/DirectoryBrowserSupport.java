@@ -66,10 +66,12 @@ import jenkins.security.ResourceDomainConfiguration;
 import jenkins.security.ResourceDomainRootAction;
 import jenkins.security.csp.CspHeader;
 import jenkins.util.FileIconProvider;
+import jenkins.util.FileRenderer;
 import jenkins.util.SystemProperties;
 import jenkins.util.VirtualFile;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
+import org.apache.commons.io.input.BoundedInputStream;
 import org.jenkins.ui.symbol.Symbol;
 import org.jenkins.ui.symbol.SymbolRequest;
 import org.kohsuke.accmod.Restricted;
@@ -441,6 +443,34 @@ public final class DirectoryBrowserSupport implements HttpResponse {
             return;
         }
 
+        if (rest.equals(RENDER)) {
+            FileRenderer renderer = FileRenderer.of(baseFile.getName());
+            if (renderer == null) {
+                rsp.sendError(HttpServletResponse.SC_NOT_FOUND);
+            } else if (resourceToken != null) {
+                // untrusted content, like the file itself
+                rsp.sendRedirect(302, ResourceDomainRootAction.get().getRedirectUrl(resourceToken, req.getRestOfPath()));
+            } else if (baseFile.length() > RENDER_LIMIT) {
+                // rendered on the controller, so only files that are small enough
+                rsp.sendError(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+            } else {
+                // opened like a file that is served, so links are followed only as the options allow
+                InputStream opened;
+                try {
+                    opened = baseFile.open(getOpenOptions());
+                } catch (IOException ioe) {
+                    rsp.sendError(HttpServletResponse.SC_NOT_FOUND);
+                    return;
+                }
+                // never more than the limit, whatever the file grew to
+                try (InputStream in = BoundedInputStream.builder().setInputStream(opened).setMaxCount(RENDER_LIMIT).get()) {
+                    setFileCsp(req, rsp);
+                    renderer.render(baseFile.getName(), in, req, rsp);
+                }
+            }
+            return;
+        }
+
         URL external = baseFile.toExternalURL();
         if (external != null) {
             // or this URL could be emitted directly from dir.jelly
@@ -519,17 +549,7 @@ public final class DirectoryBrowserSupport implements HttpResponse {
                 // redirect to second domain
                 rsp.sendRedirect(302, ResourceDomainRootAction.get().getRedirectUrl(resourceToken, req.getRestOfPath()));
             } else {
-                if (!ResourceDomainConfiguration.isResourceRequest(req)) {
-                    // If we're serving this from the main domain, set CSP headers. These override the default CSP headers.
-                    String csp = SystemProperties.getString(CSP_PROPERTY_NAME, DEFAULT_CSP_VALUE);
-                    if (!csp.trim().isEmpty()) {
-                        // allow users to prevent sending this header by setting empty system property
-                        rsp.setHeader(CspHeader.ContentSecurityPolicy.getHeaderName(), csp);
-                    } else {
-                        // Clear the header value if configured by the user.
-                        rsp.setHeader(CspHeader.ContentSecurityPolicy.getHeaderName(), null);
-                    }
-                }
+                setFileCsp(req, rsp);
                 InputStream in;
                 try {
                     in = baseFile.open(getOpenOptions());
@@ -561,6 +581,32 @@ public final class DirectoryBrowserSupport implements HttpResponse {
             return true;
         }
         return FilePath.isIgnoreTmpDirs(openOptions) && TMPDIR_PATTERN.matcher(base).matches();
+    }
+
+    private static final String RENDER = "*render*";
+
+    /**
+     * The largest file that plugins render, in bytes. Rendering reads the file on the controller.
+     */
+    @Restricted(NoExternalUse.class)
+    @SuppressFBWarnings(value = "MS_SHOULD_BE_FINAL", justification = "Accessible via System Groovy Scripts")
+    public static long RENDER_LIMIT = SystemProperties.getLong(DirectoryBrowserSupport.class.getName() + ".renderLimit", 1024L * 1024);
+
+    /**
+     * Sets the Content-Security-Policy for files, which are untrusted, when they are served from the main domain.
+     */
+    private static void setFileCsp(StaplerRequest2 req, StaplerResponse2 rsp) {
+        if (!ResourceDomainConfiguration.isResourceRequest(req)) {
+            // If we're serving this from the main domain, set CSP headers. These override the default CSP headers.
+            String csp = SystemProperties.getString(CSP_PROPERTY_NAME, DEFAULT_CSP_VALUE);
+            if (!csp.trim().isEmpty()) {
+                // allow users to prevent sending this header by setting empty system property
+                rsp.setHeader(CspHeader.ContentSecurityPolicy.getHeaderName(), csp);
+            } else {
+                // Clear the header value if configured by the user.
+                rsp.setHeader(CspHeader.ContentSecurityPolicy.getHeaderName(), null);
+            }
+        }
     }
 
     private static final int SNIFF_BYTES = 8000;
@@ -595,7 +641,7 @@ public final class DirectoryBrowserSupport implements HttpResponse {
     /**
      * Actions that the last segment of a path asks for, such as {@code *view*}.
      */
-    private static final Set<String> FILE_ACTIONS = Set.of("*view*", "*fingerprint*", DOWNLOAD);
+    private static final Set<String> FILE_ACTIONS = Set.of("*view*", "*fingerprint*", DOWNLOAD, RENDER);
 
     /**
      * Whether a path asks for something other than a file or folder: a zip or plain listing from any segment,
@@ -677,6 +723,9 @@ public final class DirectoryBrowserSupport implements HttpResponse {
                 }
                 if (isBinaryType(name)) {
                     json.put("binary", true);
+                }
+                if (entry.size() <= RENDER_LIMIT && FileRenderer.of(name) != null) {
+                    json.put("render", true);
                 }
                 String icon = withIcons ? FileIconProvider.iconFor(name) : null;
                 // a symbol that isn't there is left out, so the file gets the generic icon

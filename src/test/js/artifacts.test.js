@@ -141,12 +141,13 @@ describe("artifacts page", () => {
         <div id="artifacts-error" hidden><button id="artifacts-retry"></button></div>
         <template id="artifacts-i18n" data-root="Artifacts" data-file="1 file" data-files="{0} files"
           data-results="{0} matching artifacts" data-results-shown="Showing {0} of {1}"
-          data-view="View" data-preview="Preview" data-preview-failed="Can’t preview" data-preview-truncated="First {0} of {1}" data-open="Open" data-download="Download" data-fingerprint="Fingerprint"></template>
+          data-view="View" data-preview="Preview" data-preview-failed="Can’t preview" data-preview-truncated="First {0} of {1}" data-open="Open" data-source="Show source" data-rendered="Show rendered" data-download="Download" data-fingerprint="Fingerprint"></template>
         <template data-icon="folder"><svg></svg></template>
         <template data-icon="file"><svg></svg></template>
         <template data-icon="view"><svg></svg></template>
         <template data-icon="download"><svg></svg></template>
         <template data-icon="open"><svg></svg></template>
+        <template data-icon="source"><svg></svg></template>
       </div>`;
   });
 
@@ -299,6 +300,96 @@ describe("artifacts page", () => {
     // an icon the server didn't send gets the generic one
     expect(three.shadowRoot).toBeNull();
     expect(three.innerHTML).toBe("<svg></svg>");
+  });
+
+  it("previews files that plugins render, and their source", async () => {
+    const fetch = vi.fn(() =>
+      response({
+        truncated: false,
+        limit: 10000,
+        entries: [{ path: "readme.md", size: 1, modified: 1, render: true }],
+      }),
+    );
+    window.dialog = { modal: vi.fn() };
+    await initArtifacts(document.getElementById("artifacts"), {
+      fetch,
+      lang: "en",
+    }).ready;
+
+    document.querySelector('a[data-preview="render"]').click();
+    const dialogBody = window.dialog.modal.mock.calls[0][0];
+    const frame = dialogBody.querySelector("iframe");
+    expect(frame.getAttribute("src")).toBe(
+      "/job/p/1/artifact/readme.md/*render*/",
+    );
+    expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
+    expect(frame.style.colorScheme).toBe("light");
+    const [source, open] = window.dialog.modal.mock.calls[0][1].titleActions;
+    expect(open.getAttribute("href")).toBe(
+      "/job/p/1/artifact/readme.md/*render*/",
+    );
+    expect(source.getAttribute("aria-label")).toBe("Show source");
+    expect(source.getAttribute("aria-pressed")).toBe("false");
+    // ready for its tooltip before the dialog shows it
+    expect(source.parentNode).not.toBeNull();
+    source.click();
+    expect(source.getAttribute("aria-pressed")).toBe("true");
+    expect(source.getAttribute("aria-label")).toBe("Show source");
+    expect(source.getAttribute("tooltip")).toBe("Show rendered");
+    expect(open.getAttribute("href")).toBe(
+      "/job/p/1/artifact/readme.md/*view*/",
+    );
+    expect(dialogBody.querySelector("iframe")).toBeNull();
+    expect(fetch).toHaveBeenLastCalledWith(
+      "/job/p/1/artifact/readme.md/*view*/",
+      expect.anything(),
+    );
+    source.click();
+    expect(dialogBody.querySelector("iframe")).not.toBeNull();
+  });
+
+  it("shows the source of the latest switch, whatever an earlier load does", async () => {
+    const views = [];
+    const fetch = vi.fn((url) => {
+      if (url.endsWith("*view*/")) {
+        return new Promise((resolve, reject) =>
+          views.push({ resolve, reject }),
+        );
+      }
+      return response({
+        truncated: false,
+        limit: 10000,
+        entries: [{ path: "readme.md", size: 1, modified: 1, render: true }],
+      });
+    });
+    window.dialog = { modal: vi.fn() };
+    await initArtifacts(document.getElementById("artifacts"), {
+      fetch,
+      lang: "en",
+    }).ready;
+
+    document.querySelector('a[data-preview="render"]').click();
+    const dialogBody = window.dialog.modal.mock.calls[0][0];
+    const [source] = window.dialog.modal.mock.calls[0][1].titleActions;
+    source.click();
+    source.click();
+    source.click();
+    expect(views.length).toBe(2);
+
+    views[0].reject(new Error("too late"));
+    await flush();
+    views[1].resolve(
+      new Response("# Notes", {
+        status: 206,
+        headers: { "Content-Range": "bytes 0-6/7" },
+      }),
+    );
+    await flush();
+    await flush();
+    expect(dialogBody.querySelector("pre").textContent).toBe("# Notes");
+    expect(
+      dialogBody.querySelector(".app-artifacts__preview-message"),
+    ).toBeNull();
   });
 
   it("says a folder is missing", async () => {

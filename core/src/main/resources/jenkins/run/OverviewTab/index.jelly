@@ -36,6 +36,8 @@ THE SOFTWARE.
 
     <t:editableDescription permission="${it.UPDATE}" hideButton="true" />
 
+    <l:annotations it="${it}" />
+
     <div class="app-build__grid">
       <j:forEach var="a" items="${it.runTabs}">
         <st:include page="widget.jelly" from="${a}" optional="true" it="${a}" />

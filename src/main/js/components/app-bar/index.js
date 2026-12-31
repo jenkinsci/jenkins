@@ -3,10 +3,24 @@ import Utils from "@/components/dropdowns/utils";
 import Templates from "@/components/dropdowns/templates";
 import { xmlEscape } from "@/util/security";
 
-/**
- * Generates inline actions and an overflow menu if necessary.
- */
+function registerBottomAppBarShadow(element) {
+  const observer = new IntersectionObserver(
+    ([entry]) =>
+      entry.target.classList.toggle(
+        "jenkins-bottom-app-bar__shadow--stuck",
+        entry.intersectionRatio < 1,
+      ),
+    {
+      threshold: [1],
+      root: element.closest("dialog"),
+    },
+  );
+
+  observer.observe(element);
+}
+
 function init() {
+  // Generates inline actions and an overflow menu if necessary
   behaviorShim.specify(
     "[data-type='auto-overflow']",
     "-dropdowns-",
@@ -38,6 +52,13 @@ function init() {
         behaviorShim.applySubtree(button, true);
       });
     },
+  );
+
+  behaviorShim.specify(
+    ".jenkins-bottom-app-bar__shadow",
+    "jenkins-bottom-app-bar__shadow",
+    0,
+    registerBottomAppBarShadow,
   );
 }
 

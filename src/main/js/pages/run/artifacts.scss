@@ -203,7 +203,7 @@
 }
 
 .app-artifacts__preview {
-  // Height of the text a file is shown in
+  // Height of the frame or text a file is shown in
   --app-artifacts-preview-height: calc(100vh - 15rem);
 
   display: flex;
@@ -238,6 +238,15 @@
     }
   }
 
+  &-frame {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    height: var(--app-artifacts-preview-height);
+    border: var(--jenkins-border);
+    border-radius: var(--form-input-border-radius);
+  }
+
   &-text {
     box-sizing: border-box;
     margin: 0;
@@ -257,6 +266,27 @@
   &-message {
     margin: 0.75rem 0 0;
     color: var(--text-color-secondary);
+  }
+
+  // A rendered page and its source take the same room, so switching doesn't resize the dialog
+  &--page {
+    .app-artifacts__preview-body {
+      display: flex;
+      flex-direction: column;
+      height: var(--app-artifacts-preview-height);
+    }
+
+    // The text shares the room with the note that it was cut short
+    .app-artifacts__preview-text {
+      flex: 1 1 auto;
+      min-height: 0;
+      max-height: none;
+    }
+
+    .app-artifacts__preview-frame {
+      flex: 1 1 auto;
+      height: auto;
+    }
   }
 }
 
