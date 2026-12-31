@@ -58,6 +58,8 @@ import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
 import org.htmlunit.Page;
 import org.htmlunit.WebResponse;
+import org.htmlunit.html.HtmlAnchor;
+import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.CaptureEnvironmentBuilder;
@@ -147,6 +149,31 @@ class AbstractBuildTest {
         FreeStyleBuild b = j.buildAndAssertSuccess(p);
         Page rsp = j.createWebClient().goTo(b.getUrl() + "/consoleText", "text/plain");
         assertThat(rsp.getWebResponse().getContentAsString(), containsString(out));
+    }
+
+    @Test
+    void consolePageHasBuildNowLink() throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        FreeStyleBuild build = j.buildAndAssertSuccess(project);
+
+        HtmlPage page = j.createWebClient().goTo(build.getUrl() + "console");
+        HtmlAnchor buildNow = page.getAnchorByText(project.getBuildNowText());
+
+        assertTrue(
+                buildNow.getHrefAttribute().endsWith(project.getUrl() + "build?delay=0sec"),
+                "Build Now should target the parent job's build endpoint");
+    }
+
+    @Test
+    void consolePageBuildNowLinkPreservesParameterizedJobFlow() throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        project.addProperty(new ParametersDefinitionProperty(new StringParameterDefinition("value", "default")));
+        FreeStyleBuild build = j.buildAndAssertSuccess(project);
+
+        HtmlPage page = j.createWebClient().goTo(build.getUrl() + "console");
+        HtmlAnchor buildNow = page.getAnchorByText(project.getBuildNowText());
+
+        assertEquals("true", buildNow.getAttribute("data-parameterized"));
     }
 
     private void assertCulprits(AbstractBuild<?, ?> b, String... expectedIds) throws IOException, SAXException {

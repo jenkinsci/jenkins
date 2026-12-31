@@ -26,10 +26,23 @@ THE SOFTWARE.
   Side panel for the build view.
 -->
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:p="/lib/hudson/project">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:p="/lib/hudson/project">
   <j:if test="${!newBuildPage}">
     <l:task contextMenu="false" href="${buildUrl.baseUrl}/" icon="symbol-details" title="${%Status}"/>
     <l:task href="${buildUrl.baseUrl}/changes" icon="symbol-changes" title="${%Changes}"/>
     <p:console-link/>
+    <j:if test="${it.parent.buildable}">
+      <st:adjunct includes="lib.hudson.project.configurable.configurable" />
+      <l:task
+        href="${rootURL}/${it.parent.url}build?delay=0sec"
+        icon="icon-clock icon-md"
+        permission="${it.parent.BUILD}"
+        post="${!it.parent.parameterized}"
+        data-callback="lib_hudson_project_configurable_build_now_callback"
+        data-build-failure="${%buildFailed}"
+        data-build-success="${%Build scheduled}"
+        data-parameterized="${it.parent.parameterized}"
+        title="${it.parent.buildNowText}"/>
+    </j:if>
   </j:if>
 </j:jelly>
