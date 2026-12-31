@@ -802,6 +802,18 @@ class FilePathTest {
         assertTrue(d.child("abc").exists());
     }
 
+    @Test
+    void installIfNecessaryDetectsZipByContent() throws Exception {
+        final FilePath d = new FilePath(temp);
+        final HttpURLConnection con = mock(HttpURLConnection.class);
+        final URL url = new URL(someUrlToZipFile(con), "download?job=build");
+        when(con.getResponseCode()).thenReturn(HttpURLConnection.HTTP_OK);
+        when(con.getInputStream()).thenReturn(someZippedContent());
+
+        assertTrue(d.installIfNecessaryFrom(url, null, "going ahead"));
+        assertTrue(d.child("abc").exists());
+    }
+
     @Issue("JENKINS-72469")
     @Test
     void installIfNecessaryWithoutLastModifiedStrongValidator() throws Exception {
