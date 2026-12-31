@@ -80,11 +80,22 @@ var handleFilter = function (e) {
 
 var debouncedFilter = debounce(handleFilter, 150);
 
-document.addEventListener("DOMContentLoaded", function () {
+function init() {
   var filterInput = document.getElementById("filter-box");
+  if (!filterInput) {
+    return;
+  }
+
   filterInput.addEventListener("input", function (e) {
     debouncedFilter(e);
     filterInput.parentElement.classList.add("jenkins-search--loading");
+  });
+
+  const pluginsTable = document.getElementById("plugins");
+  pluginsTable?.addEventListener("change", (event) => {
+    if (event.target.matches?.("input[type='checkbox']")) {
+      updateInstallButtonState();
+    }
   });
 
   applyFilter(filterInput.value);
@@ -101,30 +112,29 @@ document.addEventListener("DOMContentLoaded", function () {
       notificationBar.ERROR,
     );
   }
-});
+}
+
+document.addEventListener("DOMContentLoaded", init);
 
 function updateInstallButtonState() {
   // Enable/disable the 'Install' button depending on if any plugins are checked
-  const anyCheckboxesSelected = () => {
-    return (
-      document.querySelectorAll("input[type='checkbox']:checked").length > 0
-    );
-  };
   const installButton = document.querySelector("#button-install");
   const installAfterRestartButton = document.querySelector(
     "#button-install-after-restart",
   );
-  if (!anyCheckboxesSelected()) {
-    installButton.disabled = true;
-    installAfterRestartButton.disabled = true;
+  if (!installButton && !installAfterRestartButton) {
+    return;
   }
-  const checkboxes = document.querySelectorAll("input[type='checkbox']");
-  checkboxes.forEach((checkbox) => {
-    checkbox.addEventListener("click", () => {
-      setTimeout(() => {
-        installButton.disabled = !anyCheckboxesSelected();
-        installAfterRestartButton.disabled = !anyCheckboxesSelected();
-      });
-    });
-  });
+
+  const disabled =
+    document.querySelectorAll("#plugins input[type='checkbox']:checked")
+      .length === 0;
+  if (installButton) {
+    installButton.disabled = disabled;
+  }
+  if (installAfterRestartButton) {
+    installAfterRestartButton.disabled = disabled;
+  }
 }
+
+export { applyFilter, init, updateInstallButtonState };
