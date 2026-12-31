@@ -39,7 +39,10 @@ THE SOFTWARE.
     <j:when test="${attrs.banner}">
       <div class="jenkins-alert jenkins-alert-warning app-disabled-banner" id="disabled-banner">
         <l:icon src="symbol-status-disabled" />
-        <strong class="app-disabled-banner__title">${%This project is currently disabled}</strong>
+        <div class="app-disabled-banner__text">
+          <strong class="app-disabled-banner__title">${%This project is currently disabled}</strong>
+          <p:disabledReasons />
+        </div>
         <l:hasPermission permission="${it.CONFIGURE}">
           <st:adjunct includes="lib.hudson.project.makeDisabled-banner" />
           <form method="post" id="enable-project" action="${rootURL}/${it.url}enable">
@@ -55,6 +58,7 @@ THE SOFTWARE.
           <l:hasPermission permission="${it.CONFIGURE}">
             <f:submit value="${%Enable}" />
           </l:hasPermission>
+          <p:disabledReasons />
         </form>
       </div>
     </j:when>
