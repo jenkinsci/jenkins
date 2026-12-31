@@ -27,6 +27,7 @@ package hudson.model;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.EnvVars;
 import java.util.Locale;
+import java.util.Objects;
 import jenkins.model.Jenkins;
 import jenkins.util.SystemProperties;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -124,7 +125,8 @@ public class RunParameterValue extends ParameterValue {
         // if run is null, default to the standard '#1' display name format
         env.put(name + "_NAME",  null == run ? "#" + getNumber() : run.getDisplayName());  // since 1.504
 
-        String buildResult = null == run || null == run.getResult() ? "UNKNOWN" : run.getResult().toString();
+        Result result = null == run ? null : run.getResult();
+        String buildResult = null == result ? "UNKNOWN" : result.toString();
         env.put(name + "_RESULT",  buildResult);  // since 1.517
 
         env.put(name.toUpperCase(Locale.ENGLISH), value); // backward compatibility pre 1.345
@@ -134,6 +136,23 @@ public class RunParameterValue extends ParameterValue {
     @Override
     public String toString() {
         return "(RunParameterValue) " + getName() + "='" + getRunId() + "'";
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!super.equals(obj)) {
+            return false;
+        }
+        RunParameterValue other = (RunParameterValue) obj;
+        return Objects.equals(runId, other.runId);
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * super.hashCode() + Objects.hashCode(runId);
     }
 
     @Override public String getShortDescription() {

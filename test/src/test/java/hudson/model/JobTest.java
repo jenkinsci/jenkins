@@ -48,11 +48,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
 import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.MessageFormat;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -63,12 +65,15 @@ import jenkins.model.ProjectNamingStrategy;
 import jenkins.model.Tab;
 import jenkins.model.TransientActionFactory;
 import org.hamcrest.Matchers;
+import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.TextPage;
 import org.htmlunit.WebAssert;
+import org.htmlunit.WebRequest;
+import org.htmlunit.WebResponse;
 import org.htmlunit.html.HtmlForm;
-import org.htmlunit.html.HtmlFormUtil;
 import org.htmlunit.html.HtmlPage;
+import org.htmlunit.util.NameValuePair;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -533,10 +538,10 @@ class JobTest {
         Page p = wc.goTo("job/testJob/config.xml", "application/xml");
         assertEquals(HttpURLConnection.HTTP_OK, p.getWebResponse().getStatusCode(), "Retrieving config.xml should be ok");
 
-        // This page is a simple form to POST to /job/testJob/config.xml
-        // But it posts invalid data so we expect 500 if we have permission, 403 if not
-        HtmlPage page = wc.goTo("userContent/post.html");
-        p = HtmlFormUtil.submit(page.getForms().getFirst());
+        // POST invalid data to /job/testJob/config.xml, so we expect 500 if we have permission, 403 if not
+        WebRequest post = new WebRequest(new URL(wc.getContextPath() + "job/testJob/config.xml"), HttpMethod.POST);
+        post.setRequestParameters(List.of(new NameValuePair("this_will", "fail")));
+        p = wc.getPage(post);
         assertEquals(status, p.getWebResponse().getStatusCode(), msg);
 
         p = wc.goTo("logout");
@@ -566,6 +571,19 @@ class JobTest {
         assertEquals("description", ((TextPage) wc.goTo("job/project/description", "text/plain")).getContent());
         project.setDescription(null);
         assertEquals("", ((TextPage) wc.goTo("job/project/description", "text/plain")).getContent());
+    }
+
+    @Issue("27800")
+    @Test
+    void setDescriptionViaPostReturnsNoContent() throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject("project");
+        JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
+        WebRequest req = new WebRequest(new URL(j.getURL(), project.getUrl() + "description"), HttpMethod.POST);
+        req.setRequestParameters(List.of(new NameValuePair("description", "Updated description")));
+        WebResponse response = wc.loadWebResponse(wc.addCrumb(req));
+        assertEquals(HttpURLConnection.HTTP_NO_CONTENT, response.getStatusCode());
+        assertEquals("", response.getContentAsString());
+        assertEquals("Updated description", project.getDescription());
     }
 
     @Test
@@ -768,8 +786,9 @@ class JobTest {
 
         var response = project.getJobTabs();
 
-        assertThat(response, hasSize(1));
-        assertThat(response.getFirst().getDisplayName(), equalTo("Test"));
+        assertThat(response, hasSize(2));
+        assertThat(response.get(0).getDisplayName(), equalTo("Overview"));
+        assertThat(response.get(1).getDisplayName(), equalTo("Test"));
     }
 
     /**

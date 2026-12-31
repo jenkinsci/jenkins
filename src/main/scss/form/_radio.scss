@@ -100,7 +100,7 @@ $jenkins-radio-glow-size: 0.5rem;
       width: $jenkins-radio-size;
       height: $jenkins-radio-size;
       border-radius: 50%;
-      background: var(--input-color);
+      background: var(--elevation-2-background);
       box-shadow:
         0 0 0 $jenkins-radio-glow-size transparent,
         inset 0 0 0 $jenkins-radio-border-size var(--input-border);
