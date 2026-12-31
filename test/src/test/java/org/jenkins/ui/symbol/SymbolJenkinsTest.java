@@ -15,7 +15,7 @@ class SymbolJenkinsTest {
 
     @RegisterExtension
     private final RealJenkinsExtension rjr = new RealJenkinsExtension()
-            .addPlugins("plugins/design-library.jpi", "plugins/prism-api.jpi", "plugins/bootstrap5-api.jpi");
+            .addPlugins("plugins/design-library.jpi", "plugins/prism-api.jpi", "plugins/bootstrap5-api.jpi", "plugins/jackson3-api.jpi");
 
     @Test
     @Issue("JENKINS-73243")
