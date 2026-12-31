@@ -65,6 +65,12 @@ import org.xml.sax.SAXException;
  */
 public abstract class ItemGroupMixIn {
     /**
+     * Set while an item's {@link Item#onCopiedFrom(Item)} callback is running on this thread,
+     * during which nested copies are performed as part of copying that item (e.g. folder children).
+     */
+    private static final ThreadLocal<Boolean> COPYING_CHILDREN = new ThreadLocal<>();
+
+    /**
      * {@link ItemGroup} for which we are working.
      */
     private final ItemGroup parent;
@@ -73,6 +79,14 @@ public abstract class ItemGroupMixIn {
     protected ItemGroupMixIn(ItemGroup parent, AccessControlled acl) {
         this.parent = parent;
         this.acl = acl;
+    }
+
+    /**
+     * Returns true when the current thread is copying items as part of copying their parent,
+     * for example the children of a copied folder, rather than from a direct copy request.
+     */
+    static boolean isCopyingChildren() {
+        return Boolean.TRUE.equals(COPYING_CHILDREN.get());
     }
 
     /*
@@ -264,7 +278,17 @@ public abstract class ItemGroupMixIn {
         // reload from the new config
         final File rootDir = result.getRootDir();
         result = Items.callWhileUpdatingByXml(() -> (T) Items.load(parent, rootDir));
-        result.onCopiedFrom(src);
+        Boolean previousCopyingChildren = COPYING_CHILDREN.get();
+        COPYING_CHILDREN.set(Boolean.TRUE);
+        try {
+            result.onCopiedFrom(src);
+        } finally {
+            if (previousCopyingChildren == null) {
+                COPYING_CHILDREN.remove();
+            } else {
+                COPYING_CHILDREN.set(previousCopyingChildren);
+            }
+        }
 
         add(result);
         ItemListener.fireOnCopied(src, result);
