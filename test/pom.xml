@@ -402,6 +402,14 @@ THE SOFTWARE.
                   <outputDirectory>${project.build.outputDirectory}/plugins</outputDirectory>
                   <destFileName>bootstrap5-api.jpi</destFileName>
                 </artifactItem>
+                <artifactItem>
+                  <groupId>io.jenkins.plugins</groupId>
+                  <artifactId>jackson3-api</artifactId>
+                  <version>3.3.1-111.v6000059532de</version>
+                  <type>hpi</type>
+                  <outputDirectory>${project.build.outputDirectory}/plugins</outputDirectory>
+                  <destFileName>jackson3-api.jpi</destFileName>
+                </artifactItem>
               </artifactItems>
             </configuration>
           </execution>
