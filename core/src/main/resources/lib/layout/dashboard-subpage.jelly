@@ -96,6 +96,10 @@ THE SOFTWARE.
                               <j:if test="${choice.personal()}">
                                 <span class="app-dashboard-pin-views__note">${%Only you}</span>
                               </j:if>
+                              <j:set var="choiceFolder" value="${choice.folder()}" />
+                              <j:if test="${choiceFolder != null}">
+                                <span class="app-dashboard-pin-views__note">${choiceFolder}</span>
+                              </j:if>
                               <j:if test="${choice.byDefault() and choice.pinned()}">
                                 <span class="app-dashboard-pin-views__note">${%Pinned by default}</span>
                               </j:if>

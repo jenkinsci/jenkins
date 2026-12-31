@@ -41,11 +41,11 @@ import hudson.model.userproperty.UserPropertyCategory;
 import hudson.util.ListBoxModel;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import jenkins.model.Jenkins;
 import jenkins.model.Tab;
 import net.sf.json.JSONObject;
@@ -89,7 +89,7 @@ public class DashboardUserProperty extends UserProperty {
     private int itemsPerPage;
 
     /**
-     * The views the root dashboard shows as tabs, in order, as {@linkplain ViewTab#keyOf(hudson.model.View) keys}.
+     * The views the root dashboard shows as tabs, in order, as {@linkplain ViewTab#keyOf(hudson.model.View, boolean) keys}.
      * Views that no longer exist, or that the user can no longer see, are left out of the tabs.
      */
     private List<String> pinnedViews;
@@ -193,21 +193,62 @@ public class DashboardUserProperty extends UserProperty {
     }
 
     /**
-     * Keeps the user's choice for a view that was renamed.
+     * Keeps the user's choices for views that were renamed.
      *
+     * @param renaming the new key of a view, given its key, which is the same for a view that was not renamed
      * @return whether they had made one
      */
-    boolean renameView(@NonNull String oldKey, @NonNull String newKey) {
-        List<String> pinned = new ArrayList<>(getPinnedViews());
-        List<String> unpinned = new ArrayList<>(getUnpinnedViews());
-        List<String> byDefault = new ArrayList<>(getDefaultViews());
-        boolean changed = Collections.replaceAll(pinned, oldKey, newKey)
-                | Collections.replaceAll(unpinned, oldKey, newKey)
-                | Collections.replaceAll(byDefault, oldKey, newKey);
+    boolean renameViews(@NonNull UnaryOperator<String> renaming) {
+        List<String> pinned = getPinnedViews().stream().map(renaming).toList();
+        List<String> unpinned = getUnpinnedViews().stream().map(renaming).toList();
+        List<String> byDefault = getDefaultViews().stream().map(renaming).toList();
+        boolean changed = !pinned.equals(getPinnedViews()) || !unpinned.equals(getUnpinnedViews())
+                || !byDefault.equals(getDefaultViews());
         setPinnedViews(pinned);
         setUnpinnedViews(unpinned);
         setDefaultViews(byDefault);
         return changed;
+    }
+
+    /**
+     * Pins a view of Jenkins or of a folder to the root dashboard of the current user, after the views they pinned, or
+     * unpins it.
+     */
+    static void pin(@NonNull View view, boolean pin) throws IOException {
+        User user = User.current();
+        if (user == null) {
+            return;
+        }
+        DashboardUserProperty property = user.getProperty(DashboardUserProperty.class);
+        if (property == null) {
+            property = new DashboardUserProperty();
+        }
+        property.pin(ViewTab.keyOf(view, false), pin,
+                PinnedByDefaultViewProperty.isPinnedFor(view, Jenkins.getAuthentication2()));
+        // Also saves the user
+        user.addProperty(property);
+    }
+
+    /**
+     * Pins one view, after the others, or unpins it.
+     *
+     * @param byDefault whether the view is pinned by default for the user, so that unpinning it is remembered
+     */
+    private void pin(@NonNull String key, boolean pin, boolean byDefault) {
+        List<String> pinned = new ArrayList<>(getPinnedViews());
+        List<String> unpinned = new ArrayList<>(getUnpinnedViews());
+        List<String> kept = new ArrayList<>(getDefaultViews());
+        pinned.remove(key);
+        unpinned.remove(key);
+        kept.remove(key);
+        if (pin) {
+            pinned.add(key);
+        } else if (byDefault) {
+            unpinned.add(key);
+        }
+        setPinnedViews(pinned);
+        setUnpinnedViews(unpinned);
+        setDefaultViews(kept);
     }
 
     /**

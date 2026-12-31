@@ -62,7 +62,8 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 /**
  * A view that the current user pinned to the root {@link Dashboard}, so that the views they use are one click away
  * without every user seeing every view, or that is {@linkplain PinnedByDefaultViewProperty pinned for them by default}.
- * Their choices are kept in {@link DashboardUserProperty}.
+ * It is a view of Jenkins, one of the user's own, or a view of a folder, or of another item with views. Their choices
+ * are kept in {@link DashboardUserProperty}.
  *
  * <p>A view that only lists items, such as a {@link ListView}, is listed on the dashboard like {@link AllTab}. Any
  * other view, such as one from a plugin with a page of its own, links to that page instead, as listing its items
@@ -76,6 +77,13 @@ public final class ViewTab extends ItemListTab {
      * {@code /}, so it cannot clash with the key of a view of Jenkins, which is its name.
      */
     static final String MY_VIEWS_PREFIX = "my-views/";
+
+    /**
+     * The prefix of the key of a view of a folder, or of another item with views, which is followed by the full name of
+     * the item, {@code /}, and the name of the view. Neither item names nor view names can contain {@code :}, so it
+     * cannot clash with the other keys.
+     */
+    static final String FOLDER_PREFIX = "folder:";
 
     private final @NonNull View view;
     private final boolean personal;
@@ -91,7 +99,7 @@ public final class ViewTab extends ItemListTab {
     }
 
     /**
-     * Whether this is one of the user's own views, rather than one of Jenkins.
+     * Whether this is one of the user's own views, rather than one of Jenkins or of a folder.
      */
     public boolean isPersonal() {
         return personal;
@@ -114,11 +122,22 @@ public final class ViewTab extends ItemListTab {
      */
     @Override
     public String getUrlName() {
-        return urlNameOf(view.getViewName(), personal);
+        return urlNameOf(keyOf(view, personal));
     }
 
-    private static @NonNull String urlNameOf(@NonNull String viewName, boolean personal) {
-        return (personal ? "my-view-" : "view-") + Util.rawEncode(viewName);
+    /**
+     * The URL token of the tab of the view with a {@linkplain #keyOf(View, boolean) key}. The {@code /} of the key of a
+     * view of a folder becomes {@code !}, which names cannot contain either, so that the token stays one segment of the
+     * URL without being encoded.
+     */
+    static @NonNull String urlNameOf(@NonNull String key) {
+        if (key.startsWith(MY_VIEWS_PREFIX)) {
+            return "my-view-" + Util.rawEncode(key.substring(MY_VIEWS_PREFIX.length()));
+        }
+        if (key.startsWith(FOLDER_PREFIX)) {
+            return "folder-view-" + Util.rawEncode(key.substring(FOLDER_PREFIX.length()).replace('/', '!'));
+        }
+        return "view-" + Util.rawEncode(key);
     }
 
     /**
@@ -172,7 +191,35 @@ public final class ViewTab extends ItemListTab {
      * The key of a view in {@link DashboardUserProperty#getPinnedViews()}.
      */
     static @NonNull String keyOf(@NonNull View view, boolean personal) {
-        return personal ? MY_VIEWS_PREFIX + view.getViewName() : view.getViewName();
+        if (personal) {
+            return MY_VIEWS_PREFIX + view.getViewName();
+        }
+        return view.getOwner() instanceof Item item ? folderKeyOf(item, view.getViewName()) : view.getViewName();
+    }
+
+    private static @NonNull String folderKeyOf(@NonNull Item item, @NonNull String viewName) {
+        return FOLDER_PREFIX + item.getFullName() + '/' + viewName;
+    }
+
+    /**
+     * The view of a folder, or of another item with views, with a {@linkplain #keyOf(View, boolean) key}.
+     *
+     * @return the view, or {@code null} if the key is not one of a view of a folder, the view no longer exists, or the
+     *     current user cannot see the folder
+     */
+    static @CheckForNull View folderViewOf(@NonNull String key) {
+        int slash = key.lastIndexOf('/');
+        if (!key.startsWith(FOLDER_PREFIX) || slash < FOLDER_PREFIX.length()) {
+            return null;
+        }
+        String viewName = key.substring(slash + 1);
+        if (Jenkins.get().getItemByFullName(key.substring(FOLDER_PREFIX.length(), slash)) instanceof ViewGroup group) {
+            View view = group.getView(viewName);
+            if (view != null && view.getOwner() == group && view.getViewName().equals(viewName)) {
+                return view;
+            }
+        }
+        return null;
     }
 
     /**
@@ -197,8 +244,8 @@ public final class ViewTab extends ItemListTab {
     }
 
     /**
-     * Keeps a renamed view pinned, or unpinned, and the tab to open on: for every user if it is a view of Jenkins, and
-     * for its owner if it is one of theirs. Views elsewhere cannot be pinned.
+     * Keeps a renamed view pinned, or unpinned, and the tab to open on: for every user if it is a view of Jenkins or of
+     * a folder, and for its owner if it is one of theirs. Views elsewhere cannot be pinned.
      *
      * <p>The user who renamed the view is updated straight away, so that saving it goes back to its tab. Everyone else
      * is updated in the background, as that loads every user; until then, or if it fails, a view they pinned falls back
@@ -207,39 +254,110 @@ public final class ViewTab extends ItemListTab {
     @Restricted(NoExternalUse.class)
     public static void onRenamed(@NonNull View view, @NonNull String oldName) {
         User current = User.current();
-        if (view.getOwner() == Jenkins.get()) {
+        ViewGroup owner = view.getOwner();
+        if (owner == Jenkins.get() || owner instanceof Item) {
+            Rename rename = new Rename(owner instanceof Item item ? folderKeyOf(item, oldName) : oldName,
+                    keyOf(view, false), false);
             if (current != null) {
-                onRenamed(current, view, oldName, false);
+                rename(current, List.of(rename));
             }
-            String renamer = current == null ? null : current.getId();
-            Timer.get().submit(() -> {
-                for (User user : User.getAll()) {
-                    if (user.getId().equals(renamer)) {
-                        continue;
-                    }
-                    try {
-                        onRenamed(user, view, oldName, false);
-                    } catch (RuntimeException e) {
-                        LOGGER.log(Level.WARNING, "Failed to update the preferences of " + user.getId()
-                                + " for the renamed view " + view.getViewName(), e);
-                    }
-                }
-            });
-        } else if (current != null && view.getOwner() == current.getProperty(MyViewsProperty.class)) {
-            onRenamed(current, view, oldName, true);
+            renameInBackground(rename);
+        } else if (current != null && owner == current.getProperty(MyViewsProperty.class)) {
+            rename(current, List.of(new Rename(MY_VIEWS_PREFIX + oldName, keyOf(view, true), false)));
         }
     }
 
-    private static void onRenamed(@NonNull User user, @NonNull View view, @NonNull String oldName, boolean personal) {
+    /**
+     * Keeps the views of a folder that moved or was renamed, and of the folders in it, pinned, or unpinned, and the tab
+     * to open on, for every user, in the background.
+     */
+    static void onMoved(@NonNull String oldFullName, @NonNull String newFullName) {
+        renameInBackground(new Rename(FOLDER_PREFIX + oldFullName + '/', FOLDER_PREFIX + newFullName + '/', true));
+    }
+
+    /**
+     * A change of the key of a view, or with {@code prefix}, of the keys of the views of a folder and of the folders in
+     * it. It applies to URL tokens as well as to keys, as a token encodes a key one character at a time.
+     */
+    private record Rename(@NonNull String from, @NonNull String to, boolean prefix) {
+
+        @NonNull String apply(@NonNull String key) {
+            return apply(key, from, to);
+        }
+
+        @NonNull String applyToUrlName(@NonNull String urlName) {
+            return apply(urlName, urlNameOf(from), urlNameOf(to));
+        }
+
+        private @NonNull String apply(@NonNull String value, @NonNull String from, @NonNull String to) {
+            if (prefix) {
+                return value.startsWith(from) ? to + value.substring(from.length()) : value;
+            }
+            return value.equals(from) ? to : value;
+        }
+    }
+
+    /**
+     * The renames still to apply to every user, or {@code null} if none are waiting. A folder that moves reports each
+     * folder in it as well, so they are applied together, in order, going through the users once.
+     */
+    private static List<Rename> pendingRenames;
+
+    private static final Object PENDING_RENAMES = new Object();
+
+    /**
+     * Held while renames are applied, so that a later batch does not update the same users at the same time.
+     */
+    private static final Object APPLYING_RENAMES = new Object();
+
+    private static void renameInBackground(@NonNull Rename rename) {
+        synchronized (PENDING_RENAMES) {
+            if (pendingRenames != null) {
+                pendingRenames.add(rename);
+                return;
+            }
+            pendingRenames = new ArrayList<>(List.of(rename));
+        }
+        Timer.get().submit(() -> {
+            synchronized (APPLYING_RENAMES) {
+                List<Rename> renames;
+                synchronized (PENDING_RENAMES) {
+                    renames = pendingRenames;
+                    pendingRenames = null;
+                }
+                for (User user : User.getAll()) {
+                    try {
+                        rename(user, renames);
+                    } catch (RuntimeException e) {
+                        LOGGER.log(Level.WARNING, "Failed to update the preferences of " + user.getId()
+                                + " for renamed views", e);
+                    }
+                }
+            }
+        });
+    }
+
+    private static void rename(@NonNull User user, @NonNull List<Rename> renames) {
         DashboardUserProperty preferences = user.getProperty(DashboardUserProperty.class);
         if (preferences == null) {
             return;
         }
-        String oldKey = personal ? MY_VIEWS_PREFIX + oldName : oldName;
-        boolean changed = preferences.renameView(oldKey, keyOf(view, personal));
-        if (urlNameOf(oldName, personal).equals(preferences.getDefaultTab())) {
-            preferences.setDefaultTab(urlNameOf(view.getViewName(), personal));
-            changed = true;
+        boolean changed = preferences.renameViews(key -> {
+            for (Rename rename : renames) {
+                key = rename.apply(key);
+            }
+            return key;
+        });
+        String defaultTab = preferences.getDefaultTab();
+        if (defaultTab != null) {
+            String renamedTab = defaultTab;
+            for (Rename rename : renames) {
+                renamedTab = rename.applyToUrlName(renamedTab);
+            }
+            if (!renamedTab.equals(defaultTab)) {
+                preferences.setDefaultTab(renamedTab);
+                changed = true;
+            }
         }
         if (!changed) {
             return;
@@ -247,8 +365,7 @@ public final class ViewTab extends ItemListTab {
         try {
             user.save();
         } catch (IOException e) {
-            LOGGER.log(Level.WARNING, "Failed to update the preferences of " + user.getId() + " for the renamed view "
-                    + view.getViewName(), e);
+            LOGGER.log(Level.WARNING, "Failed to update the preferences of " + user.getId() + " for renamed views", e);
         }
     }
 
@@ -344,8 +461,11 @@ public final class ViewTab extends ItemListTab {
     }
 
     /**
-     * The views a user can pin, by key: the views of Jenkins, then their own views, each in their usual order, leaving
-     * out "All" views, which list the same items as {@link AllTab}, and those the current user cannot see.
+     * The views a user can pin, by key: the views of Jenkins, then views of folders, then their own views, leaving out
+     * "All" views, which list the same items as {@link AllTab}, and those the current user cannot see. The views of
+     * Jenkins and their own views are in their usual order. Of the views of folders, as there can be many, only those
+     * the user pinned or unpinned, in that order, and those {@linkplain PinnedFolderViews pinned by default} are looked
+     * at.
      *
      * @param wanted which views to look at, given the view and its key, before checking that the current user can see
      *     them
@@ -355,6 +475,21 @@ public final class ViewTab extends ItemListTab {
         Map<String, Choice> choices = new LinkedHashMap<>();
         Authentication authentication = authenticationOf(user);
         add(choices, Jenkins.get().getViews(), false, authentication, wanted);
+        DashboardUserProperty preferences = user == null ? null : user.getProperty(DashboardUserProperty.class);
+        Set<String> folderKeys = new LinkedHashSet<>();
+        if (preferences != null) {
+            preferences.getPinnedViews().stream().filter(key -> key.startsWith(FOLDER_PREFIX)).forEach(folderKeys::add);
+            preferences.getUnpinnedViews().stream().filter(key -> key.startsWith(FOLDER_PREFIX)).forEach(folderKeys::add);
+        }
+        folderKeys.addAll(PinnedFolderViews.keys());
+        List<View> folderViews = new ArrayList<>();
+        for (String key : folderKeys) {
+            View view = folderViewOf(key);
+            if (view != null) {
+                folderViews.add(view);
+            }
+        }
+        add(choices, folderViews, false, authentication, wanted);
         MyViewsProperty myViews = user == null ? null : user.getProperty(MyViewsProperty.class);
         if (myViews != null) {
             add(choices, myViews.getViews(), true, authentication, wanted);
@@ -393,6 +528,13 @@ public final class ViewTab extends ItemListTab {
     }
 
     /**
+     * Whether a view is pinned for the current user.
+     */
+    static boolean isPinnedForCurrentUser(@NonNull View view) {
+        return pinned(User.current()).stream().anyMatch(choice -> choice.view() == view);
+    }
+
+    /**
      * The views the current user can pin, for them to choose from: those that are pinned first, in the order of their
      * tabs, then the others.
      */
@@ -422,6 +564,14 @@ public final class ViewTab extends ItemListTab {
 
         public @NonNull String key() {
             return keyOf(view, personal);
+        }
+
+        /**
+         * The full display name of the folder, or other item, that the view is of, if it is not a view of Jenkins or one
+         * of the user's own.
+         */
+        public @CheckForNull String folder() {
+            return view.getOwner() instanceof Item item ? item.getFullDisplayName() : null;
         }
 
         /**

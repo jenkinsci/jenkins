@@ -242,7 +242,7 @@ public class PinnedByDefaultViewPropertyTest {
     }
 
     @Test
-    void onlyForTheViewsThatEveryoneCanPin() throws Exception {
+    void onlyForTheViewsOfJenkinsAndOfFolders() throws Exception {
         MockFolder folder = j.createFolder("folder");
         ListView inFolder = new ListView("one", folder);
         folder.addView(inFolder);
@@ -250,7 +250,8 @@ public class PinnedByDefaultViewPropertyTest {
         PinnedByDefaultViewProperty.DescriptorImpl descriptor =
                 j.jenkins.getDescriptorByType(PinnedByDefaultViewProperty.DescriptorImpl.class);
         assertThat(j.jenkins.getView("one").getApplicablePropertyDescriptors(), hasItem(descriptor));
-        for (View view : List.of(j.jenkins.getView("all"), inFolder, mine)) {
+        assertThat(inFolder.getApplicablePropertyDescriptors(), hasItem(descriptor));
+        for (View view : List.of(j.jenkins.getView("all"), mine)) {
             assertThat(view.getApplicablePropertyDescriptors(), not(hasItem(descriptor)));
         }
     }

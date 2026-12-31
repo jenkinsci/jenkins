@@ -30,6 +30,7 @@ import hudson.Extension;
 import hudson.model.AllView;
 import hudson.model.Descriptor;
 import hudson.model.DescriptorVisibilityFilter;
+import hudson.model.Item;
 import hudson.model.View;
 import hudson.model.ViewProperty;
 import hudson.model.ViewPropertyDescriptor;
@@ -45,7 +46,8 @@ import org.kohsuke.stapler.StaplerRequest2;
 import org.springframework.security.core.Authentication;
 
 /**
- * Pins a view of Jenkins to the root {@link Dashboard} of everyone in a {@link ViewAudience}, until they unpin it.
+ * Pins a view of Jenkins, or of a folder, to the root {@link Dashboard} of everyone in a {@link ViewAudience} who can
+ * see it, until they unpin it.
  */
 @Restricted(NoExternalUse.class)
 public final class PinnedByDefaultViewProperty extends ViewProperty {
@@ -73,11 +75,11 @@ public final class PinnedByDefaultViewProperty extends ViewProperty {
     }
 
     /**
-     * Whether a view can be pinned by default: only views that everyone can pin, not those of folders or users, nor
-     * "All" views.
+     * Whether a view can be pinned by default: views of Jenkins and of folders, or of other items with views, which
+     * anyone who can see them can pin, not those of users, nor "All" views.
      */
     static boolean isApplicable(@NonNull View view) {
-        return view.getOwner() == Jenkins.get() && !(view instanceof AllView);
+        return (view.getOwner() == Jenkins.get() || view.getOwner() instanceof Item) && !(view instanceof AllView);
     }
 
     /**
