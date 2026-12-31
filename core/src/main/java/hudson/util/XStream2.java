@@ -79,8 +79,10 @@ import hudson.util.xstream.ImmutableSetConverter;
 import hudson.util.xstream.ImmutableSortedSetConverter;
 import hudson.util.xstream.MapperDelegate;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.io.Reader;
 import java.io.Writer;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -94,8 +96,13 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLOutputFactory;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+import javax.xml.transform.Source;
+import javax.xml.transform.stream.StreamSource;
 import jenkins.model.Jenkins;
 import jenkins.util.SystemProperties;
+import jenkins.util.xml.XmlParserInput;
 import jenkins.util.xstream.CriticalXStreamException;
 import jenkins.util.xstream.SafeURLConverter;
 import org.kohsuke.accmod.Restricted;
@@ -189,6 +196,36 @@ public class XStream2 extends XStream {
         @Override
         protected XMLOutputFactory createOutputFactory() {
             return XMLOutputFactory.newInstance();
+        }
+
+        /*
+         * XmlFile writes XML 1.1, which needs the workaround in XmlParserInput.
+         */
+
+        @Override
+        protected XMLStreamReader createParser(Reader in) throws XMLStreamException {
+            return super.createParser(XmlParserInput.wrap(in));
+        }
+
+        @Override
+        protected XMLStreamReader createParser(InputStream in) throws XMLStreamException {
+            return super.createParser(XmlParserInput.wrap(in));
+        }
+
+        @Override
+        protected XMLStreamReader createParser(Source source) throws XMLStreamException {
+            if (source instanceof StreamSource stream) {
+                StreamSource wrapped = new StreamSource(stream.getSystemId());
+                wrapped.setPublicId(stream.getPublicId());
+                if (stream.getInputStream() != null) {
+                    wrapped.setInputStream(XmlParserInput.wrap(stream.getInputStream()));
+                }
+                if (stream.getReader() != null) {
+                    wrapped.setReader(XmlParserInput.wrap(stream.getReader()));
+                }
+                return super.createParser(wrapped);
+            }
+            return super.createParser(source);
         }
     }
 
