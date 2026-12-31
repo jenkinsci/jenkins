@@ -35,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 
@@ -58,7 +57,9 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -145,93 +146,90 @@ class ApiTokenStatsTest {
         }
     }
 
-    @Test
-    void aFailedWriteIsTriedAgain() throws Exception {
-        assumeTrue(tmp.setWritable(false) && !tmp.canWrite(), "needs a folder that cannot be written");
-        ApiTokenStats.SAVE_DELAY_SECONDS = 3600;
-        final String ID = UUID.randomUUID().toString();
-        ApiTokenPropertyConfiguration mockConfig = mock(ApiTokenPropertyConfiguration.class);
-        try (MockedStatic<ApiTokenPropertyConfiguration> mocked = mockStatic(ApiTokenPropertyConfiguration.class)) {
-            mocked.when(ApiTokenPropertyConfiguration::get).thenReturn(mockConfig);
-            Mockito.when(mockConfig.isUsageStatisticsEnabled()).thenReturn(true);
+    @Nested
+    class ReadOnlyFolderTests {
 
-            ApiTokenStats tokenStats = createFromFile(tmp);
-            tokenStats.updateUsageForId(ID);
-            tokenStats.savePendingUses();
-            assertFalse(ApiTokenStats.getConfigFile(tmp).exists());
+        @TempDir
+        private static File readOnlyTmp;
 
-            assertTrue(tmp.setWritable(true));
-            ApiTokenStats.savePendingUsesOfAll();
-            assertEquals(1, readFromDisk(tmp).findTokenStatsById(ID).getUseCounter());
-        } finally {
-            tmp.setWritable(true);
+        @BeforeEach
+        void disallowWriteToTmp() {
+            readOnlyTmp.setWritable(false);
         }
-    }
 
-    @Test
-    void retiredStatisticsAreNotWritten() throws Exception {
-        ApiTokenStats.SAVE_DELAY_SECONDS = 3600;
-        ApiTokenPropertyConfiguration mockConfig = mock(ApiTokenPropertyConfiguration.class);
-        try (MockedStatic<ApiTokenPropertyConfiguration> mocked = mockStatic(ApiTokenPropertyConfiguration.class)) {
-            mocked.when(ApiTokenPropertyConfiguration::get).thenReturn(mockConfig);
-            Mockito.when(mockConfig.isUsageStatisticsEnabled()).thenReturn(true);
-
-            ApiTokenStats tokenStats = createFromFile(tmp);
-            tokenStats.updateUsageForId(UUID.randomUUID().toString());
-            tokenStats.retire();
-            tokenStats.updateUsageForId(UUID.randomUUID().toString());
-            tokenStats.removeAll();
-            ApiTokenStats.savePendingUsesOfAll();
-            assertFalse(ApiTokenStats.getConfigFile(tmp).exists());
+        @AfterEach
+        void allowWriteToTmp() {
+            readOnlyTmp.setWritable(true);
         }
-    }
 
-    @Test
-    void aFailedSaveKeepsUsesNotYetWritten() throws Exception {
-        final String ID = UUID.randomUUID().toString();
-        ApiTokenStats.SAVE_DELAY_SECONDS = 3600;
-        ApiTokenPropertyConfiguration mockConfig = mock(ApiTokenPropertyConfiguration.class);
-        try (MockedStatic<ApiTokenPropertyConfiguration> mocked = mockStatic(ApiTokenPropertyConfiguration.class)) {
-            mocked.when(ApiTokenPropertyConfiguration::get).thenReturn(mockConfig);
-            Mockito.when(mockConfig.isUsageStatisticsEnabled()).thenReturn(true);
-
-            ApiTokenStats tokenStats = createFromFile(tmp);
-            tokenStats.updateUsageForId(ID);
-            assumeTrue(tmp.setWritable(false) && !tmp.canWrite(), "needs a folder that cannot be written");
-            tokenStats.save();
-            assertFalse(ApiTokenStats.getConfigFile(tmp).exists());
-
-            assertTrue(tmp.setWritable(true));
-            ApiTokenStats.savePendingUsesOfAll();
-            assertEquals(1, readFromDisk(tmp).findTokenStatsById(ID).getUseCounter());
-        } finally {
-            tmp.setWritable(true);
+        private static boolean isTmpReadOnly() throws Exception {
+            return !readOnlyTmp.canWrite();
         }
-    }
 
-    @Test
-    void statisticsLoadedAgainTakeOverUsesThatCouldNotBeWritten() throws Exception {
-        final String ID = UUID.randomUUID().toString();
-        ApiTokenStats.SAVE_DELAY_SECONDS = 3600;
-        ApiTokenPropertyConfiguration mockConfig = mock(ApiTokenPropertyConfiguration.class);
-        try (MockedStatic<ApiTokenPropertyConfiguration> mocked = mockStatic(ApiTokenPropertyConfiguration.class)) {
-            mocked.when(ApiTokenPropertyConfiguration::get).thenReturn(mockConfig);
-            Mockito.when(mockConfig.isUsageStatisticsEnabled()).thenReturn(true);
+        @Test
+        @EnabledIf(value = "isTmpReadOnly", disabledReason = "needs a folder that cannot be written")
+        void aFailedWriteIsTriedAgain() throws Exception {
+            ApiTokenStats.SAVE_DELAY_SECONDS = 3600;
+            final String ID = UUID.randomUUID().toString();
+            ApiTokenPropertyConfiguration mockConfig = mock(ApiTokenPropertyConfiguration.class);
+            try (MockedStatic<ApiTokenPropertyConfiguration> mocked = mockStatic(ApiTokenPropertyConfiguration.class)) {
+                mocked.when(ApiTokenPropertyConfiguration::get).thenReturn(mockConfig);
+                Mockito.when(mockConfig.isUsageStatisticsEnabled()).thenReturn(true);
 
-            ApiTokenStats replaced = createFromFile(tmp);
-            replaced.updateUsageForId(ID);
-            replaced.updateUsageForId(ID);
-            assumeTrue(tmp.setWritable(false) && !tmp.canWrite(), "needs a folder that cannot be written");
+                ApiTokenStats tokenStats = createFromFile(tmp);
+                tokenStats.updateUsageForId(ID);
+                tokenStats.savePendingUses();
+                assertFalse(ApiTokenStats.getConfigFile(tmp).exists());
 
-            ApiTokenStats loadedAgain = createFromFile(tmp);
-            assertEquals(2, loadedAgain.findTokenStatsById(ID).getUseCounter());
-            replaced.updateUsageForId(ID);
+                assertTrue(readOnlyTmp.setWritable(true));
+                ApiTokenStats.savePendingUsesOfAll();
+                assertEquals(1, readFromDisk(tmp).findTokenStatsById(ID).getUseCounter());
+            }
+        }
 
-            assertTrue(tmp.setWritable(true));
-            ApiTokenStats.savePendingUsesOfAll();
-            assertEquals(2, readFromDisk(tmp).findTokenStatsById(ID).getUseCounter());
-        } finally {
-            tmp.setWritable(true);
+        @Test
+        @EnabledIf(value = "isTmpReadOnly", disabledReason = "needs a folder that cannot be written")
+        void aFailedSaveKeepsUsesNotYetWritten() throws Exception {
+            final String ID = UUID.randomUUID().toString();
+            ApiTokenStats.SAVE_DELAY_SECONDS = 3600;
+            ApiTokenPropertyConfiguration mockConfig = mock(ApiTokenPropertyConfiguration.class);
+            try (MockedStatic<ApiTokenPropertyConfiguration> mocked = mockStatic(ApiTokenPropertyConfiguration.class)) {
+                mocked.when(ApiTokenPropertyConfiguration::get).thenReturn(mockConfig);
+                Mockito.when(mockConfig.isUsageStatisticsEnabled()).thenReturn(true);
+
+                ApiTokenStats tokenStats = createFromFile(tmp);
+                tokenStats.updateUsageForId(ID);
+                tokenStats.save();
+                assertFalse(ApiTokenStats.getConfigFile(tmp).exists());
+
+                assertTrue(readOnlyTmp.setWritable(true));
+                ApiTokenStats.savePendingUsesOfAll();
+                assertEquals(1, readFromDisk(tmp).findTokenStatsById(ID).getUseCounter());
+            }
+        }
+
+        @Test
+        @EnabledIf(value = "isTmpReadOnly", disabledReason = "needs a folder that cannot be written")
+        void statisticsLoadedAgainTakeOverUsesThatCouldNotBeWritten() throws Exception {
+            final String ID = UUID.randomUUID().toString();
+            ApiTokenStats.SAVE_DELAY_SECONDS = 3600;
+            ApiTokenPropertyConfiguration mockConfig = mock(ApiTokenPropertyConfiguration.class);
+            try (MockedStatic<ApiTokenPropertyConfiguration> mocked = mockStatic(ApiTokenPropertyConfiguration.class)) {
+                mocked.when(ApiTokenPropertyConfiguration::get).thenReturn(mockConfig);
+                Mockito.when(mockConfig.isUsageStatisticsEnabled()).thenReturn(true);
+
+                ApiTokenStats replaced = createFromFile(tmp);
+                replaced.updateUsageForId(ID);
+                replaced.updateUsageForId(ID);
+
+                ApiTokenStats loadedAgain = createFromFile(tmp);
+                assertEquals(2, loadedAgain.findTokenStatsById(ID).getUseCounter());
+                replaced.updateUsageForId(ID);
+
+                assertTrue(readOnlyTmp.setWritable(true));
+                ApiTokenStats.savePendingUsesOfAll();
+                assertEquals(2, readFromDisk(tmp).findTokenStatsById(ID).getUseCounter());
+            }
         }
     }
 
@@ -540,6 +538,24 @@ class ApiTokenStatsTest {
             );
 
             assertThat(stats.getNumDaysUse(), greaterThanOrEqualTo(2L));
+        }
+    }
+
+    @Test
+    void retiredStatisticsAreNotWritten() throws Exception {
+        ApiTokenStats.SAVE_DELAY_SECONDS = 3600;
+        ApiTokenPropertyConfiguration mockConfig = mock(ApiTokenPropertyConfiguration.class);
+        try (MockedStatic<ApiTokenPropertyConfiguration> mocked = mockStatic(ApiTokenPropertyConfiguration.class)) {
+            mocked.when(ApiTokenPropertyConfiguration::get).thenReturn(mockConfig);
+            Mockito.when(mockConfig.isUsageStatisticsEnabled()).thenReturn(true);
+
+            ApiTokenStats tokenStats = createFromFile(tmp);
+            tokenStats.updateUsageForId(UUID.randomUUID().toString());
+            tokenStats.retire();
+            tokenStats.updateUsageForId(UUID.randomUUID().toString());
+            tokenStats.removeAll();
+            ApiTokenStats.savePendingUsesOfAll();
+            assertFalse(ApiTokenStats.getConfigFile(tmp).exists());
         }
     }
 
