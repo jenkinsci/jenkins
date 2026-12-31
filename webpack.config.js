@@ -184,29 +184,6 @@ module.exports = (env, argv) => ({
         },
       },
       {
-        test: /\.hbs$/,
-        loader: "handlebars-loader",
-        options: {
-          // The preferred option for adding handlebars helpers is putting them
-          // inside this helpers directory
-          helperDirs: path.join(__dirname, "src/main/js/handlebars-helpers"),
-          precompileOptions: {
-            knownHelpersOnly: false,
-            // Helpers registered with Handlebars.registerHelper must be listed so that
-            // handlebars-loader will expect them when compiling the templates.
-            // This helpers cannot be moved to the helpers directory because they are closures
-            knownHelpers: [
-              "pluginCountForCategory",
-              "totalPluginCount",
-              "inSelectedPlugins",
-              "dependencyCount",
-              "eachDependency",
-              "ifVisibleDependency",
-            ],
-          },
-        },
-      },
-      {
         test: /\.js$/,
         exclude: /node_modules/,
         loader: "babel-loader",
@@ -218,7 +195,7 @@ module.exports = (env, argv) => ({
       chunks: "async",
       cacheGroups: {
         commons: {
-          test: /[\\/]node_modules[\\/](?!(jquery|handlebars)[\\/])/,
+          test: /[\\/]node_modules[\\/]/,
           name: "vendors",
           chunks: "all",
         },
@@ -241,8 +218,6 @@ module.exports = (env, argv) => ({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src/main/js"),
-      // Needed to be able to register helpers at runtime
-      handlebars: "handlebars/runtime",
     },
   },
 });

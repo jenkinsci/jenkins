@@ -24,13 +24,21 @@
 
 package hudson.model;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.URL;
 import java.util.Arrays;
+import jenkins.model.Jenkins;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
 import org.junit.jupiter.api.BeforeEach;
@@ -86,6 +94,38 @@ class UpdateCenterPluginInstallTest {
         assertEquals("changelog-history", pluginInstallState.get("name"));
         pluginInstallState = states.getJSONObject(1);
         assertEquals("git", pluginInstallState.get("name"));
+    }
+
+    @Test
+    void installStatusTellsWhichDownloadIsMissing() throws Exception {
+        URL missing = new URI(jenkinsRule.getURL() + "missing.hpi").toURL();
+        assertEquals("Failed to download from " + missing + ". " + Messages.UpdateCenter_DownloadNotFound(), failToInstallFrom(missing));
+    }
+
+    @Test
+    void installStatusTellsWhyDownloadFailed() throws Exception {
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        assertThat(failToInstallFrom(new URI("http://localhost:" + port + "/structs.hpi").toURL()),
+                allOf(startsWith("Failed to download from http://localhost:" + port), containsString("ConnectException")));
+    }
+
+    private String failToInstallFrom(URL url) throws Exception {
+        UpdateCenter updateCenter = jenkinsRule.jenkins.getUpdateCenter();
+        UpdateSite site = updateCenter.getSite(UpdateCenter.ID_DEFAULT);
+        updateCenter.addJob(updateCenter.new InstallationJob(site.getPlugin("structs"), site, Jenkins.ANONYMOUS2, true) {
+            @Override
+            protected URL getURL() {
+                return url;
+            }
+        }).get();
+
+        JSONObject job = jenkinsRule.getJSON("updateCenter/installStatus").getJSONObject()
+                .getJSONObject("data").getJSONArray("jobs").getJSONObject(0);
+        assertEquals("Failure", job.get("installStatus"));
+        return job.getString("errorMessage");
     }
 
     private JSONObject buildInstallPayload(String... plugins) {

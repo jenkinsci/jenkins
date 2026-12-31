@@ -461,8 +461,10 @@ public class HudsonPrivateSecurityRealm extends AbstractPasswordBasedSecurityRea
             si.errors.put("captcha", Messages.HudsonPrivateSecurityRealm_CreateAccount_TextNotMatchWordInImage());
         }
 
-        if (si.username == null || si.username.isEmpty()) {
+        if (si.username == null || si.username.isBlank()) {
             si.errors.put("username", Messages.HudsonPrivateSecurityRealm_CreateAccount_UserNameRequired());
+        } else if (!User.isIdOrFullnameAllowed(si.username)) {
+            si.errors.put("username", hudson.model.Messages.User_IllegalUsername(si.username));
         } else if (!containsOnlyAcceptableCharacters(si.username)) {
             if (ID_REGEX == null) {
                 si.errors.put("username", Messages.HudsonPrivateSecurityRealm_CreateAccount_UserNameInvalidCharacters());
@@ -508,11 +510,9 @@ public class HudsonPrivateSecurityRealm extends AbstractPasswordBasedSecurityRea
             si.errors.put("email", Messages.HudsonPrivateSecurityRealm_CreateAccount_InvalidEmailAddress());
         }
 
-        if (!User.isIdOrFullnameAllowed(si.username)) {
-            si.errors.put("username", hudson.model.Messages.User_IllegalUsername(si.username));
-        }
-
-        if (!User.isIdOrFullnameAllowed(si.fullname)) {
+        if (si.fullname == null || si.fullname.isBlank()) {
+            si.errors.put("fullname", Messages.HudsonPrivateSecurityRealm_CreateAccount_FullNameRequired());
+        } else if (!User.isIdOrFullnameAllowed(si.fullname)) {
             si.errors.put("fullname", hudson.model.Messages.User_IllegalFullname(si.fullname));
         }
         req.setAttribute("data", si); // for error messages in the view

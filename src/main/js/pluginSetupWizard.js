@@ -1,14 +1,18 @@
-import $ from "jquery";
-// This is the main module
-import pluginSetupWizard from "./pluginSetupWizardGui";
+import createPluginSetupWizard from "./plugin-setup-wizard";
 
-// This entry point for the bundle only bootstraps the main module in a browser
-$(function () {
-  $(".plugin-setup-wizard-container").each(function () {
-    var $container = $(this);
-    if ($container.children().length === 0) {
+function init() {
+  document
+    .querySelectorAll(".plugin-setup-wizard-container")
+    .forEach((container) => {
       // this may get double-initialized
-      pluginSetupWizard.init($container);
-    }
-  });
-});
+      if (container.children.length === 0) {
+        createPluginSetupWizard(container);
+      }
+    });
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", init);
+} else {
+  init();
+}
