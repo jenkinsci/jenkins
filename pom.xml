@@ -103,9 +103,11 @@ THE SOFTWARE.
     <!-- Skips node installation, "yarn install" and "yarn build". Only safe when
          war/src/main/webapp/jsbundles is already populated from an earlier build. -->
     <skip.frontend>false</skip.frontend>
-    <winstone.version>8.1057.v83c12630f5a_d</winstone.version>
+    <winstone.version>8.1059.va_43da_47f9f3d</winstone.version>
     <node.version>24.22.3</node.version>
     <nodeDownloadRoot>https://repo.jenkins-ci.org/nodejs-dist/</nodeDownloadRoot>
+    <!-- Apache Maven 3.10.3 needs most recent enforcer version -->
+    <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
   </properties>
 
   <!--
