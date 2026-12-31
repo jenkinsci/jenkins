@@ -18,6 +18,9 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
  * The wrappers read on after a {@code ]}, so that the buffer ends with another character.
  * This fails only if thousands of {@code ]} follow each other.
  * <p>
+ * This class can be removed once <a href="https://bugs.openjdk.org/browse/JDK-8396019">JDK-8396019</a> is fixed in all
+ * supported Java versions.
+ * <p>
  * The wrapper for an {@link InputStream} helps only if the parser decodes the bytes itself, as it does for UTF-8 and
  * UTF-16.
  */
