@@ -24,6 +24,7 @@ function loadTable() {
 function pluginRow({
   id,
   name,
+  version = "1.0",
   description = "",
   dependencies = [],
   categories = [],
@@ -44,7 +45,7 @@ function pluginRow({
           <span class="app-plugin-manager__name">${name}</span>
           <span class="jenkins-label">
             <span class="jenkins-visually-hidden">Version</span>
-            1.0
+            <span class="app-plugin-manager__version">${version}</span>
           </span>
         </a>
         <div class="dependency-list">${dependencySpans}</div>
@@ -75,6 +76,7 @@ describe("plugin manager table filter", () => {
         ${pluginRow({
           id: "git",
           name: "Git",
+          version: "4.5.0-build-machine-42",
           description: "Integrates Jenkins with GIT SCM.",
           categories: ["Build Tools"],
         })}
@@ -125,6 +127,15 @@ describe("plugin manager table filter", () => {
   it("matches a category", () => {
     search("build tools");
     expect(visibleIds()).toEqual(["git"]);
+  });
+
+  it("matches the plugin version", () => {
+    search("4.5.0");
+    expect(visibleIds()).toEqual(["git"]);
+    search("machine-42");
+    expect(visibleIds()).toEqual(["git"]);
+    search("1.0");
+    expect(visibleIds()).toEqual(["antisamy-markup-formatter", "matrix-auth"]);
   });
 
   it("requires every word to match", () => {
