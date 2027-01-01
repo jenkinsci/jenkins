@@ -30,7 +30,9 @@ import hudson.model.Queue;
 import hudson.model.Queue.Executable;
 import hudson.model.Queue.Task;
 import hudson.remoting.AsyncFutureImpl;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -42,8 +44,6 @@ import jenkins.model.Jenkins;
  * @author Kohsuke Kawaguchi
  */
 public final class FutureImpl extends AsyncFutureImpl<Executable> implements QueueTaskFuture<Executable> {
-    private final Task task;
-
     /**
      * If the computation has started, set to {@link Executor}s that are running the build.
      */
@@ -57,7 +57,6 @@ public final class FutureImpl extends AsyncFutureImpl<Executable> implements Que
     /*package*/ final AsyncFutureImpl<Executable> start = new AsyncFutureImpl<>();
 
     public FutureImpl(Task task) {
-        this.task = task;
     }
 
     @Override
@@ -72,16 +71,39 @@ public final class FutureImpl extends AsyncFutureImpl<Executable> implements Que
 
     @Override
     public boolean cancel(boolean mayInterruptIfRunning) {
-        Queue q = Jenkins.get().getQueue();
+        List<Executor> running = new ArrayList<>();
         synchronized (this) {
-            if (!executors.isEmpty()) {
-                if (mayInterruptIfRunning)
-                    for (Executor e : executors)
-                        e.interrupt();
-                return mayInterruptIfRunning;
+            if (isDone()) {
+                return false;
             }
-            return q.cancel(task);
+            running.addAll(executors);
         }
+        if (running.isEmpty()) {
+            Queue q = Jenkins.get().getQueue();
+            // Queue lock must be taken before this monitor
+            boolean cancelled = Queue.callWithLock(() -> {
+                synchronized (this) {
+                    if (isDone()) {
+                        return false;
+                    }
+                    if (executors.isEmpty()) {
+                        return q.cancel(this);
+                    }
+                    running.addAll(executors);
+                    return false;
+                }
+            });
+            if (running.isEmpty()) {
+                return cancelled;
+            }
+        }
+        // Interrupt outside the locks
+        if (mayInterruptIfRunning) {
+            for (Executor e : running) {
+                e.interrupt();
+            }
+        }
+        return mayInterruptIfRunning;
     }
 
     @Override
