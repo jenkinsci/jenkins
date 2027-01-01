@@ -29,6 +29,8 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -43,6 +45,7 @@ import jenkins.model.GlobalConfigurationCategory;
 import jenkins.model.Jenkins;
 import net.sf.json.JSONObject;
 import org.htmlunit.FailingHttpStatusCodeException;
+import org.htmlunit.html.DomElement;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.AfterAll;
@@ -149,6 +152,25 @@ class AiGlobalConfigurationTest {
         }
     }
 
+    @Test
+    void descriptorAddsControlsToTheAppBar() throws Exception {
+        HtmlPage page = j.createWebClient().goTo("manage/ai");
+        DomElement control = page.querySelector(".jenkins-app-bar #test-ai-app-bar-control");
+        assertNotNull(control);
+        assertEquals(j.contextPath + "/manage/ai/admin-only", control.getAttribute("href"));
+    }
+
+    @Test
+    void appBarControlsFollowTheDescriptorsVisibility() throws Exception {
+        setupSecurity(new MockAuthorizationStrategy()
+                .grant(Jenkins.MANAGE, Jenkins.READ).everywhere().to("manager")
+                .grant(Jenkins.SYSTEM_READ, Jenkins.READ).everywhere().to("reader"));
+        HtmlPage manager = webClient("manager").goTo("manage/ai");
+        assertNotNull(manager.getFormByName("config"));
+        assertNull(manager.querySelector("#test-ai-app-bar-control"));
+        assertNotNull(webClient("reader").goTo("manage/ai").querySelector(".jenkins-app-bar #test-ai-app-bar-control"));
+    }
+
     private void setupSecurity(MockAuthorizationStrategy strategy) {
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
         j.jenkins.setAuthorizationStrategy(strategy);
@@ -163,7 +185,8 @@ class AiGlobalConfigurationTest {
         "adminCanSaveAiConfiguration",
         "adminDescriptorPreservedWhenManageUserSubmits",
         "systemReadUserSeesReadOnlyConfiguration",
-        "readOnlyUserCannotAccessPage"
+        "readOnlyUserCannotAccessPage",
+        "appBarControlsFollowTheDescriptorsVisibility"
     })
     public static class ManageRequiringAiConfig extends GlobalConfiguration {
         private String value = "manage-default";
@@ -200,7 +223,11 @@ class AiGlobalConfigurationTest {
         }
     }
 
-    @TestExtension("adminDescriptorPreservedWhenManageUserSubmits")
+    @TestExtension({
+        "adminDescriptorPreservedWhenManageUserSubmits",
+        "descriptorAddsControlsToTheAppBar",
+        "appBarControlsFollowTheDescriptorsVisibility"
+    })
     public static class AdminRequiringAiConfig extends GlobalConfiguration {
         private String value = "admin-default";
 

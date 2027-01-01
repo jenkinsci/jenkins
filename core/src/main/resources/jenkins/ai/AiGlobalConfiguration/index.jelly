@@ -30,6 +30,9 @@ THE SOFTWARE.
       <j:set var="pluginsUrl" value="${rootURL}/manage/pluginManager/available?filter=Artificial%20Intelligence" />
       <l:app-bar title="${it.displayName}">
         <j:if test="${hasPlugins}">
+          <j:forEach var="descriptor" items="${it.readableDescriptors}">
+            <st:include it="${descriptor}" page="app-bar-controls.jelly" optional="true" />
+          </j:forEach>
           <a href="${pluginsUrl}" class="jenkins-button">
             <l:icon src="symbol-plugins" />
             ${%findPlugins}
