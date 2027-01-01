@@ -295,6 +295,10 @@
 
         overflow-y: auto;
 
+        @media (prefers-reduced-motion: no-preference) {
+          scroll-behavior: smooth;
+        }
+
         h2 {
           font-size: 28px;
           transition: all 0.15s;
@@ -404,21 +408,6 @@
               float: left;
               margin: 3px -18px;
               vertical-align: middle;
-            }
-
-            + .tooltip {
-              left: 2px !important;
-              margin-right: 16px;
-
-              .tooltip-arrow {
-                left: 4em !important;
-              }
-
-              .tooltip-inner {
-                max-width: none;
-                padding: 0.5em 1em;
-                text-align: left;
-              }
             }
           }
 

@@ -41,9 +41,48 @@ import jenkins.util.Timer;
 /**
  * Jenkins install state.
  *
- * In order to hook into the setup wizard lifecycle, you should
- * include something in a script that call
- * to {@code onSetupWizardInitialized} with a callback
+ * <p>
+ * A plugin can add a step to the setup wizard with:
+ * <ul>
+ * <li>A subclass of this class that is an extension. Its name identifies the step.</li>
+ * <li>An {@link InstallStateFilter} that puts the state in its place in the order. It also has to return the state that comes
+ * after it.</li>
+ * <li>Something that calls {@link InstallUtil#proceedToNextStateFrom(InstallState)} when the step is done, such as a web
+ * method.</li>
+ * <li>A {@code client-scripts.jelly} view of the state, with the markup of the step and a script that shows it.</li>
+ * </ul>
+ * <p>
+ * The view has a template for each panel of the step:
+ * <pre>{@code
+ * <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:wizard="/jenkins/install/SetupWizard">
+ *   <wizard:panel id="acme-step" title="${%title}">
+ *     <div class="modal-body">
+ *       <input type="text" class="acme-name" aria-label="${%name}" />
+ *     </div>
+ *     <wizard:panelFooter>
+ *       <button type="button" class="btn btn-primary acme-save">${%save}</button>
+ *     </wizard:panelFooter>
+ *   </wizard:panel>
+ *   <st:adjunct includes="com.acme.AcmeState.acme-step" />
+ * </j:jelly>
+ * }</pre>
+ * <p>
+ * The script calls {@code onSetupWizardInitialized} with a function that registers what to do for the name of the state, and for
+ * clicks on elements that match a CSS selector:
+ * <pre>{@code
+ * onSetupWizardInitialized(({ wizard, jenkins, setPanel, addStateHandlers, addActions, showStatePanel }) => {
+ *   const panel = { template: "acme-step" };
+ *   addStateHandlers({ ACME: () => setPanel(panel) });
+ *   addActions({
+ *     ".acme-save": () =>
+ *       jenkins.post("/acme/save", { name: wizard.querySelector(".acme-name").value }, () => showStatePanel()),
+ *   });
+ * });
+ * }</pre>
+ * <p>
+ * {@code showStatePanel} shows the step of the current state. A panel can also have a function {@code update(container, data)},
+ * which gets the data that is passed to {@code setPanel(panel, data)}. It is called when the panel is shown, and again each time
+ * {@code setPanel} is called with the same panel.
  *
  * @author <a href="mailto:tom.fennelly@gmail.com">tom.fennelly@gmail.com</a>
  */
@@ -290,7 +329,7 @@ public class InstallState implements ExtensionPoint {
     private final transient boolean isSetupComplete;
 
     /**
-     * Link with the pluginSetupWizardGui.js map: "statsHandlers"
+     * Link with the "stateHandlers" map in plugin-setup-wizard/index.js
      */
     private final String name;
 
