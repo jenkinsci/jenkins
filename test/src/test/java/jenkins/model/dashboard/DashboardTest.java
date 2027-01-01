@@ -1263,6 +1263,23 @@ class DashboardTest {
         }
     }
 
+    @Test
+    void jobRowsKeepTheirMenuWhenItComesFromTheSidePanel() throws Exception {
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.READ, Item.READ).everywhere().to("alice"));
+        enableFlag("alice");
+        j.createFreeStyleProject("p");
+        j.createFolder("f");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("all/");
+            for (String url : List.of("job/p/", "job/f/")) {
+                DomElement overflow = page.querySelector("[data-type=auto-overflow][data-href$='" + url + "']");
+                assertThat(url, overflow, notNullValue());
+                assertThat(url, overflow.getAttribute("class"), not(containsString("jenkins-hidden")));
+            }
+        }
+    }
+
     private void enableFlag(String user, String... otherFlags) throws Exception {
         Map<String, String> flags = new HashMap<>(Map.of("new-dashboard-page.flag", "true"));
         for (String flag : otherFlags) {

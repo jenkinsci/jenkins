@@ -206,6 +206,13 @@ class AiGlobalConfigurationTest {
     }
 
     @Test
+    void aFailingActionFactoryLeavesThePageAndTheOtherActions() throws Exception {
+        HtmlPage page = j.createWebClient().goTo("manage/ai");
+        assertNotNull(page.querySelector(".jenkins-app-bar a[href$='/manage/ai/test-action']"));
+        assertEquals(200, j.createWebClient().goTo("manage/ai/test-action", "text/plain").getWebResponse().getStatusCode());
+    }
+
+    @Test
     void pluginActionPagesAreBelowTheAiPage() throws Exception {
         String body = j.createWebClient().goTo("manage/ai/test-action", "text/plain").getWebResponse().getContentAsString();
         assertEquals("test action page", body);
@@ -320,6 +327,7 @@ class AiGlobalConfigurationTest {
     @TestExtension({
         "pluginActionsAreInTheAppBar",
         "overflowButtonIsShownWhenThereAreMenuActions",
+        "aFailingActionFactoryLeavesThePageAndTheOtherActions",
         "pluginActionsOutsideTheAppBarGroupsAreInTheOverflowMenu",
         "pluginActionPagesAreBelowTheAiPage",
         "pluginActionsAreOnlyForUsersWhoCanSeeThePage",
@@ -349,6 +357,20 @@ class AiGlobalConfigurationTest {
         @Override
         public Collection<? extends Action> createFor(@NonNull AiGlobalConfiguration target) {
             return List.of(new TestPageAction());
+        }
+    }
+
+    @TestExtension("aFailingActionFactoryLeavesThePageAndTheOtherActions")
+    public static class FailingActionFactory extends TransientActionFactory<AiGlobalConfiguration> {
+        @Override
+        public Class<AiGlobalConfiguration> type() {
+            return AiGlobalConfiguration.class;
+        }
+
+        @NonNull
+        @Override
+        public Collection<? extends Action> createFor(@NonNull AiGlobalConfiguration target) {
+            throw new IllegalStateException("broken plugin");
         }
     }
 

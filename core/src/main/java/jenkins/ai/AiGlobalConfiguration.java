@@ -38,6 +38,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import jenkins.model.Jenkins;
 import jenkins.model.ModelObjectWithContextMenu;
 import jenkins.model.TransientActionFactory;
@@ -63,6 +65,8 @@ import org.kohsuke.stapler.verb.POST;
 public class AiGlobalConfiguration extends ManagementLink implements ModelObjectWithContextMenu {
 
     static final Predicate<Descriptor> FILTER = d -> d.getCategory() instanceof AiCategory;
+
+    private static final Logger LOGGER = Logger.getLogger(AiGlobalConfiguration.class.getName());
 
     @Override
     public boolean hasRequiredPermission() {
@@ -106,9 +110,28 @@ public class AiGlobalConfiguration extends ManagementLink implements ModelObject
             return actions;
         }
         for (TransientActionFactory<?> taf : TransientActionFactory.factoriesFor(AiGlobalConfiguration.class, Action.class)) {
-            actions.addAll(((TransientActionFactory) taf).createFor(this));
+            actions.addAll(createFor(taf));
         }
         return actions;
+    }
+
+    /**
+     * The actions of one factory, or none if it fails, so that one plugin cannot break the page for the others.
+     */
+    private <T> Collection<? extends Action> createFor(TransientActionFactory<T> taf) {
+        try {
+            Collection<? extends Action> result = taf.createFor(taf.type().cast(this));
+            for (Action a : result) {
+                if (!taf.actionType().isInstance(a)) {
+                    LOGGER.log(Level.WARNING, "Actions from {0} for the AI page included {1} not assignable to {2}", new Object[] {taf, a, taf.actionType()});
+                    return List.of();
+                }
+            }
+            return result;
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Could not load actions from " + taf + " for the AI page", e);
+            return List.of();
+        }
     }
 
     /**

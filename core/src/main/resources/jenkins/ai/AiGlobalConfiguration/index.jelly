@@ -38,7 +38,7 @@ THE SOFTWARE.
           </j:if>
         </j:if>
         <!-- actions that plugins add with a TransientActionFactory of AiGlobalConfiguration -->
-        <l:actions it="${it}" url="${rootURL}/manage/ai/" />
+        <l:actions it="${it}" url="${rootURL}/manage/ai/" hideEmptyMenu="true" />
       </l:app-bar>
 
       <div class="jenkins-page-description">
