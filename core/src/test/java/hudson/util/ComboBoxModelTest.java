@@ -85,6 +85,14 @@ class ComboBoxModelTest {
     }
 
     @Test
+    void addingALabelledEntryAgainGivesAPlainEntry() {
+        ComboBoxModel m = new ComboBoxModel().add("id", "Friendly", null);
+        m.add(m.get(0));
+        m.add(m.get(0), null, null);
+        assertEquals("[{\"value\":\"id\",\"displayName\":\"Friendly\"},\"id\",\"id\"]", m.toJSON().toString());
+    }
+
+    @Test
     void cloneHasItsOwnLabels() {
         ComboBoxModel original = new ComboBoxModel().add("id", "Original", null);
         ComboBoxModel copy = (ComboBoxModel) original.clone();

@@ -242,6 +242,12 @@ class ComboBoxTest {
         comboBox.setValue("");
         comboBox.type("haiku");
         page.getWebClient().waitForBackgroundJavaScript(2000);
+        List<HtmlElement> haiku = page.getByXPath("//*[contains(concat(' ', @class, ' '), ' jenkins-dropdown__item ')]");
+        assertEquals(1, haiku.size(), () -> page.asXml());
+        assertEquals(
+                "<h1>Claude Haiku 5.5</h1>",
+                ((HtmlElement) haiku.get(0).getFirstByXPath(".//*[@class='jenkins-dropdown__item__label']"))
+                        .getTextContent());
         assertEquals(h1Before, page.getElementsByTagName("h1").size());
     }
 }

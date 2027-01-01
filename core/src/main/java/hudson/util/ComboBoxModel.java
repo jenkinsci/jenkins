@@ -35,8 +35,10 @@ import java.io.PrintWriter;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Set;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
 import org.kohsuke.accmod.Restricted;
@@ -59,7 +61,8 @@ public class ComboBoxModel extends ArrayList<String> implements HttpResponse {
 
     /**
      * Labels of the entries added with {@link #add(String, String, String)}, keyed by the entry itself rather than by
-     * its value, so a label belongs to that one entry: an equal value added or re-added without a label stays plain.
+     * its value, so a label belongs to that one entry: an equal value added without a label stays plain.
+     * If the same entry is in the list more than once, only its first occurrence is labelled.
      */
     private Map<String, Label> labels = new IdentityHashMap<>();
 
@@ -92,14 +95,18 @@ public class ComboBoxModel extends ArrayList<String> implements HttpResponse {
     @NonNull
     @SuppressFBWarnings(value = "DM_STRING_CTOR", justification = "A distinct instance identifies the labelled entry")
     public ComboBoxModel add(@NonNull String value, @CheckForNull String displayName, @CheckForNull String description) {
-        if (displayName == null && description == null) {
-            add(value);
-            return this;
-        }
         String entry = new String(value);
         add(entry);
-        labels.put(entry, new Label(displayName, description));
+        if (displayName != null || description != null) {
+            labels.put(entry, new Label(displayName, description));
+        }
         return this;
+    }
+
+    @Override
+    public void clear() {
+        super.clear();
+        labels.clear();
     }
 
     @Override
@@ -136,8 +143,9 @@ public class ComboBoxModel extends ArrayList<String> implements HttpResponse {
     @Restricted(NoExternalUse.class)
     public JSONArray toJSON() {
         JSONArray items = new JSONArray();
+        Set<String> labelled = Collections.newSetFromMap(new IdentityHashMap<>());
         for (String value : this) {
-            Label label = labels.get(value);
+            Label label = labels.containsKey(value) && labelled.add(value) ? labels.get(value) : null;
             if (label == null) {
                 items.add(value);
                 continue;
