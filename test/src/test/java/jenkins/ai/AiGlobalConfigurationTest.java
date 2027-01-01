@@ -78,7 +78,7 @@ class AiGlobalConfigurationTest {
         HtmlPage page = j.createWebClient().goTo("manage/ai");
         String body = page.getWebResponse().getContentAsString();
         assertThat(body, containsString("There are no plugins installed that use AI."));
-        assertThat(body, containsString("href=\"" + j.contextPath + "/manage/pluginManager/available?filter=AI\""));
+        assertThat(body, containsString("href=\"" + j.contextPath + "/manage/pluginManager/available?filter=Artificial%20Intelligence\""));
     }
 
     @Test
@@ -93,7 +93,7 @@ class AiGlobalConfigurationTest {
         JenkinsRule.WebClient wc = j.createWebClient();
         String body = wc.goTo("manage/ai").getWebResponse().getContentAsString();
         assertThat(body, containsString("value=\"ai-value\""));
-        assertThat(body, containsString("href=\"" + j.contextPath + "/manage/pluginManager/available?filter=AI\""));
+        assertThat(body, containsString("href=\"" + j.contextPath + "/manage/pluginManager/available?filter=Artificial%20Intelligence\""));
         assertThat(wc.goTo("manage/configure").getWebResponse().getContentAsString(), not(containsString("ai-value")));
     }
 

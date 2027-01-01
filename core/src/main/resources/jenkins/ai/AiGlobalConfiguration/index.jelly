@@ -27,7 +27,7 @@ THE SOFTWARE.
   <j:set var="hasPlugins" value="${it.hasPlugins()}" />
   <j:set var="header">
     <l:view>
-      <j:set var="pluginsUrl" value="${rootURL}/manage/pluginManager/available?filter=AI" />
+      <j:set var="pluginsUrl" value="${rootURL}/manage/pluginManager/available?filter=Artificial%20Intelligence" />
       <l:app-bar title="${it.displayName}">
         <j:if test="${hasPlugins}">
           <a href="${pluginsUrl}" class="jenkins-button">
@@ -45,7 +45,7 @@ THE SOFTWARE.
 
   <l:settings-subpage header="${header}" permissions="${app.MANAGE_AND_SYSTEM_READ}">
     <l:userExperimentalFlag var="newManageJenkins" flagClassName="jenkins.model.experimentalflags.NewManageJenkinsUserExperimentalFlag" />
-    <j:set var="pluginsUrl" value="${rootURL}/manage/pluginManager/available?filter=AI" />
+    <j:set var="pluginsUrl" value="${rootURL}/manage/pluginManager/available?filter=Artificial%20Intelligence" />
 
     <j:choose>
       <j:when test="${!hasPlugins}">
