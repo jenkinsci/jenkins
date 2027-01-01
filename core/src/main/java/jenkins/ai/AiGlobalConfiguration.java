@@ -29,7 +29,6 @@ import hudson.Extension;
 import hudson.Functions;
 import hudson.model.Descriptor;
 import hudson.model.ManagementLink;
-import hudson.security.Permission;
 import hudson.util.FormApply;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
@@ -53,12 +52,6 @@ import org.kohsuke.stapler.verb.POST;
 public class AiGlobalConfiguration extends ManagementLink {
 
     static final Predicate<Descriptor> FILTER = d -> d.getCategory() instanceof AiCategory;
-
-    @NonNull
-    @Override
-    public Permission getRequiredPermission() {
-        return Jenkins.READ;
-    }
 
     @Override
     public boolean hasRequiredPermission() {
