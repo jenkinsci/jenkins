@@ -183,6 +183,21 @@ class AiGlobalConfigurationTest {
     }
 
     @Test
+    void overflowButtonIsShownWhenThereAreMenuActions() throws Exception {
+        HtmlPage page = j.createWebClient().goTo("manage/ai");
+        DomElement overflow = page.querySelector(".jenkins-app-bar [data-type='auto-overflow']");
+        assertThat(overflow.getAttribute("class"), not(containsString("jenkins-hidden")));
+    }
+
+    @Test
+    void overflowButtonIsHiddenWhenEveryActionIsInTheAppBar() throws Exception {
+        HtmlPage page = j.createWebClient().goTo("manage/ai");
+        DomElement overflow = page.querySelector(".jenkins-app-bar [data-type='auto-overflow']");
+        assertThat(overflow.getAttribute("class"), containsString("jenkins-hidden"));
+        assertNotNull(page.querySelector(".jenkins-app-bar a[href$='/manage/ai/test-action']"));
+    }
+
+    @Test
     void pluginActionsOutsideTheAppBarGroupsAreInTheOverflowMenu() throws Exception {
         String menu = j.createWebClient().goTo("manage/ai/contextMenu?menu-only=true", "application/json")
                 .getWebResponse().getContentAsString();
@@ -304,6 +319,7 @@ class AiGlobalConfigurationTest {
 
     @TestExtension({
         "pluginActionsAreInTheAppBar",
+        "overflowButtonIsShownWhenThereAreMenuActions",
         "pluginActionsOutsideTheAppBarGroupsAreInTheOverflowMenu",
         "pluginActionPagesAreBelowTheAiPage",
         "pluginActionsAreOnlyForUsersWhoCanSeeThePage",
@@ -319,6 +335,20 @@ class AiGlobalConfigurationTest {
         @Override
         public Collection<? extends Action> createFor(@NonNull AiGlobalConfiguration target) {
             return List.of(new TestPageAction(), new TestDialogAction(), new TestMenuAction());
+        }
+    }
+
+    @TestExtension("overflowButtonIsHiddenWhenEveryActionIsInTheAppBar")
+    public static class AppBarOnlyActionFactory extends TransientActionFactory<AiGlobalConfiguration> {
+        @Override
+        public Class<AiGlobalConfiguration> type() {
+            return AiGlobalConfiguration.class;
+        }
+
+        @NonNull
+        @Override
+        public Collection<? extends Action> createFor(@NonNull AiGlobalConfiguration target) {
+            return List.of(new TestPageAction());
         }
     }
 

@@ -2854,6 +2854,16 @@ public class Functions {
         return writer.toString();
     }
 
+    /**
+     * Whether any of the given app bar actions belongs in the overflow menu rather than in the app bar itself.
+     */
+    @Restricted(NoExternalUse.class)
+    public static boolean hasOverflowMenuActions(List<Action> actions) {
+        return actions.stream()
+                .filter(MenuActions::hasIcon)
+                .anyMatch(action -> action.getGroup().getOrder() >= Group.FIRST_IN_MENU.getOrder());
+    }
+
     private static final ModelBuilder APP_BAR_MODEL_BUILDER = new ModelBuilder();
 
     @ExportedBean
