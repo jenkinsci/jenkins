@@ -30,19 +30,26 @@ import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.ExtensionList;
+import hudson.model.Action;
 import hudson.model.User;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
 import hudson.security.Permission;
+import java.io.IOException;
+import java.util.Collection;
+import java.util.List;
 import jenkins.management.ManagementLinkSearchItem;
 import jenkins.model.GlobalConfiguration;
 import jenkins.model.GlobalConfigurationCategory;
 import jenkins.model.Jenkins;
+import jenkins.model.TransientActionFactory;
+import jenkins.model.menu.Group;
+import jenkins.model.menu.event.DialogEvent;
+import jenkins.model.menu.event.Event;
 import net.sf.json.JSONObject;
 import org.htmlunit.FailingHttpStatusCodeException;
 import org.htmlunit.html.DomElement;
@@ -58,6 +65,7 @@ import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.StaplerResponse2;
 
 @WithJenkins
 class AiGlobalConfigurationTest {
@@ -162,22 +170,55 @@ class AiGlobalConfigurationTest {
     }
 
     @Test
-    void descriptorAddsControlsToTheAppBar() throws Exception {
+    void pluginActionsAreInTheAppBar() throws Exception {
         HtmlPage page = j.createWebClient().goTo("manage/ai");
-        DomElement control = page.querySelector(".jenkins-app-bar #test-ai-app-bar-control");
-        assertNotNull(control);
-        assertEquals(j.contextPath + "/manage/ai/admin-only", control.getAttribute("href"));
+        DomElement link = page.querySelector(".jenkins-app-bar a[href$='/manage/ai/test-action']");
+        assertNotNull(link);
+        assertThat(link.asNormalizedText(), containsString("Test page action"));
+        DomElement opener = page.querySelector(".jenkins-app-bar [data-type='dialog-opener']");
+        assertNotNull(opener);
+        assertEquals(j.contextPath + "/manage/ai/test-dialog", opener.getAttribute("data-dialog-url"));
+        assertThat(opener.asNormalizedText(), containsString("Test dialog action"));
+        assertThat(page.querySelector(".jenkins-app-bar").asNormalizedText(), not(containsString("Test menu action")));
     }
 
     @Test
-    void appBarControlsFollowTheDescriptorsVisibility() throws Exception {
+    void pluginActionsOutsideTheAppBarGroupsAreInTheOverflowMenu() throws Exception {
+        String menu = j.createWebClient().goTo("manage/ai/contextMenu?menu-only=true", "application/json")
+                .getWebResponse().getContentAsString();
+        assertThat(menu, containsString("Test menu action"));
+        assertThat(menu, not(containsString("Test page action")));
+    }
+
+    @Test
+    void pluginActionPagesAreBelowTheAiPage() throws Exception {
+        String body = j.createWebClient().goTo("manage/ai/test-action", "text/plain").getWebResponse().getContentAsString();
+        assertEquals("test action page", body);
+    }
+
+    @Test
+    void pluginActionsAreOnlyForUsersWhoCanSeeThePage() throws Exception {
         setupSecurity(new MockAuthorizationStrategy()
                 .grant(Jenkins.MANAGE, Jenkins.READ).everywhere().to("manager")
-                .grant(Jenkins.SYSTEM_READ, Jenkins.READ).everywhere().to("reader"));
-        HtmlPage manager = webClient("manager").goTo("manage/ai");
-        assertNotNull(manager.getFormByName("config"));
-        assertNull(manager.querySelector("#test-ai-app-bar-control"));
-        assertNotNull(webClient("reader").goTo("manage/ai").querySelector(".jenkins-app-bar #test-ai-app-bar-control"));
+                .grant(Jenkins.READ).everywhere().to("nobody"));
+        HtmlPage page = webClient("manager").goTo("manage/ai");
+        assertNotNull(page.querySelector(".jenkins-app-bar a[href$='/manage/ai/test-action']"));
+
+        JenkinsRule.WebClient nobody = webClient("nobody");
+        nobody.setThrowExceptionOnFailingStatusCode(false);
+        assertEquals(403, nobody.goTo("manage/ai/test-action", null).getWebResponse().getStatusCode());
+        try (ACLContext ignored = ACL.as2(User.getById("nobody", true).impersonate2())) {
+            assertEquals(List.of(), ExtensionList.lookupSingleton(AiGlobalConfiguration.class).getAppBarActions());
+        }
+    }
+
+    @Test
+    void pluginActionPagesCheckTheirOwnPermission() throws Exception {
+        setupSecurity(new MockAuthorizationStrategy()
+                .grant(Jenkins.MANAGE, Jenkins.READ).everywhere().to("manager"));
+        JenkinsRule.WebClient wc = webClient("manager");
+        wc.setThrowExceptionOnFailingStatusCode(false);
+        assertEquals(403, wc.goTo("manage/ai/test-action", null).getWebResponse().getStatusCode());
     }
 
     private void setupSecurity(MockAuthorizationStrategy strategy) {
@@ -194,8 +235,7 @@ class AiGlobalConfigurationTest {
         "adminCanSaveAiConfiguration",
         "adminDescriptorPreservedWhenManageUserSubmits",
         "systemReadUserSeesReadOnlyConfiguration",
-        "readOnlyUserCannotAccessPage",
-        "appBarControlsFollowTheDescriptorsVisibility"
+        "readOnlyUserCannotAccessPage"
     })
     public static class ManageRequiringAiConfig extends GlobalConfiguration {
         private String value = "manage-default";
@@ -232,11 +272,7 @@ class AiGlobalConfigurationTest {
         }
     }
 
-    @TestExtension({
-        "adminDescriptorPreservedWhenManageUserSubmits",
-        "descriptorAddsControlsToTheAppBar",
-        "appBarControlsFollowTheDescriptorsVisibility"
-    })
+    @TestExtension("adminDescriptorPreservedWhenManageUserSubmits")
     public static class AdminRequiringAiConfig extends GlobalConfiguration {
         private String value = "admin-default";
 
@@ -263,6 +299,98 @@ class AiGlobalConfigurationTest {
 
         static AdminRequiringAiConfig get() {
             return ExtensionList.lookupSingleton(AdminRequiringAiConfig.class);
+        }
+    }
+
+    @TestExtension({
+        "pluginActionsAreInTheAppBar",
+        "pluginActionsOutsideTheAppBarGroupsAreInTheOverflowMenu",
+        "pluginActionPagesAreBelowTheAiPage",
+        "pluginActionsAreOnlyForUsersWhoCanSeeThePage",
+        "pluginActionPagesCheckTheirOwnPermission"
+    })
+    public static class TestActionFactory extends TransientActionFactory<AiGlobalConfiguration> {
+        @Override
+        public Class<AiGlobalConfiguration> type() {
+            return AiGlobalConfiguration.class;
+        }
+
+        @NonNull
+        @Override
+        public Collection<? extends Action> createFor(@NonNull AiGlobalConfiguration target) {
+            return List.of(new TestPageAction(), new TestDialogAction(), new TestMenuAction());
+        }
+    }
+
+    public static class TestPageAction implements Action {
+        @Override
+        public String getIconFileName() {
+            return "symbol-analytics";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Test page action";
+        }
+
+        @Override
+        public String getUrlName() {
+            return "test-action";
+        }
+
+        @Override
+        public Group getGroup() {
+            return Group.IN_APP_BAR;
+        }
+
+        public void doIndex(StaplerResponse2 rsp) throws IOException {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            rsp.setContentType("text/plain");
+            rsp.getWriter().print("test action page");
+        }
+    }
+
+    public static class TestDialogAction implements Action {
+        @Override
+        public String getIconFileName() {
+            return "symbol-information-circle";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Test dialog action";
+        }
+
+        @Override
+        public String getUrlName() {
+            return null;
+        }
+
+        @Override
+        public Group getGroup() {
+            return Group.IN_APP_BAR;
+        }
+
+        @Override
+        public Event getEvent() {
+            return DialogEvent.of("test-dialog");
+        }
+    }
+
+    public static class TestMenuAction implements Action {
+        @Override
+        public String getIconFileName() {
+            return "symbol-help-circle";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "Test menu action";
+        }
+
+        @Override
+        public String getUrlName() {
+            return "test-menu-action";
         }
     }
 }

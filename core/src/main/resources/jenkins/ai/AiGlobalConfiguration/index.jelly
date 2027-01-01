@@ -30,9 +30,6 @@ THE SOFTWARE.
       <j:set var="pluginsUrl" value="${rootURL}/manage/pluginManager/available?filter=Artificial%20Intelligence" />
       <l:app-bar title="${it.displayName}">
         <j:if test="${hasPlugins}">
-          <j:forEach var="descriptor" items="${it.readableDescriptors}">
-            <st:include it="${descriptor}" page="app-bar-controls.jelly" optional="true" />
-          </j:forEach>
           <j:if test="${app.hasPermission(app.SYSTEM_READ)}">
             <a href="${pluginsUrl}" class="jenkins-button">
               <l:icon src="symbol-plugins" />
@@ -40,6 +37,8 @@ THE SOFTWARE.
             </a>
           </j:if>
         </j:if>
+        <!-- actions that plugins add with a TransientActionFactory of AiGlobalConfiguration -->
+        <l:actions it="${it}" url="${rootURL}/manage/ai/" />
       </l:app-bar>
 
       <div class="jenkins-page-description">

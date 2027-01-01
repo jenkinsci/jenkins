@@ -35,11 +35,12 @@ import org.jenkinsci.Symbol;
  * <p>Descriptors in this category are shown on the AI page under Manage Jenkins, not on the System page,
  * and Configuration as Code reads and writes them under the top-level {@code ai} key.</p>
  *
- * <p>A descriptor in this category can add buttons to the app bar of the AI page, next to the link to find AI
- * plugins, with an optional {@code app-bar-controls.jelly} view. It is rendered with the descriptor as {@code it},
- * only for users who can see that descriptor's configuration on the page: users with its
- * {@link hudson.model.Descriptor#getRequiredGlobalConfigPagePermission() required permission}, or with
- * {@link jenkins.model.Jenkins#SYSTEM_READ}. The view can check a narrower permission itself.</p>
+ * <p>Plugins add buttons to the app bar of the AI page with a {@link jenkins.model.TransientActionFactory} of
+ * {@link AiGlobalConfiguration}. An action with an icon is shown as a button, and its
+ * {@link hudson.model.Action#getEvent() event} decides what a click does, such as opening a dialog with
+ * {@link jenkins.model.menu.event.DialogEvent}. An action's page is served at {@code /manage/ai/<urlName>}. Actions
+ * are created only for users who can see the AI page; an action checks any narrower permission itself, both when it
+ * is created and on its page.</p>
  *
  * <p>If a plugin has a single global configuration it should separate its AI settings and its general
  * configuration into different classes.</p>
