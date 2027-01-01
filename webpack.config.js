@@ -184,10 +184,6 @@ module.exports = (env, argv) => ({
         },
       },
       {
-        test: /\.hbs$/,
-        loader: "handlebars-loader",
-      },
-      {
         test: /\.js$/,
         exclude: /node_modules/,
         loader: "babel-loader",
@@ -199,7 +195,7 @@ module.exports = (env, argv) => ({
       chunks: "async",
       cacheGroups: {
         commons: {
-          test: /[\\/]node_modules[\\/](?!handlebars[\\/])/,
+          test: /[\\/]node_modules[\\/]/,
           name: "vendors",
           chunks: "all",
         },
@@ -222,8 +218,6 @@ module.exports = (env, argv) => ({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src/main/js"),
-      // Needed to be able to register helpers at runtime
-      handlebars: "handlebars/runtime",
     },
   },
 });

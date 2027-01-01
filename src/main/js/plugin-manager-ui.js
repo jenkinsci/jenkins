@@ -1,6 +1,6 @@
 import debounce from "lodash/debounce";
 
-import pluginManagerAvailable from "./templates/plugin-manager/available.hbs";
+import availablePlugins from "./plugin-manager/available";
 import pluginManager from "./api/pluginManager";
 
 var latestRequestId = 0;
@@ -46,7 +46,7 @@ function applyFilter(searchQuery) {
       }
 
       clearOldResults();
-      var rows = pluginManagerAvailable({
+      var rows = availablePlugins({
         plugins: plugins.filter(
           (plugin) => selectedPlugins.indexOf(plugin.name) === -1,
         ),
