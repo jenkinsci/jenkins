@@ -35,14 +35,19 @@ import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.ExtensionList;
 import hudson.FilePath;
 import hudson.Launcher;
 import hudson.XmlFile;
+import hudson.model.listeners.RunListener;
 import hudson.model.listeners.SaveableListener;
 import hudson.remoting.Callable;
 import hudson.tasks.ArtifactArchiver;
@@ -62,6 +67,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 import jenkins.model.ArtifactManager;
 import jenkins.model.ArtifactManagerConfiguration;
@@ -85,6 +93,7 @@ import org.jvnet.hudson.test.SleepBuilder;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.kohsuke.stapler.DataBoundConstructor;
+import org.mockito.MockedStatic;
 
 @Tag("SmokeTest")
 @WithJenkins
@@ -159,12 +168,102 @@ class RunTest  {
         p.getPublishersList().add(new ArtifactArchiver("f"));
         FreeStyleBuild b = j.buildAndAssertSuccess(p);
 
+        AtomicInteger runDeletedCalls = new AtomicInteger();
+        AtomicInteger saveableDeletedCalls = new AtomicInteger();
+        AtomicBoolean runListenerSawRootDir = new AtomicBoolean();
+        AtomicBoolean saveableListenerSawRootDir = new AtomicBoolean();
+
+        ExtensionList.lookup(RunListener.class).add(new RunListener<FreeStyleBuild>(FreeStyleBuild.class) {
+            @Override
+            public void onDeleted(FreeStyleBuild run) {
+                runDeletedCalls.incrementAndGet();
+                runListenerSawRootDir.set(run.getRootDir().exists());
+            }
+        });
+
+        ExtensionList.lookup(SaveableListener.class).add(new SaveableListener() {
+            @Override
+            public void onDeleted(hudson.model.Saveable saveable, XmlFile file) {
+                if (saveable == b) {
+                    saveableDeletedCalls.incrementAndGet();
+                    saveableListenerSawRootDir.set(b.getRootDir().exists());
+                }
+            }
+        });
+
         assertThrows(IOException.class, b::delete);
+
         assertEquals(1, RetryMgr.attempts.get());
+        assertEquals(1, runDeletedCalls.get());
+        assertTrue(runListenerSawRootDir.get());
+        assertEquals(0, saveableDeletedCalls.get());
 
         b.delete();
 
         assertEquals(2, RetryMgr.attempts.get());
+        assertFalse(b.getRootDir().exists());
+        assertEquals(1, runDeletedCalls.get());
+        assertEquals(1, saveableDeletedCalls.get());
+        assertFalse(saveableListenerSawRootDir.get());
+    }
+
+    @Issue("JENKINS-28076")
+    @Test
+    void deleteIgnoresConcurrentDeletionAttempt() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+
+        CountDownLatch deletionStarted = new CountDownLatch(1);
+        CountDownLatch allowDeletionToContinue = new CountDownLatch(1);
+        AtomicInteger runDeletedCalls = new AtomicInteger();
+        AtomicReference<Throwable> deletionFailure = new AtomicReference<>();
+
+        RunListener<FreeStyleBuild> listener = new RunListener<>(FreeStyleBuild.class) {
+            @Override
+            public void onDeleted(FreeStyleBuild run) {
+                if (run == b) {
+                    runDeletedCalls.incrementAndGet();
+                    deletionStarted.countDown();
+                    try {
+                        if (!allowDeletionToContinue.await(10, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("Timed out waiting to continue deletion");
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(e);
+                    }
+                }
+            }
+        };
+
+        ExtensionList.lookup(RunListener.class).add(listener);
+
+        Thread deletionThread = new Thread(() -> {
+            try {
+                b.delete();
+            } catch (Throwable t) {
+                deletionFailure.set(t);
+            }
+        });
+
+        try {
+            deletionThread.start();
+
+            assertTrue(deletionStarted.await(10, TimeUnit.SECONDS),
+                    "First deletion did not reach the RunListener");
+
+            b.delete();
+
+            assertEquals(1, runDeletedCalls.get());
+        } finally {
+            allowDeletionToContinue.countDown();
+            deletionThread.join(TimeUnit.SECONDS.toMillis(15));
+            ExtensionList.lookup(RunListener.class).remove(listener);
+        }
+
+        assertFalse(deletionThread.isAlive(), "First deletion thread did not finish");
+        assertNull(deletionFailure.get());
+        assertEquals(1, runDeletedCalls.get());
         assertFalse(b.getRootDir().exists());
     }
 
@@ -182,6 +281,51 @@ class RunTest  {
         b.delete();
 
         assertFalse(tmpDir.exists());
+    }
+
+    @Issue("JENKINS-28076")
+    @Test
+    void deleteSchedulesTemporaryDirectoryForDeletionOnExit() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+
+        var rootDir = b.getRootDir();
+        var tmpDir = new java.io.File(rootDir.getParentFile(), "." + rootDir.getName());
+
+        assertFalse(tmpDir.exists());
+
+        try (MockedStatic<hudson.Util> mocked =
+                     mockStatic(hudson.Util.class, CALLS_REAL_METHODS)) {
+
+            mocked.when(() -> hudson.Util.deleteRecursive(tmpDir)).thenAnswer(invocation -> null);
+            mocked.clearInvocations();
+
+            b.delete();
+
+            mocked.verify(() -> hudson.Util.deleteRecursive(tmpDir), times(1));
+            assertTrue(tmpDir.exists());
+        } finally {
+            if (tmpDir.exists()) {
+                hudson.Util.deleteRecursive(tmpDir);
+            }
+        }
+    }
+
+    @Issue("JENKINS-28076")
+    @Test
+    void deleteHandlesMissingRootDirectoryWithoutTemporaryDirectory() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+
+        var rootDir = b.getRootDir();
+        var tmpDir = new java.io.File(rootDir.getParentFile(), "." + rootDir.getName());
+
+        hudson.Util.deleteRecursive(rootDir);
+
+        assertFalse(rootDir.exists());
+        assertFalse(tmpDir.exists());
+
+        b.delete();
     }
 
     @TestExtension("deleteArtifactsCustom")

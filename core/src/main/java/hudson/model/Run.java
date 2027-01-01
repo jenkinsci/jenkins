@@ -325,6 +325,12 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
     private transient boolean isPendingDelete;
 
     /**
+     * Whether the RunListener deletion event has already been fired.
+     */
+    @XStreamNotDeserializable
+    private transient boolean runDeleteListenerFired;
+
+    /**
      * Creates a new {@link Run}.
      * @param job Owner job
      * @see LazyBuildMixIn#newBuild
@@ -1649,6 +1655,16 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         }
     }
 
+    private void fireRunDeletedListener() {
+        synchronized (this) {
+            if (runDeleteListenerFired) {
+                return;
+            }
+            runDeleteListenerFired = true;
+        }
+        RunListener.fireDeleted(this);
+    }
+
     /**
      * Deletes this build and its entire log
      *
@@ -1672,6 +1688,8 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
         try {
             File rootDir = getRootDir();
             if (!rootDir.isDirectory()) {
+                fireRunDeletedListener();
+
                 File tmp = new File(rootDir.getParentFile(), '.' + rootDir.getName());
                 if (tmp.exists()) {
                     Util.deleteRecursive(tmp);
@@ -1687,18 +1705,16 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                         this, rootDir
                 ));
                 // Still firing the delete listeners; just no need to clean up rootDir.
-                RunListener.fireDeleted(this);
-                SaveableListener.fireOnDeleted(this, getDataFile());
                 synchronized (this) { // avoid holding a lock while calling plugin impls of onDeleted
                     removeRunFromParent();
                 }
+                SaveableListener.fireOnDeleted(this, getDataFile());
                 deletionCompleted = true;
                 return;
             }
 
             // The root dir exists and is a directory that needs to be purged.
-            RunListener.fireDeleted(this);
-            SaveableListener.fireOnDeleted(this, getDataFile());
+            fireRunDeletedListener();
 
             if (artifactManager != null) {
                 deleteArtifacts();
@@ -1729,6 +1745,7 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
                 LOGGER.log(FINE, "{0}: {1} successfully deleted", new Object[] {this, rootDir});
                 removeRunFromParent();
             }
+            SaveableListener.fireOnDeleted(this, getDataFile());
             deletionCompleted = true;
         } finally {
             if (!deletionCompleted) {
