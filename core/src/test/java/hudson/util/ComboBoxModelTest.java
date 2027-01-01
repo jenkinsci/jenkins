@@ -25,7 +25,12 @@
 package hudson.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -58,5 +63,50 @@ class ComboBoxModelTest {
         assertEquals(List.of("claude-opus-5-6"), m);
         assertEquals(m, List.of("claude-opus-5-6"));
         assertEquals(new ComboBoxModel("claude-opus-5-6"), m);
+    }
+
+    @Test
+    void labelBelongsToItsEntryOnly() {
+        ComboBoxModel m = new ComboBoxModel("id").add("id", "Friendly", null);
+        assertEquals("[\"id\",{\"value\":\"id\",\"displayName\":\"Friendly\"}]", m.toJSON().toString());
+    }
+
+    @Test
+    void reAddedPlainValueStaysPlain() {
+        ComboBoxModel m = new ComboBoxModel().add("id", "Friendly", "Old");
+        m.clear();
+        m.add("id");
+        assertEquals("[\"id\"]", m.toJSON().toString());
+
+        m = new ComboBoxModel().add("id", "Friendly", "Old");
+        m.remove("id");
+        m.add("id");
+        assertEquals("[\"id\"]", m.toJSON().toString());
+    }
+
+    @Test
+    void cloneHasItsOwnLabels() {
+        ComboBoxModel original = new ComboBoxModel().add("id", "Original", null);
+        ComboBoxModel copy = (ComboBoxModel) original.clone();
+        assertNotSame(original, copy);
+        assertEquals(original.toJSON().toString(), copy.toJSON().toString());
+        copy.clear();
+        copy.add("id", "Copy", null);
+        assertEquals("[{\"value\":\"id\",\"displayName\":\"Original\"}]", original.toJSON().toString());
+        assertEquals("[{\"value\":\"id\",\"displayName\":\"Copy\"}]", copy.toJSON().toString());
+    }
+
+    @Test
+    void labelsSurviveSerialization() throws Exception {
+        ComboBoxModel m = new ComboBoxModel("id").add("id", "Friendly", "Described");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+            out.writeObject(m);
+        }
+        ComboBoxModel read;
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            read = (ComboBoxModel) in.readObject();
+        }
+        assertEquals(m.toJSON().toString(), read.toJSON().toString());
     }
 }

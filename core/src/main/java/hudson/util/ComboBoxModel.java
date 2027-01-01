@@ -28,13 +28,14 @@ import static java.util.Arrays.asList;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
@@ -56,7 +57,11 @@ import org.kohsuke.stapler.export.Flavor;
  */
 public class ComboBoxModel extends ArrayList<String> implements HttpResponse {
 
-    private final Map<String, Label> labels = new HashMap<>();
+    /**
+     * Labels of the entries added with {@link #add(String, String, String)}, keyed by the entry itself rather than by
+     * its value, so a label belongs to that one entry: an equal value added or re-added without a label stays plain.
+     */
+    private Map<String, Label> labels = new IdentityHashMap<>();
 
     private record Label(@CheckForNull String displayName, @CheckForNull String description) implements Serializable {}
 
@@ -85,12 +90,23 @@ public class ComboBoxModel extends ArrayList<String> implements HttpResponse {
      * @since TODO
      */
     @NonNull
+    @SuppressFBWarnings(value = "DM_STRING_CTOR", justification = "A distinct instance identifies the labelled entry")
     public ComboBoxModel add(@NonNull String value, @CheckForNull String displayName, @CheckForNull String description) {
-        add(value);
-        if (displayName != null || description != null) {
-            labels.put(value, new Label(displayName, description));
+        if (displayName == null && description == null) {
+            add(value);
+            return this;
         }
+        String entry = new String(value);
+        add(entry);
+        labels.put(entry, new Label(displayName, description));
         return this;
+    }
+
+    @Override
+    public Object clone() {
+        ComboBoxModel copy = (ComboBoxModel) super.clone();
+        copy.labels = new IdentityHashMap<>(labels);
+        return copy;
     }
 
     /**
