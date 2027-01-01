@@ -1,0 +1,224 @@
+/*
+ * The MIT License
+ *
+ * Copyright (c) 2026, Jenkins project contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+package jenkins.ai;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.ExtensionList;
+import hudson.security.Permission;
+import jenkins.model.GlobalConfiguration;
+import jenkins.model.GlobalConfigurationCategory;
+import jenkins.model.Jenkins;
+import net.sf.json.JSONObject;
+import org.htmlunit.FailingHttpStatusCodeException;
+import org.htmlunit.html.HtmlForm;
+import org.htmlunit.html.HtmlPage;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.MockAuthorizationStrategy;
+import org.jvnet.hudson.test.TestExtension;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.kohsuke.stapler.DataBoundSetter;
+import org.kohsuke.stapler.StaplerRequest2;
+
+@WithJenkins
+class AiGlobalConfigurationTest {
+
+    private JenkinsRule j;
+
+    @BeforeAll
+    static void enablePermissions() {
+        System.setProperty("jenkins.security.ManagePermission", "true");
+        System.setProperty("jenkins.security.SystemReadPermission", "true");
+    }
+
+    @AfterAll
+    static void disablePermissions() {
+        System.clearProperty("jenkins.security.ManagePermission");
+        System.clearProperty("jenkins.security.SystemReadPermission");
+    }
+
+    @BeforeEach
+    void setUp(JenkinsRule rule) {
+        j = rule;
+    }
+
+    @Test
+    void emptyStateWithoutPlugins() throws Exception {
+        HtmlPage page = j.createWebClient().goTo("manage/ai");
+        String body = page.getWebResponse().getContentAsString();
+        assertThat(body, containsString("There are no plugins installed that use AI."));
+        assertThat(body, containsString("href=\"" + j.contextPath + "/manage/pluginManager/available?filter=AI\""));
+    }
+
+    @Test
+    void linkIsListedOnManageJenkins() throws Exception {
+        HtmlPage page = j.createWebClient().goTo("manage/");
+        assertThat(page.getWebResponse().getContentAsString(), containsString("href=\"" + j.contextPath + "/manage/ai\""));
+    }
+
+    @Test
+    void aiDescriptorIsOnAiPageNotSystemPage() throws Exception {
+        ManageRequiringAiConfig.get().setValue("ai-value");
+        JenkinsRule.WebClient wc = j.createWebClient();
+        String body = wc.goTo("manage/ai").getWebResponse().getContentAsString();
+        assertThat(body, containsString("value=\"ai-value\""));
+        assertThat(body, containsString("href=\"" + j.contextPath + "/manage/pluginManager/available?filter=AI\""));
+        assertThat(wc.goTo("manage/configure").getWebResponse().getContentAsString(), not(containsString("ai-value")));
+    }
+
+    @Test
+    void adminCanSaveAiConfiguration() throws Exception {
+        ManageRequiringAiConfig.get().setValue("old-value");
+        HtmlPage page = j.createWebClient().goTo("manage/ai");
+        HtmlForm form = page.getFormByName("config");
+        form.getInputsByName("_.value").get(0).setValue("new-value");
+        j.submit(form);
+        assertEquals("new-value", ManageRequiringAiConfig.get().getValue());
+    }
+
+    @Test
+    void adminDescriptorPreservedWhenManageUserSubmits() throws Exception {
+        setupSecurity(new MockAuthorizationStrategy()
+                .grant(Jenkins.MANAGE, Jenkins.READ).everywhere().to("manager"));
+        AdminRequiringAiConfig.get().setValue("admin-value");
+        ManageRequiringAiConfig.get().setValue("manage-value");
+
+        HtmlPage page = webClient("manager").goTo("manage/ai");
+        assertThat(page.getWebResponse().getContentAsString(), not(containsString("admin-value")));
+        j.submit(page.getFormByName("config"));
+
+        assertEquals("manage-value", ManageRequiringAiConfig.get().getValue());
+        assertEquals("admin-value", AdminRequiringAiConfig.get().getValue());
+    }
+
+    @Test
+    void systemReadUserSeesReadOnlyConfiguration() throws Exception {
+        setupSecurity(new MockAuthorizationStrategy()
+                .grant(Jenkins.SYSTEM_READ, Jenkins.READ).everywhere().to("reader"));
+        ManageRequiringAiConfig.get().setValue("manage-value");
+        String body = webClient("reader").goTo("manage/ai").getWebResponse().getContentAsString();
+        assertThat(body, containsString("manage-value"));
+        assertThat(body, containsString("jenkins-readonly"));
+    }
+
+    @Test
+    void readOnlyUserCannotAccessPage() {
+        setupSecurity(new MockAuthorizationStrategy()
+                .grant(Jenkins.READ).everywhere().to("nobody"));
+        JenkinsRule.WebClient wc = webClient("nobody");
+        FailingHttpStatusCodeException ex = assertThrows(FailingHttpStatusCodeException.class, () -> wc.goTo("manage/ai"));
+        assertEquals(403, ex.getStatusCode());
+    }
+
+    private void setupSecurity(MockAuthorizationStrategy strategy) {
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        j.jenkins.setAuthorizationStrategy(strategy);
+    }
+
+    private JenkinsRule.WebClient webClient(String user) {
+        return j.createWebClient().withBasicCredentials(user);
+    }
+
+    @TestExtension({
+        "aiDescriptorIsOnAiPageNotSystemPage",
+        "adminCanSaveAiConfiguration",
+        "adminDescriptorPreservedWhenManageUserSubmits",
+        "systemReadUserSeesReadOnlyConfiguration",
+        "readOnlyUserCannotAccessPage"
+    })
+    public static class ManageRequiringAiConfig extends GlobalConfiguration {
+        private String value = "manage-default";
+
+        public String getValue() {
+            return value;
+        }
+
+        @DataBoundSetter
+        public void setValue(String value) {
+            this.value = value;
+        }
+
+        @Override
+        public boolean configure(StaplerRequest2 req, JSONObject json) {
+            req.bindJSON(this, json);
+            return true;
+        }
+
+        @NonNull
+        @Override
+        public GlobalConfigurationCategory getCategory() {
+            return GlobalConfigurationCategory.get(AiCategory.class);
+        }
+
+        @NonNull
+        @Override
+        public Permission getRequiredGlobalConfigPagePermission() {
+            return Jenkins.MANAGE;
+        }
+
+        static ManageRequiringAiConfig get() {
+            return ExtensionList.lookupSingleton(ManageRequiringAiConfig.class);
+        }
+    }
+
+    @TestExtension("adminDescriptorPreservedWhenManageUserSubmits")
+    public static class AdminRequiringAiConfig extends GlobalConfiguration {
+        private String value = "admin-default";
+
+        public String getValue() {
+            return value;
+        }
+
+        @DataBoundSetter
+        public void setValue(String value) {
+            this.value = value;
+        }
+
+        @Override
+        public boolean configure(StaplerRequest2 req, JSONObject json) {
+            req.bindJSON(this, json);
+            return true;
+        }
+
+        @NonNull
+        @Override
+        public GlobalConfigurationCategory getCategory() {
+            return GlobalConfigurationCategory.get(AiCategory.class);
+        }
+
+        static AdminRequiringAiConfig get() {
+            return ExtensionList.lookupSingleton(AdminRequiringAiConfig.class);
+        }
+    }
+}
