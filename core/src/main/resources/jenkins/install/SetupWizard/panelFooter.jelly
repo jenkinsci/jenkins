@@ -26,8 +26,8 @@ THE SOFTWARE.
   <st:documentation>
     The footer of a step of the setup wizard: the version of Jenkins, and the buttons in the body of this tag.
   </st:documentation>
-  <div class="modal-footer">
+  <footer class="app-setup-wizard__footer">
     <div class="jenkins-version">Jenkins ${h.version}</div>
     <d:invokeBody />
-  </div>
+  </footer>
 </j:jelly>

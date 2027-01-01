@@ -29,7 +29,7 @@ const POLL_INTERVAL = 250;
 const progressPanel = {
   template: "setup-wizard-progress",
   update(container, { installing }) {
-    const list = container.querySelector(".selected-plugin-progress");
+    const list = container.querySelector(".app-setup-wizard__plugins");
     installing.forEach(({ name, title, installStatus }) => {
       const id = `installing-${toElementId(name)}`;
       let row = document.getElementById(id);
@@ -45,7 +45,7 @@ const progressPanel = {
 };
 
 function listInstalled(container, { installing }) {
-  const list = container.querySelector(".selected-plugin-progress");
+  const list = container.querySelector(".app-setup-wizard__plugins");
   installing.forEach(({ name, title, installStatus }) => {
     const row = document.createElement("div");
     row.className = `selected-plugin ${installStatus}`;
