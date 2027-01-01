@@ -27,6 +27,7 @@ package hudson.model;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.EnvVars;
 import java.util.Locale;
+import java.util.Objects;
 import jenkins.model.Jenkins;
 import jenkins.util.SystemProperties;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -135,6 +136,23 @@ public class RunParameterValue extends ParameterValue {
     @Override
     public String toString() {
         return "(RunParameterValue) " + getName() + "='" + getRunId() + "'";
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!super.equals(obj)) {
+            return false;
+        }
+        RunParameterValue other = (RunParameterValue) obj;
+        return Objects.equals(runId, other.runId);
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * super.hashCode() + Objects.hashCode(runId);
     }
 
     @Override public String getShortDescription() {

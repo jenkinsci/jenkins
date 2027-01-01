@@ -89,7 +89,6 @@
           <Class name="hudson.cli.WaitNodeOfflineCommand"/>
           <Class name="hudson.cli.WaitNodeOnlineCommand"/>
           <Class name="hudson.FilePath$IsDescendant"/>
-          <Class name="hudson.FilePath$MoveAllChildrenTo"/>
           <Class name="hudson.Launcher$RemoteLauncher"/>
           <Class name="hudson.model.AbstractBuild$AbstractBuildExecution"/>
           <Class name="hudson.model.AbstractProject"/>

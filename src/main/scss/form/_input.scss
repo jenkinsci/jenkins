@@ -1,6 +1,6 @@
 .jenkins-input {
   display: block;
-  background: var(--input-color);
+  background: var(--elevation-2-background);
   border: var(--jenkins-border-width) solid var(--input-border);
   padding: var(--form-input-padding);
   border-radius: var(--form-input-border-radius);
@@ -41,6 +41,6 @@ input,
 textarea,
 select {
   color: var(--text-color);
-  background-color: var(--input-color);
+  background-color: var(--elevation-2-background);
   font-family: inherit;
 }

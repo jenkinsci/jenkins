@@ -15,6 +15,7 @@ import RelativeTime from "@/components/relative-time";
 import SidePanel from "@/components/side-panel";
 import BuildProgress from "@/components/build-progress";
 import Tabs from "@/components/tabs";
+import Checkbox from "@/components/checkbox";
 
 AppBar.init();
 Dropdowns.init();
@@ -33,3 +34,4 @@ RelativeTime.init();
 SidePanel.init();
 BuildProgress.init();
 Tabs.init();
+Checkbox.init();
