@@ -95,6 +95,13 @@ function drillDown(menuItems, item, compact) {
 
   const back = Templates.backItem(item.displayName);
   const subMenu = generateDropdownItems(item.subMenu.items, compact);
+  if (item.event.url) {
+    // Selecting the item opens the submenu, so offer its link there instead
+    const link = Object.assign({}, item, {
+      event: { url: item.event.url, type: item.event.type },
+    });
+    subMenu.prepend(Templates.menuItem(link), Templates.separator());
+  }
   subMenu.prepend(back, Templates.separator());
 
   const instance = tippy(
@@ -147,7 +154,8 @@ function generateDropdownItems(items, compact = false, context = "") {
   items
     .map((item) => {
       if (item.type === "CUSTOM") {
-        return item.contents;
+        // Submenus can be generated repeatedly, and appending a fragment empties it
+        return item.contents.cloneNode(true);
       }
 
       if (item.type === "HEADER") {
@@ -172,10 +180,17 @@ function generateDropdownItems(items, compact = false, context = "") {
       if (item.event && item.event.actions != null && !item.event.event) {
         menuItem.dataset.dropdownKeepOpen = "";
 
-        if (window.matchMedia(DRILL_DOWN_QUERY).matches) {
-          menuItem.addEventListener("click", () =>
-            drillDown(menuItems, item, compact),
-          );
+        const alwaysDrillDown = window.matchMedia(DRILL_DOWN_QUERY).matches;
+        menuItem.addEventListener("click", (event) => {
+          // A touchscreen can't hover, even if the device also has a mouse
+          if (alwaysDrillDown || event.pointerType === "touch") {
+            event.preventDefault();
+            menuItem._tippy?.hide();
+            drillDown(menuItems, item, compact);
+          }
+        });
+
+        if (alwaysDrillDown) {
           return menuItem;
         }
 
@@ -334,11 +349,27 @@ function mapChildrenItemsToDropdownItems(items) {
 }
 
 /**
+ * @param {DOMStringMap} attributes
+ * @return {{text: string, tooltip: string, severity: string} | undefined}
+ */
+function convertBadge(attributes) {
+  if (!attributes.dropdownBadgeSeverity) {
+    return undefined;
+  }
+
+  return {
+    text: attributes.dropdownBadgeText,
+    tooltip: attributes.dropdownBadgeTooltip,
+    severity: attributes.dropdownBadgeSeverity,
+  };
+}
+
+/**
  * @param {HTMLElement[]} children
  * @return {DropdownItem[]}
  */
 function convertHtmlToItems(children) {
-  return Array.from(children).map((child) => {
+  return Array.from(children).flatMap((child) => {
     const attributes = child.dataset;
 
     /** @type {DropdownItemType} */
@@ -372,19 +403,13 @@ function convertHtmlToItems(children) {
           };
         }
 
-        if (attributes.dropdownBadgeSeverity) {
-          item.badge = {
-            text: attributes.dropdownBadgeText,
-            tooltip: attributes.dropdownBadgeTooltip,
-            severity: attributes.dropdownBadgeSeverity,
-          };
-        }
+        item.badge = convertBadge(attributes);
 
         return item;
       }
-      case "SUBMENU":
+      case "SUBMENU": {
         /** @type {MenuItemDropdownItem} */
-        return {
+        const item = {
           type: "ITEM",
           displayName: attributes.dropdownText,
           icon: attributes.dropdownIcon,
@@ -395,13 +420,25 @@ function convertHtmlToItems(children) {
           subMenu: {
             items: convertHtmlToItems(child.content.children),
           },
+          badge: convertBadge(attributes),
         };
+
+        if (attributes.dropdownHref) {
+          item.event.url = attributes.dropdownHref;
+          item.event.type = "GET";
+        }
+
+        return item;
+      }
       case "SEPARATOR":
         return { type: type };
       case "HEADER":
         return { type: type, displayName: attributes.dropdownText };
       case "CUSTOM":
         return { type: type, contents: child.content.cloneNode(true) };
+      default:
+        // Plugins provide jumplists, so don't let an unknown element break the whole menu
+        return [];
     }
   });
 }

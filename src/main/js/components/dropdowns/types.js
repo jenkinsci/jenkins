@@ -16,7 +16,7 @@
  * } | {
  *   attributes: {[key: string]: string}, javascriptUrl: string
  * } | {
- *   actions: DropdownItem[]
+ *   actions: DropdownItem[], url?: string, type?: 'GET'
  * }} event
  * @property {string} semantic - semantic type of the item (e.g., "build", "destructive")
  * @property {string} clazz - class to apply to the item

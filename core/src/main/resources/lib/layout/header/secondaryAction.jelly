@@ -22,12 +22,27 @@
     <j:otherwise>
       <j:set var="icon" value="${action.iconClassName != null ? action.iconClassName : action.iconFileName}"/>
       <j:if test="${icon != null}">
+        <j:set var="jumplist">
+          <st:include it="${action}" page="jumplist.jelly" optional="true" />
+        </j:set>
 
-        <dd:item icon="${action.iconClassName != null ? action.iconClassName : action.iconFileName}"
-                 text="${action.displayName}"
-                 href="${h.getActionUrl(app.url, action)}"
-                 badge="${action.badge}">
-        </dd:item>
+        <j:choose>
+          <j:when test="${jumplist.length() gt 0}">
+            <dd:submenu icon="${icon}"
+                        text="${action.displayName}"
+                        href="${h.getActionUrl(app.url, action)}"
+                        badge="${action.badge}">
+              <j:out value="${jumplist}" />
+            </dd:submenu>
+          </j:when>
+          <j:otherwise>
+            <dd:item icon="${icon}"
+                     text="${action.displayName}"
+                     href="${h.getActionUrl(app.url, action)}"
+                     badge="${action.badge}">
+            </dd:item>
+          </j:otherwise>
+        </j:choose>
       </j:if>
     </j:otherwise>
   </j:choose>

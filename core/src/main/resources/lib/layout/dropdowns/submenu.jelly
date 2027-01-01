@@ -31,6 +31,12 @@ THE SOFTWARE.
         <st:attribute name="text">
             Text to be displayed on the menu item
         </st:attribute>
+        <st:attribute name="href">
+            Optional HREF for the menu item
+        </st:attribute>
+        <st:attribute name="badge">
+            Optional jenkins.management.Badge to also show in the item
+        </st:attribute>
 
         Displays the contents as a submenu to a menu item
     </st:documentation>
@@ -41,7 +47,11 @@ THE SOFTWARE.
 
     <template data-dropdown-type="SUBMENU"
               data-dropdown-text="${attrs.text}"
-              data-dropdown-icon="${icon}">
+              data-dropdown-icon="${icon}"
+              data-dropdown-href="${attrs.href}"
+              data-dropdown-badge-text="${attrs.badge.text}"
+              data-dropdown-badge-tooltip="${attrs.badge.tooltip}"
+              data-dropdown-badge-severity="${attrs.badge.severity}">
         <d:invokeBody />
     </template>
 </j:jelly>
