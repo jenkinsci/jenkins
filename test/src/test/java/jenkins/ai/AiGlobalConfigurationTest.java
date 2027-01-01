@@ -141,6 +141,15 @@ class AiGlobalConfigurationTest {
     }
 
     @Test
+    void manageUserWithoutSystemReadIsNotSentToThePluginManager() throws Exception {
+        setupSecurity(new MockAuthorizationStrategy()
+                .grant(Jenkins.MANAGE, Jenkins.READ).everywhere().to("manager"));
+        String body = webClient("manager").goTo("manage/ai").getWebResponse().getContentAsString();
+        assertThat(body, containsString("There are no plugins installed that use AI."));
+        assertThat(body, not(containsString("/manage/pluginManager/")));
+    }
+
+    @Test
     void readOnlyUserCannotAccessPage() {
         setupSecurity(new MockAuthorizationStrategy()
                 .grant(Jenkins.READ).everywhere().to("nobody"));
