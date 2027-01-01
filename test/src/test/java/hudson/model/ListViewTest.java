@@ -410,6 +410,32 @@ class ListViewTest {
 
     @Issue("https://github.com/jenkinsci/jenkins/issues/28325")
     @Test
+    void invalidIncludeRegexApplyPreservesView() throws Exception {
+        FreeStyleProject matched = j.createFreeStyleProject("valid-job");
+        FreeStyleProject selected = j.createFreeStyleProject("selected");
+        FreeStyleProject replacement = j.createFreeStyleProject("replacement");
+        ListView view = new ListView("view", j.jenkins);
+        view.setIncludeRegex("valid.*");
+        j.jenkins.addView(view);
+        view.add(selected);
+
+        try (WebClient wc = j.createWebClient()) {
+            wc.getOptions().setJavaScriptEnabled(false);
+            Page page = submitIncludeRegex(wc, view, "*invalid", replacement, true);
+            assertEquals(HttpURLConnection.HTTP_OK, page.getWebResponse().getStatusCode());
+            String response = page.getWebResponse().getContentAsString();
+            assertThat(response, containsString("data-notification-type='ERROR'"));
+            assertThat(response, containsString("Dangling meta character"));
+        }
+
+        assertEquals("valid.*", view.getIncludeRegex());
+        assertEquals(Set.of("selected"), view.getJobNames());
+        assertFalse(view.isRecurse());
+        assertThat(view.getItems(), containsInAnyOrder(matched, selected));
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28325")
+    @Test
     void validIncludeRegexConfigSubmitUpdatesView() throws Exception {
         FreeStyleProject oldMatch = j.createFreeStyleProject("valid-job");
         FreeStyleProject newMatch = j.createFreeStyleProject("new-job");
@@ -445,15 +471,23 @@ class ListViewTest {
     }
 
     private static Page submitIncludeRegex(WebClient wc, ListView view, String regex, TopLevelItem selected) throws Exception {
+        return submitIncludeRegex(wc, view, regex, selected, false);
+    }
+
+    private static Page submitIncludeRegex(WebClient wc, ListView view, String regex, TopLevelItem selected, boolean apply) throws Exception {
         JSONObject json = new JSONObject().element("name", view.getViewName()).element("recurse", true)
                 .element("useincluderegex", new JSONObject().element("includeRegex", regex));
         WebRequest request = new WebRequest(wc.createCrumbedUrl(view.getUrl() + "configSubmit"), HttpMethod.POST);
-        request.setRequestParameters(List.of(
+        List<NameValuePair> parameters = new ArrayList<>(List.of(
                 new NameValuePair("json", json.toString()),
                 new NameValuePair("name", view.getViewName()),
                 new NameValuePair("useincluderegex", "true"),
                 new NameValuePair("includeRegex", regex),
                 new NameValuePair("item_" + selected.getName(), "true")));
+        if (apply) {
+            parameters.add(new NameValuePair("core:apply", "true"));
+        }
+        request.setRequestParameters(parameters);
         return wc.getPage(request);
     }
 
