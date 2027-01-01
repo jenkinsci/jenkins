@@ -1,11 +1,6 @@
 var rootUrlField = document.getElementById("root-url");
 
 rootUrlField.focus();
-rootUrlField.onkeydown = function (event) {
-  if (event.keyCode == 13) {
-    event.preventDefault();
-  }
-};
 
 (function setInitialRootUrlFieldValue() {
   var iframeUrl = window.location.href;

@@ -62,6 +62,7 @@ import jakarta.servlet.ServletException;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -588,6 +589,9 @@ public class UpdateCenter extends AbstractModelObject implements Loadable, Savea
                         if (jobCorrelationId != null) {
                             pluginInfo.put("correlationId", jobCorrelationId.toString());
                         }
+                        if (installationJob.status instanceof DownloadJob.Failure failure) {
+                            pluginInfo.put("errorMessage", describeFailure(failure.problem));
+                        }
                         installStates.add(pluginInfo);
                     }
                 }
@@ -596,6 +600,20 @@ public class UpdateCenter extends AbstractModelObject implements Loadable, Savea
         } catch (RuntimeException e) {
             return HttpResponses.errorJSON(String.format("ERROR: %s", e.getMessage()));
         }
+    }
+
+    private static String describeFailure(Throwable problem) {
+        String message = Objects.requireNonNullElseGet(problem.getMessage(), problem::toString);
+        Throwable root = problem;
+        for (Throwable cause = problem; cause != null; cause = cause.getCause()) {
+            root = cause;
+            // the message is the URL if the server responded with 404, and otherwise the path of a file
+            if (cause instanceof FileNotFoundException && cause.getMessage() != null && cause.getMessage().startsWith("http")) {
+                return message + ". " + Messages.UpdateCenter_DownloadNotFound();
+            }
+        }
+        // the messages of the exceptions around the root cause are generic
+        return root == problem ? message : message + ": " + root;
     }
 
     /**

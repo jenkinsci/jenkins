@@ -124,6 +124,12 @@ const posted = (path) => requests.filter((r) => r.path === path);
 const installed = () =>
   posted("/pluginManager/installPlugins").map((r) => JSON.parse(r.body));
 
+/** Gets the texts of the innermost elements, which are on lines of their own. */
+const lines = (element) =>
+  Array.from(element.querySelectorAll("*"))
+    .filter((e) => e.children.length === 0 && e.textContent)
+    .map((e) => e.textContent);
+
 async function shown(selector) {
   return vi.waitFor(
     () => {
@@ -164,6 +170,17 @@ async function loadFrame(selector, fields) {
   frame.contentWindow.crumb = { fieldName: "Jenkins-Crumb", value: "frame" };
   frame.dispatchEvent(new Event("load"));
   return frame;
+}
+
+/** Presses Enter in a field, and returns whether the browser would go on to submit the form. */
+function pressEnter(frame, selector) {
+  return frame.contentDocument.querySelector(selector).dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
 }
 
 const ROOT_URL_FIELD = `<div class="jenkins-form-item">
@@ -248,6 +265,53 @@ describe("setup wizard", () => {
       expect(goTo).toHaveBeenCalledWith("/");
     });
 
+    it("shows an error when the list of plugins can't be loaded", async () => {
+      await start({ "/setupWizard/platformPluginList": fail(500) });
+
+      await shown("#error-message");
+    });
+
+    it("shows an error when the update site has no metadata", async () => {
+      await start({
+        "/pluginManager/plugins": ok([]),
+        "/pluginManager/checkUpdatesServer": { body: "<div/>" },
+      });
+      await click(".install-custom");
+
+      await shown("#error-message");
+      expect(posted("/pluginManager/checkUpdatesServer")).toHaveLength(1);
+    });
+
+    it("continues once the metadata has been downloaded", async () => {
+      await start({
+        "/pluginManager/plugins": ok([]),
+        "/pluginManager/checkUpdatesServer": () => {
+          routes["/pluginManager/plugins"] = ok(PLUGINS);
+          return { body: "<div/>" };
+        },
+      });
+      await click(".install-custom");
+      await shown(".plugin-list");
+    });
+
+    it("installs the plugins once when clicking twice", async () => {
+      await start({
+        "/pluginManager/plugins": ok([]),
+        "/pluginManager/checkUpdatesServer": () => {
+          routes["/pluginManager/plugins"] = ok(PLUGINS);
+          return { body: "<div/>" };
+        },
+      });
+      const button = await shown(".install-recommended");
+      button.click();
+      button.click();
+
+      await shown(".lds-ellipsis");
+      await shown("#installing-title");
+      await vi.waitFor(() => expect(installed()).toHaveLength(1));
+      expect(posted("/pluginManager/checkUpdatesServer")).toHaveLength(1);
+    });
+
     it("goes to the login page when the session has ended", async () => {
       await start({ "/updateCenter/connectionStatus": fail(403) });
 
@@ -274,6 +338,19 @@ describe("setup wizard", () => {
       );
     });
 
+    it("shows no count when there is nothing to install", async () => {
+      await start(offline);
+      await shown(".skip-plugin-installs");
+      routes["/updateCenter/installStatus"] = ok({
+        state: "INITIAL_PLUGINS_INSTALLING",
+        jobs: [],
+      });
+      await click(".skip-plugin-installs");
+
+      await shown(".progress-bar[aria-valuenow='100']");
+      expect($(".app-setup-wizard__progress-count").textContent).toBe("");
+    });
+
     it("can configure a proxy", async () => {
       await start({
         ...offline,
@@ -290,6 +367,22 @@ describe("setup wizard", () => {
       expect(posted("/pluginManager/proxyConfigure")[0].body).toContain(
         "name=proxy.example",
       );
+    });
+
+    it("shows an error when the proxy can't be saved", async () => {
+      await start({
+        ...offline,
+        "/pluginManager/proxyConfigure": () => {
+          throw new Error("Connection refused");
+        },
+      });
+      await click(".show-proxy-config");
+      const frame = await loadFrame("iframe", "<input name='name'>");
+      expect(frame.contentDocument.activeElement.name).toBe("name");
+      await click(".save-proxy-config");
+      expect($(".save-proxy-config").disabled).toBe(true);
+
+      await shown("#error-message [data-reason=connection]");
     });
   });
 
@@ -318,12 +411,7 @@ describe("setup wizard", () => {
       expect(installed()[0].plugins).toEqual(["ant", "timestamper"]);
       expect($("#installing-timestamper.pending")).not.toBeNull();
       expect($(".progress-bar").style.width).toMatch(/^33\.3/);
-      expect($$(".install-text .dependent").map((e) => e.textContent)).toEqual([
-        "Structs",
-      ]);
-      expect($$(".install-text .selected").map((e) => e.textContent)).toEqual([
-        "Ant",
-      ]);
+      expect($(".app-setup-wizard__progress-count").textContent).toBe("1 / 3");
 
       routes["/updateCenter/installStatus"] = status("CREATE_ADMIN_USER", {
         structs: "Success",
@@ -331,6 +419,76 @@ describe("setup wizard", () => {
         timestamper: "SuccessButRequiresRestart",
       });
       await shown("#setup-first-user");
+    });
+
+    it("shows the dependencies of the plugin that needs them", async () => {
+      const row = () => lines($("#installing-ant"));
+      await start();
+      await shown(".install-recommended");
+      routes["/updateCenter/installStatus"] = status(
+        "INITIAL_PLUGINS_INSTALLING",
+        { structs: "Installing", ant: "Pending", timestamper: "Pending" },
+      );
+      await click(".install-recommended");
+
+      await shown("#installing-ant.installing");
+      expect(row()).toEqual(["Ant", "Structs"]);
+      expect($("#installing-timestamper.pending")).not.toBeNull();
+
+      routes["/updateCenter/installStatus"] = status(
+        "INITIAL_PLUGINS_INSTALLING",
+        { structs: "Success", ant: "Success", timestamper: "Installing" },
+      );
+      await shown("#installing-ant.success");
+      expect(row()).toEqual(["Ant"]);
+      expect($("#installing-timestamper.installing")).not.toBeNull();
+    });
+
+    it("keeps showing the plugins as installed until Jenkins moves on", async () => {
+      await start();
+      await shown(".install-recommended");
+      routes["/updateCenter/installStatus"] = status(
+        "INITIAL_PLUGINS_INSTALLING",
+        { ant: "Success", timestamper: "Success" },
+      );
+      await click(".install-recommended");
+      await shown("#installing-ant.success");
+
+      const states = new Set();
+      const observer = new MutationObserver(() =>
+        states.add($("#installing-ant")?.className),
+      );
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      observer.disconnect();
+      expect($("#installing-ant.success")).not.toBeNull();
+      expect(Array.from(states).join()).not.toContain("pending");
+      expect($(".app-setup-wizard__progress-count").textContent).toBe("2 / 2");
+    });
+
+    it("shows a selected plugin that another one needs as installed", async () => {
+      await start({
+        "/updateCenter/installStatus": ok({
+          state: "INITIAL_PLUGINS_INSTALLING",
+          jobs: [
+            { name: "timestamper", installStatus: "Success" },
+            { name: "ant", installStatus: "Installing", correlationId: "1" },
+            {
+              name: "timestamper",
+              installStatus: "Pending",
+              correlationId: "1",
+            },
+          ],
+        }),
+      });
+
+      await shown("#installing-timestamper.success");
+      expect($("#installing-ant.installing")).not.toBeNull();
+      expect($(".app-setup-wizard__progress-count").textContent).toBe("1 / 2");
     });
 
     it("shows progress when Jenkins responds instantly", async () => {
@@ -383,6 +541,23 @@ describe("setup wizard", () => {
       expect(installed()).toEqual([]);
     });
 
+    it("shows the failures once the other plugins are installed after a reload", async () => {
+      await start({
+        "/updateCenter/installStatus": status("INITIAL_PLUGINS_INSTALLING", {
+          ant: "Failure",
+          git: "Installing",
+        }),
+      });
+      await shown("#installing-git.installing");
+      expect($("#installing-ant.fail")).not.toBeNull();
+
+      routes["/updateCenter/installStatus"] = status(
+        "INITIAL_PLUGINS_INSTALLING",
+        { ant: "Failure", git: "Success" },
+      );
+      await shown("[data-name=ant].fail");
+    });
+
     describe("with failures", () => {
       beforeEach(async () => {
         await start();
@@ -397,10 +572,23 @@ describe("setup wizard", () => {
 
       it("retries only the plugins that failed", async () => {
         expect($("[data-name=timestamper].fail")).not.toBeNull();
+        routes["/updateCenter/installStatus"] = ok({
+          state: "INITIAL_PLUGINS_INSTALLING",
+          jobs: [
+            { name: "ant", title: "Ant", installStatus: "Success" },
+            { name: "timestamper", installStatus: "Failure" },
+            { name: "timestamper", installStatus: "Installing" },
+          ],
+        });
         await click(".app-setup-wizard__footer .retry-failed-plugins");
 
-        await vi.waitFor(() => expect(installed()).toHaveLength(2));
+        await shown("#installing-timestamper.installing");
+        expect(installed()).toHaveLength(2);
         expect(installed()[1].plugins).toEqual(["timestamper"]);
+        expect($("#installing-ant.success")).not.toBeNull();
+        expect($(".app-setup-wizard__progress-count").textContent).toBe(
+          "1 / 2",
+        );
       });
 
       it("can continue without them", async () => {
@@ -410,6 +598,35 @@ describe("setup wizard", () => {
         await shown("#setup-first-user");
         expect(posted("/pluginManager/installPluginsDone")).toHaveLength(1);
       });
+    });
+
+    it("shows why a dependency failed and what needed it", async () => {
+      await start();
+      await shown(".install-recommended");
+      routes["/updateCenter/installStatus"] = ok({
+        state: "INITIAL_PLUGINS_INSTALLING",
+        jobs: [
+          {
+            name: "structs",
+            title: "Structs",
+            installStatus: "Failure",
+            errorMessage: "Failed to download <structs>",
+          },
+          {
+            name: "ant",
+            title: "Ant",
+            installStatus: "Failure",
+            errorMessage: "Failed to deploy",
+          },
+          { name: "timestamper", installStatus: "Success" },
+        ],
+      });
+      await click(".install-recommended");
+
+      await shown(".retry-failed-plugins");
+      expect($$(".selected-plugin.fail").map(lines)).toEqual([
+        ["Structs", "Failed to download <structs>", "Needed by: Ant"],
+      ]);
     });
 
     it("resumes an installation that a restart interrupted", async () => {
@@ -633,6 +850,42 @@ describe("setup wizard", () => {
       expect(window.crumb.init).toHaveBeenCalledWith("Jenkins-Crumb", "new");
     });
 
+    it("focuses the first field, unless another one has the focus", async () => {
+      const autofocus = "<input name='username' autofocus><input name='other'>";
+      const frame = await loadFrame("#setup-first-user", autofocus);
+      const focused = () => frame.contentDocument.activeElement.name;
+      expect(focused()).toBe("username");
+
+      frame.contentDocument.querySelector("[name=other]").focus();
+      frame.dispatchEvent(new Event("load"));
+      expect(focused()).toBe("other");
+    });
+
+    it("saves the user when pressing Enter, also after the server rejected it", async () => {
+      routes["/setupWizard/createAdminUser"] = fail(
+        422,
+        `<html><body><div id="main-panel"><form>${fields}<input type="hidden" name="json" value="{}"></form></div></body></html>`,
+      );
+      const frame = await loadFrame("#setup-first-user", fields);
+      const saved = () => posted("/setupWizard/createAdminUser");
+
+      expect(pressEnter(frame, "[name=username]")).toBe(false);
+      expect($(".save-first-user").disabled).toBe(true);
+      pressEnter(frame, "[name=username]");
+      await vi.waitFor(() =>
+        expect($(".save-first-user").disabled).toBe(false),
+      );
+      expect(saved()).toHaveLength(1);
+
+      frame.contentWindow.buildFormTree = () => true;
+      frame.contentWindow.crumb = { fieldName: "Jenkins-Crumb", value: "f" };
+      pressEnter(frame, "[name=username]");
+      await vi.waitFor(() =>
+        expect($(".save-first-user").disabled).toBe(false),
+      );
+      expect(saved()).toHaveLength(2);
+    });
+
     it("shows the form again when the server rejects it", async () => {
       routes["/setupWizard/createAdminUser"] = fail(
         422,
@@ -648,6 +901,16 @@ describe("setup wizard", () => {
       );
       expect(frame.contentDocument.body.textContent).not.toContain("Header");
       expect($(".save-first-user").disabled).toBe(false);
+    });
+
+    it("shows an error when Jenkins can't be reached", async () => {
+      routes["/setupWizard/createAdminUser"] = () => {
+        throw new Error("Connection refused");
+      };
+      await loadFrame("#setup-first-user", fields);
+      await click(".save-first-user");
+
+      await shown("#error-message [data-reason=connection]");
     });
 
     it("can be skipped, and asks for the URL if there is none", async () => {
@@ -736,6 +999,12 @@ describe("setup wizard", () => {
 
       await vi.waitFor(() => expect(goTo).toHaveBeenCalledWith("/"));
       expect(posted("/setupWizard/completeInstall")).toHaveLength(1);
+    });
+
+    it("shows an error when it's unknown whether a restart is needed", async () => {
+      await start({ ...running, "/setupWizard/restartStatus": fail(500) });
+
+      await shown("#error-message [data-reason=connection]");
     });
 
     it("restarts Jenkins and waits for it to come back", async () => {

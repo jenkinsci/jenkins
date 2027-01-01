@@ -31,12 +31,17 @@ body:has(.app-setup-wizard-form) {
 .app-setup-wizard-form {
   width: 100%;
   max-width: 36rem;
-  margin-inline: auto;
-  padding: calc(var(--section-padding) * 2) var(--section-padding);
+  padding: 3rem;
+
+  // the width of the frame, which is narrower than the page
+  @media (width < 500px) {
+    padding: 1.5rem;
+  }
 
   h1 {
     margin-bottom: var(--section-padding);
-    font-size: 1.5rem;
+    font-family: Georgia, serif;
+    font-size: 1.75rem;
   }
 
   .error-panel:empty {
