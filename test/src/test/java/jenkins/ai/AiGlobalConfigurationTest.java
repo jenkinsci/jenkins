@@ -28,11 +28,16 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.ExtensionList;
+import hudson.model.User;
+import hudson.security.ACL;
+import hudson.security.ACLContext;
 import hudson.security.Permission;
+import jenkins.management.ManagementLinkSearchItem;
 import jenkins.model.GlobalConfiguration;
 import jenkins.model.GlobalConfigurationCategory;
 import jenkins.model.Jenkins;
@@ -139,6 +144,9 @@ class AiGlobalConfigurationTest {
         JenkinsRule.WebClient wc = webClient("nobody");
         FailingHttpStatusCodeException ex = assertThrows(FailingHttpStatusCodeException.class, () -> wc.goTo("manage/ai"));
         assertEquals(403, ex.getStatusCode());
+        try (ACLContext ignored = ACL.as2(User.getById("nobody", true).impersonate2())) {
+            assertFalse(ManagementLinkSearchItem.isSearchable(ExtensionList.lookupSingleton(AiGlobalConfiguration.class)));
+        }
     }
 
     private void setupSecurity(MockAuthorizationStrategy strategy) {

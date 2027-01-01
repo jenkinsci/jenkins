@@ -61,6 +61,11 @@ public class AiGlobalConfiguration extends ManagementLink {
     }
 
     @Override
+    public boolean hasRequiredPermission() {
+        return Jenkins.get().hasAnyPermission(Jenkins.MANAGE_AND_SYSTEM_READ);
+    }
+
+    @Override
     public String getIconFileName() {
         return "symbol-sparkles-outline";
     }
