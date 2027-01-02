@@ -782,6 +782,38 @@ class FilePathTest {
         assertTrue(d.installIfNecessaryFrom(url, null, message));
     }
 
+    @Test
+    void installIfNecessaryFollowsPermanentRedirectToRelativeLocation() throws Exception {
+        final FilePath d = new FilePath(temp);
+        FilePath.UrlFactory urlFactory = mock(FilePath.UrlFactory.class);
+        d.setUrlFactory(urlFactory);
+        final HttpURLConnection con = mock(HttpURLConnection.class);
+        final HttpURLConnection con2 = mock(HttpURLConnection.class);
+        final URL url = someUrlToZipFile(con);
+        final URL url2 = new URL(someUrlToZipFile(con2), "http://other-host/moved.zip");
+        when(con.getURL()).thenReturn(new URL(url, "http://other-host/some-path.zip"));
+        when(con.getResponseCode()).thenReturn(308);
+        when(con.getHeaderField("Location")).thenReturn("/moved.zip");
+        when(urlFactory.newURL(url2.toExternalForm())).thenReturn(url2);
+        when(con2.getResponseCode()).thenReturn(HttpURLConnection.HTTP_OK);
+        when(con2.getInputStream()).thenReturn(someZippedContent());
+
+        assertTrue(d.installIfNecessaryFrom(url, null, "going ahead"));
+        assertTrue(d.child("abc").exists());
+    }
+
+    @Test
+    void installIfNecessaryDetectsZipByContent() throws Exception {
+        final FilePath d = new FilePath(temp);
+        final HttpURLConnection con = mock(HttpURLConnection.class);
+        final URL url = new URL(someUrlToZipFile(con), "download?job=build");
+        when(con.getResponseCode()).thenReturn(HttpURLConnection.HTTP_OK);
+        when(con.getInputStream()).thenReturn(someZippedContent());
+
+        assertTrue(d.installIfNecessaryFrom(url, null, "going ahead"));
+        assertTrue(d.child("abc").exists());
+    }
+
     @Issue("JENKINS-72469")
     @Test
     void installIfNecessaryWithoutLastModifiedStrongValidator() throws Exception {

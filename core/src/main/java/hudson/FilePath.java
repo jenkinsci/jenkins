@@ -75,6 +75,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.io.PushbackInputStream;
 import java.io.RandomAccessFile;
 import java.io.Serializable;
 import java.io.Writer;
@@ -1023,13 +1024,13 @@ public final class FilePath implements SerializableOnlyOverRemoting {
 
             if (con instanceof HttpURLConnection httpCon) {
                 int responseCode = httpCon.getResponseCode();
-                if (responseCode == HttpURLConnection.HTTP_MOVED_PERM
-                        || responseCode == HttpURLConnection.HTTP_MOVED_TEMP) {
+                if (isRedirect(responseCode)) {
                     // follows redirect
                     if (maxRedirects > 0) {
                         String location = httpCon.getHeaderField("Location");
                         listener.getLogger().println("Following redirect " + archive.toExternalForm() + " -> " + location);
-                        return installIfNecessaryFrom(getUrlFactory().newURL(location), listener, message, maxRedirects - 1);
+                        String target = new URL(httpCon.getURL(), location).toExternalForm();
+                        return installIfNecessaryFrom(getUrlFactory().newURL(target), listener, message, maxRedirects - 1);
                     } else {
                         listener.getLogger().println("Skipping installation of " + archive + " to " + remote + " due to too many redirects.");
                         return false;
@@ -1079,11 +1080,12 @@ public final class FilePath implements SerializableOnlyOverRemoting {
             // for HTTP downloads, enable automatic retry for added resilience
             InputStream in = archive.getProtocol().startsWith("http") ? ProxyConfiguration.getInputStream(archive) : con.getInputStream();
             CountingInputStream cis = new CountingInputStream(in);
+            PushbackInputStream content = new PushbackInputStream(cis, 2);
             try {
-                if (archive.toExternalForm().endsWith(".zip"))
-                    unzipFrom(cis);
+                if (isZip(archive, content))
+                    unzipFrom(content);
                 else
-                    untarFrom(cis, TarCompression.GZIP);
+                    untarFrom(content, TarCompression.GZIP);
             } catch (IOException e) {
                 throw new IOException(String.format("Failed to unpack %s (%d bytes read of total %d)",
                         archive, cis.getByteCount(), con.getContentLength()), e);
@@ -1097,6 +1099,19 @@ public final class FilePath implements SerializableOnlyOverRemoting {
         } catch (IOException e) {
             throw new IOException("Failed to install " + archive + " to " + remote, e);
         }
+    }
+
+    private static boolean isRedirect(int responseCode) {
+        return switch (responseCode) {
+            case HttpURLConnection.HTTP_MOVED_PERM, HttpURLConnection.HTTP_MOVED_TEMP, HttpURLConnection.HTTP_SEE_OTHER, 307, 308 -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean isZip(URL archive, PushbackInputStream content) throws IOException {
+        byte[] signature = content.readNBytes(2);
+        content.unread(signature);
+        return archive.toExternalForm().endsWith(".zip") || Arrays.equals(signature, new byte[] {'P', 'K'});
     }
 
     /* Return true if etag1 equals etag2 as defined by the etag specification
@@ -1129,11 +1144,12 @@ public final class FilePath implements SerializableOnlyOverRemoting {
         @Override public Void invoke(File dir, VirtualChannel channel) throws IOException, InterruptedException {
             try (InputStream in = archive.openStream()) {
                 CountingInputStream cis = new CountingInputStream(in);
+                PushbackInputStream content = new PushbackInputStream(cis, 2);
                 try {
-                    if (archive.toExternalForm().endsWith(".zip")) {
-                        unzip(dir, cis);
+                    if (isZip(archive, content)) {
+                        unzip(dir, content);
                     } else {
-                        readFromTar("input stream", dir, TarCompression.GZIP.extract(cis));
+                        readFromTar("input stream", dir, TarCompression.GZIP.extract(content));
                     }
                 } catch (IOException x) {
                     throw new IOException(String.format("Failed to unpack %s (%d bytes read)", archive, cis.getByteCount()), x);
