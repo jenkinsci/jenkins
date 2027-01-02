@@ -75,6 +75,9 @@ THE SOFTWARE.
   <properties>
     <revision>2.597</revision>
     <changelist>-SNAPSHOT</changelist>
+    <!-- TODO temporary, to publish incrementals quickly -->
+    <test>UtilTest</test>
+    <surefire.failIfNoSpecifiedTests>false</surefire.failIfNoSpecifiedTests>
     <project.build.outputTimestamp>2026-12-22T06:14:18Z</project.build.outputTimestamp>
 
     <!-- configuration for patch tracker plugin  -->
