@@ -1,10 +1,12 @@
 package hudson.tasks;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import hudson.FilePath;
 import hudson.Functions;
 import hudson.Launcher.ProcStarter;
 import hudson.Proc;
@@ -14,7 +16,9 @@ import hudson.model.Result;
 import java.io.File;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.Assumptions;
@@ -201,44 +205,30 @@ class ShellTest {
     }
 
     @Test
-    void shebangWithWhitespaceLaunchesInterpreter() throws Exception {
+    void shebangCommandLineAndExecution() throws Exception {
+        FilePath s = new FilePath(new File("jenkins.sh"));
+        String def = new Shell("").getDescriptor().getShellOrDefault(s.getChannel()), sh = "/bin/sh";
+        for (String[] c : new String[][] {
+            {"#! /bin/sh -xe\necho", sh, "-xe"}, {"#!\t /bin/sh", sh}, {"#! '/a b/sh' -e\nx", "/a b/sh", "-e"},
+            {"#! \\ bin/sh -e\nx", " bin/sh", "-e"}, {"#!   \necho", def, "-xe"}, {"#!\"\"\necho", def, "-xe"}, {"#!\\", def, "-xe"},
+        }) {
+            String[] exp = Arrays.copyOfRange(c, 1, c.length + 1);
+            exp[exp.length - 1] = s.getRemote();
+            assertArrayEquals(exp, new Shell(c[0]).buildCommandLine(s), c[0]);
+        }
         assumeFalse(Functions.isWindows());
-        AtomicReference<List<String>> launchedCmds = new AtomicReference<>();
+        AtomicReference<List<String>> cmds = new AtomicReference<>();
         PretendSlave slave = rule.createPretendSlave(p -> {
-            launchedCmds.set(p.cmds());
+            cmds.set(p.cmds());
             return new FakeLauncher.FinishedProc(0);
         });
         FreeStyleProject project = rule.createFreeStyleProject();
-        project.getBuildersList().add(new Shell("#! /bin/sh -e\necho hello"));
         project.setAssignedNode(slave);
-
-        rule.buildAndAssertSuccess(project);
-
-        List<String> cmds = launchedCmds.get();
-        assertEquals(3, cmds.size());
-        assertEquals("/bin/sh", cmds.get(0));
-        assertEquals("-e", cmds.get(1));
-        assertTrue(cmds.get(2).endsWith(".sh"));
-    }
-
-    @Test
-    void emptyShebangFallsBackToDefaultShell() throws Exception {
-        assumeFalse(Functions.isWindows());
-        AtomicReference<List<String>> launchedCmds = new AtomicReference<>();
-        PretendSlave slave = rule.createPretendSlave(p -> {
-            launchedCmds.set(p.cmds());
-            return new FakeLauncher.FinishedProc(0);
-        });
-        FreeStyleProject project = rule.createFreeStyleProject();
-        project.getBuildersList().add(new Shell("#!   \necho hello"));
-        project.setAssignedNode(slave);
-
-        rule.buildAndAssertSuccess(project);
-
-        List<String> cmds = launchedCmds.get();
-        assertEquals(3, cmds.size());
-        assertEquals("/bin/sh", cmds.get(0));
-        assertEquals("-xe", cmds.get(1));
-        assertTrue(cmds.get(2).endsWith(".sh"));
+        for (var tc : List.of(Map.entry("#! /bin/sh -e\necho hi", "-e"), Map.entry("#!   \necho hi", "-xe"))) {
+            project.getBuildersList().replaceBy(List.of(new Shell(tc.getKey())));
+            rule.buildAndAssertSuccess(project);
+            assertEquals(List.of(sh, tc.getValue()), cmds.get().subList(0, 2));
+            assertTrue(cmds.get().get(2).endsWith(".sh"));
+        }
     }
 }
