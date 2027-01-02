@@ -51,6 +51,7 @@ import java.util.Stack;
 import java.util.StringTokenizer;
 import java.util.function.Predicate;
 import jenkins.model.DirectlyModifiableTopLevelItemGroup;
+import jenkins.model.ItemUuids;
 import jenkins.model.Jenkins;
 import jenkins.util.MemoryReductionUtil;
 import jenkins.util.ThrowingCallable;
@@ -609,10 +610,18 @@ public class Items {
         // TODO AbstractItem.renameTo has a more baroque implementation; factor it out into a utility method perhaps?
         File destDir = destination.getRootDirFor(item);
         FileUtils.forceMkdir(destDir.getParentFile());
-        FileUtils.moveDirectory(item.getRootDir(), destDir);
-        oldParent.remove(item);
-        I newItem = destination.add(item, name);
-        item.movedTo(destination, newItem, destDir);
+        // out of its old folder before it is in its new one; once pins saving it (or items in it) are done, and before its
+        // directory is moved, so that pins meanwhile are saved where it is moved to
+        ItemUuids.moving(item, destination);
+        I newItem = null;
+        try {
+            FileUtils.moveDirectory(item.getRootDir(), destDir);
+            oldParent.remove(item);
+            newItem = destination.add(item, name);
+            item.movedTo(destination, newItem, destDir);
+        } finally {
+            ItemUuids.moved(item, newItem);
+        }
         ItemListener.fireLocationChange(newItem, oldFullName);
         return newItem;
     }

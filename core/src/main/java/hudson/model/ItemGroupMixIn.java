@@ -46,6 +46,7 @@ import java.util.logging.Logger;
 import javax.xml.transform.TransformerException;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
+import jenkins.model.ItemUuids;
 import jenkins.model.Jenkins;
 import jenkins.security.ExtendedReadRedaction;
 import jenkins.util.xml.XMLUtils;
@@ -265,8 +266,34 @@ public abstract class ItemGroupMixIn {
         final File rootDir = result.getRootDir();
         result = Items.callWhileUpdatingByXml(() -> (T) Items.load(parent, rootDir));
         result.onCopiedFrom(src);
-
-        add(result);
+        // a copy is another item, so it does not keep the source's pinned identity: it gets one of its own if new items
+        // are pinned, else none (and so derives one from its name)
+        if (result instanceof AbstractItem copy && (ItemUuids.pinsNewItems() || copy.isItemUuidPinned())) {
+            if (ItemUuids.pinsNewItems()) {
+                copy.newItemUuid();
+            } else {
+                copy.unpinItemUuid();
+            }
+            add(result); // found where it is (not the object createProject made) by what saving it tells
+            try {
+                copy.save();
+            } catch (IOException | RuntimeException | Error e) {
+                // its configuration on disk still has the source's identity, which it would take on a reload if it
+                // were indexed first: the copy is undone, as one whose configuration could not be written
+                try {
+                    synchronized (copy) {
+                        ItemUuids.deleted(copy);
+                        Util.deleteRecursive(rootDir);
+                    }
+                    parent.onDeleted(result);
+                } catch (IOException | RuntimeException x) {
+                    e.addSuppressed(x);
+                }
+                throw e;
+            }
+        } else {
+            add(result);
+        }
         ItemListener.fireOnCopied(src, result);
         Jenkins.get().rebuildDependencyGraphAsync();
 
@@ -302,6 +329,13 @@ public abstract class ItemGroupMixIn {
             if (!applicableIn) {
                 throw new AccessDeniedException(result.getDescriptor().clazz.getName() + " is not applicable in " + parent.getFullName());
             }
+            if (result instanceof AbstractItem created && (ItemUuids.pinsNewItems() || ItemUuids.isTaken(created))) {
+                // a new item, with an identity of its own whatever the posted configuration had, as for a copy; saved
+                // here, so that if that fails it is not made (with another item's identity on disk, which it could take
+                // on a reload)
+                created.newItemUuid();
+                created.save();
+            }
 
             add(result);
 
@@ -313,7 +347,7 @@ public abstract class ItemGroupMixIn {
         } catch (TransformerException | SAXException e) {
             success = false;
             throw new IOException("Failed to persist config.xml", e);
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | Error e) {
             success = false;
             throw e;
         } finally {
