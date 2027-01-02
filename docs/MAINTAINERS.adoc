@@ -157,6 +157,14 @@ code reviewers are expected to suggest proper channels for contributors to discu
 * If no consensus can be reached on the mailing list,
   voting at the link:https://www.jenkins.io/project/governance-meeting/[Jenkins Governance Meeting] can be used to get a final decision.
 
+==== Requesting a Copilot review
+
+Add the `copilot-review` label to a pull request to request a review from GitHub Copilot.
+The label is removed once the review has been requested, add it again to request another one.
+It needs to be added by hand, the `/label` command does not trigger a review.
+The review uses the Copilot quota of link:https://github.com/NotMyFault[@NotMyFault], so please only request it when it is useful.
+A Copilot review does not replace the approval of a maintainer.
+
 === Bringing pull requests to closure
 
 ==== Motivation
