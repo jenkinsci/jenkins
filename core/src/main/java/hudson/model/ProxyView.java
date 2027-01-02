@@ -33,6 +33,7 @@ import io.jenkins.servlet.ServletExceptionWrapper;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Collections;
 import jenkins.model.Jenkins;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -47,7 +48,10 @@ import org.kohsuke.stapler.interceptor.RequirePOST;
 /**
  * A view that delegates to another.
  *
- * TODO: this does not respond to renaming or deleting the proxied view.
+ * If the proxied global view has been deleted, this view shows no items
+ * and displays a message instead of failing.
+ *
+ * TODO: this does not respond to renaming the proxied view.
  *
  * @author Tom Huybrechts
  *
@@ -86,17 +90,20 @@ public class ProxyView extends View implements StaplerFallback {
 
     @Override
     public Collection<TopLevelItem> getItems() {
-        return getProxiedView().getItems();
+        View proxied = getProxiedView();
+        return proxied != null ? proxied.getItems() : Collections.emptyList();
     }
 
     @Override
     public boolean contains(TopLevelItem item) {
-        return getProxiedView().contains(item);
+        View proxied = getProxiedView();
+        return proxied != null && proxied.contains(item);
     }
 
     @Override
     public TopLevelItem getItem(String name) {
-        return getProxiedView().getItem(name);
+        View proxied = getProxiedView();
+        return proxied != null ? proxied.getItem(name) : null;
     }
 
     @Override
@@ -136,7 +143,11 @@ public class ProxyView extends View implements StaplerFallback {
     @RequirePOST
     @Override
     public Item doCreateItem(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException, ServletException {
-        return getProxiedView().doCreateItem(req, rsp);
+        View proxied = getProxiedView();
+        if (proxied == null) {
+            throw new Failure(Messages.ProxyView_NoSuchViewExists(proxiedViewName));
+        }
+        return proxied.doCreateItem(req, rsp);
     }
 
     /**

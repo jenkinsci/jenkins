@@ -24,5 +24,19 @@ THE SOFTWARE.
 
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:f="/lib/form" xmlns:i="jelly:fmt">
-    <st:include it="${it.proxiedView}" page="main.jelly"/>
+    <j:choose>
+        <j:when test="${it.proxiedView == null}">
+            <div class="jenkins-alert jenkins-alert-warning">
+                ${%proxiedViewMissing(it.proxiedViewName)}
+                <j:if test="${it.hasPermission(it.CONFIGURE)}">
+                    <!-- /configure on the folder or Jenkins itself is a different page, so always use the explicit view URL. -->
+                    <j:set var="editViewUrl" value="${rootURL}/${it.viewUrl}configure"/>
+                    ${%proxiedViewMissing.hint(editViewUrl)}
+                </j:if>
+            </div>
+        </j:when>
+        <j:otherwise>
+            <st:include it="${it.proxiedView}" page="main.jelly"/>
+        </j:otherwise>
+    </j:choose>
 </j:jelly>
