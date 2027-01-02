@@ -50,7 +50,7 @@ import org.kohsuke.stapler.StaplerRequest2;
  * @author Stephen Connolly
  * @since 1.406
  */
-public class ViewProperty implements ReconfigurableDescribable<ViewProperty>, ExtensionPoint {
+public abstract class ViewProperty implements ReconfigurableDescribable<ViewProperty>, ExtensionPoint {
     /**
      * The view object that owns this property.
      * This value will be set by the core code.

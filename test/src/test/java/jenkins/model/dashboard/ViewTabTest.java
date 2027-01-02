@@ -24,6 +24,7 @@
 
 package jenkins.model.dashboard;
 
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
@@ -394,12 +395,14 @@ class ViewTabTest {
     }
 
     @Test
-    void renamingAPinnedViewKeepsItPinnedAndTheTabToOpenOn() throws Exception {
+    void renamingAPinnedViewKeepsItPinnedAndTheTabToOpenOnForEveryone() throws Exception {
         MockFolder folder = j.createFolder("folder");
         ListView inFolder = new ListView("Team A", folder);
         folder.addView(inFolder);
         pin("alice", "team-b", "Team A");
         User.getById("alice", false).getProperty(DashboardUserProperty.class).setDefaultTab("view-Team%20A");
+        pin("bob", "Team A");
+        User.getById("bob", false).getProperty(DashboardUserProperty.class).setDefaultTab("view-Team%20A");
         try (ACLContext ignored = ACL.as(User.getById("alice", false))) {
             // A view of the same name elsewhere is a different view
             inFolder.rename("Folder team");
@@ -409,6 +412,10 @@ class ViewTabTest {
         }
         assertThat(pinned("alice"), contains("team-b", "Team Alpha"));
         assertThat(User.getById("alice", false).getProperty(DashboardUserProperty.class).getDefaultTab(),
+                is("view-Team%20Alpha"));
+        // Also for everyone else, as the views of Jenkins are everyone's, in the background
+        await().until(() -> pinned("bob"), contains("Team Alpha"));
+        assertThat(User.getById("bob", false).getProperty(DashboardUserProperty.class).getDefaultTab(),
                 is("view-Team%20Alpha"));
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             assertThat(currentTab(wc.goTo("")), is("Team Alpha"));
