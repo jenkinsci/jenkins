@@ -147,6 +147,24 @@ class DeleteBuildsCommandTest {
         assertThat(result.stdout(), containsString("Deleted 0 builds"));
     }
 
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28427")
+    @Test
+    void deleteBuildsShouldSkipBuildsMarkedToBeKept() throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject("aProject");
+        j.buildAndAssertSuccess(project);
+        j.buildAndAssertSuccess(project).keepLog();
+        j.buildAndAssertSuccess(project);
+
+        final CLICommandInvoker.Result result = command
+                .authorizedTo(Jenkins.READ, Item.READ, Run.DELETE)
+                .invokeWithArgs("aProject", "1-3");
+        assertThat(result, failedWith(5));
+        assertThat(result.stdout(), containsString("Deleted 2 builds"));
+        assertThat(result.stderr(), containsString("Unable to delete aProject #2: This record is explicitly marked to be kept."));
+        assertThat(project.getBuilds(), hasSize(1));
+        assertNotNull(project.getBuildByNumber(2));
+    }
+
     @Issue("JENKINS-73835")
     @Test
     void deleteBuildsShouldFailIfTheBuildIsRunning() throws Exception {
