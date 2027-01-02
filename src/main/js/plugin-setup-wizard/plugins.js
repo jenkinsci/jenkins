@@ -69,13 +69,25 @@ export default function createPlugins() {
     },
     isSelected: (name) => selected.includes(name),
 
-    /** Loads the details of the plugins; `guard` wraps the callback to handle errors. */
-    load(guard, onComplete) {
-      pluginManager.availablePlugins(
-        guard((plugins) => {
-          plugins.forEach((plugin) => (available[plugin.name] = plugin));
-          onComplete();
-        }),
+    /**
+     * Loads the details of the plugins; `guard` wraps the callback to handle errors.
+     *
+     * Calls `onUnavailable` if Jenkins has none, even after trying to download the metadata of the update site again.
+     */
+    load(guard, onComplete, onUnavailable) {
+      const loadAvailable = (onEmpty) =>
+        pluginManager.availablePlugins(
+          guard((plugins) => {
+            if (plugins.length === 0) {
+              onEmpty();
+              return;
+            }
+            plugins.forEach((plugin) => (available[plugin.name] = plugin));
+            onComplete();
+          }),
+        );
+      loadAvailable(() =>
+        pluginManager.checkUpdates(() => loadAvailable(onUnavailable)),
       );
     },
 

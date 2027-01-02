@@ -31,6 +31,10 @@ THE SOFTWARE.
   </st:documentation>
   <template id="${attrs.id}">
     <header class="app-setup-wizard__header">
+      <div class="app-setup-wizard__logo">
+        <img src="${imagesURL}/svgs/logo.svg" alt="" />
+        <span>Jenkins</span>
+      </div>
       <h1>${attrs.title}</h1>
       <j:if test="${attrs.closeable == 'true'}">
         <button type="button" class="jenkins-button jenkins-button--tertiary close" aria-label="${%Close}">

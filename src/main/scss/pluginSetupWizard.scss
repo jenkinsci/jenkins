@@ -36,7 +36,7 @@
 
 .app-setup-wizard__dialog {
   display: grid;
-  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  grid-template-columns: 20rem minmax(0, 1fr);
   width: 100%;
   max-width: 64rem;
   height: 100%;
@@ -48,9 +48,59 @@
   box-shadow: var(--elevation-2-box-shadow);
 
   @media (width < breakpoints.$tablet-breakpoint) {
+    grid-template-columns: minmax(0, 1fr);
     max-height: none;
     border: none;
     border-radius: 0;
+  }
+
+  // needs the whole width
+  &:has(.app-setup-wizard__selection) {
+    grid-template-columns: minmax(0, 1fr);
+
+    .app-setup-wizard__branding {
+      display: none;
+    }
+
+    .app-setup-wizard__logo {
+      display: flex;
+    }
+  }
+}
+
+.app-setup-wizard__branding {
+  margin: 0.5rem 0 0.5rem 0.5rem;
+  border-radius: 0.625rem;
+
+  @media (width < breakpoints.$tablet-breakpoint) {
+    display: none;
+  }
+}
+
+.app-setup-wizard__content {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+// takes the place of the branding where there is no room for it
+.app-setup-wizard__logo {
+  display: none;
+  align-items: center;
+  gap: 0.625rem;
+  padding-right: 0.75rem;
+  border-right: var(--jenkins-border);
+  font-family: Georgia, serif;
+  font-size: 1.125rem;
+  font-weight: var(--font-bold-weight);
+
+  img {
+    height: 2rem;
+  }
+
+  @media (width < breakpoints.$tablet-breakpoint) {
+    display: flex;
   }
 }
 
@@ -64,7 +114,6 @@
 }
 
 .app-setup-wizard__header {
-  justify-content: space-between;
   border-bottom: var(--jenkins-border);
 
   h1 {
@@ -74,6 +123,7 @@
   }
 
   .close {
+    margin-left: auto;
     aspect-ratio: 1;
     padding: 0;
   }
@@ -106,10 +156,15 @@
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
-  padding: clamp(1.5rem, 6vh, 4rem) clamp(1.5rem, 8vw, 6rem);
+  padding: 3rem;
+
+  @media (width < breakpoints.$tablet-breakpoint) {
+    padding: 1.5rem;
+  }
 
   h2 {
     margin: 0;
+    font-family: Georgia, serif;
     font-size: 1.75rem;
   }
 
@@ -119,6 +174,11 @@
 
   .jenkins-buttons-row {
     flex-wrap: wrap;
+  }
+
+  // translations with paragraphs of their own
+  div > p {
+    margin-top: 1rem;
   }
 
   .jenkins-form-item {
@@ -323,99 +383,121 @@
 }
 
 .app-setup-wizard__installation {
-  display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 18rem;
+  display: flex;
+  flex-direction: column;
   gap: 1.5rem;
-  padding: 1.5rem;
+  padding: 3rem 3rem 1.5rem;
+  overflow: hidden;
+
+  @media (width < breakpoints.$tablet-breakpoint) {
+    padding: 1.5rem;
+  }
+
+  .app-setup-wizard__plugins {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+.app-setup-wizard__progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+
+  h2 {
+    margin: 0;
+    font-family: Georgia, serif;
+    font-size: 1.75rem;
+  }
 
   .app-progress-bar {
-    grid-column: 1 / -1;
     width: 100%;
 
     span {
       transition: width var(--standard-transition);
     }
   }
+}
 
-  .app-setup-wizard__plugins {
-    overflow-y: auto;
-  }
+.app-setup-wizard__progress-count {
+  color: var(--text-color-secondary);
+  font-variant-numeric: tabular-nums;
+}
 
-  @media (width < breakpoints.$tablet-breakpoint) {
-    grid-template: auto minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr);
-  }
+.app-setup-wizard__failure-reason {
+  color: var(--text-color-secondary);
+  overflow-wrap: anywhere;
+}
+
+.app-setup-wizard__plugin-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-color-secondary);
+  font-size: var(--font-size-xs);
 }
 
 .app-setup-wizard__plugins {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   align-content: start;
   gap: 0.25rem;
+}
 
-  .selected-plugin {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: var(--control-height);
-    padding: 0.25rem 0.5rem;
+.app-setup-wizard .selected-plugin {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0.25rem 0.5rem;
 
-    &::before {
-      @include icon("circle");
+  & > div {
+    min-width: 0;
+  }
 
-      color: var(--text-color-secondary);
-    }
+  &::before {
+    @include icon("circle");
 
-    &.pending {
-      color: var(--text-color-secondary);
-    }
+    color: var(--text-color-secondary);
+  }
 
-    &.installing::before {
-      color: var(--accent-color);
-      mask-image: url("../images/svgs/setupWizard/progress.svg");
-      animation: app-setup-wizard-spin 2s linear infinite;
-    }
+  &.pending {
+    color: var(--text-color-secondary);
+  }
 
-    &.success::before {
-      color: var(--success-color);
-      mask-image: url("../images/svgs/setupWizard/check.svg");
-    }
+  &.installing::before {
+    color: var(--accent-color);
+    mask-image: url("../images/svgs/setupWizard/progress.svg");
+    animation: app-setup-wizard-spin 2s linear infinite;
+  }
 
-    &.fail::before {
-      color: var(--error-color);
-      mask-image: url("../images/svgs/setupWizard/close.svg");
-    }
+  &.success::before {
+    color: var(--success-color);
+    mask-image: url("../images/svgs/setupWizard/check.svg");
+  }
+
+  &.fail::before {
+    color: var(--error-color);
+    mask-image: url("../images/svgs/setupWizard/close.svg");
   }
 }
 
-.app-setup-wizard__log {
+.app-setup-wizard__failures {
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  border: var(--jenkins-border);
-  border-radius: var(--form-input-border-radius);
-  font-family: var(--font-family-mono);
-  font-size: var(--font-size-xs);
+  gap: 1rem;
 
-  .install-console-scroll {
-    flex: 1;
-    min-height: 0;
-    padding: 0.75rem;
-    overflow-y: auto;
-  }
-
-  .dependent {
-    color: var(--text-color-secondary);
+  .selected-plugin.selected-plugin {
+    align-items: start;
+    gap: 0.75rem;
+    padding: 0;
 
     &::before {
-      content: "** ";
+      margin-top: 0.125rem;
     }
   }
-}
-
-.app-setup-wizard__log-legend {
-  padding: 0.5rem 0.75rem;
-  border-top: var(--jenkins-border);
-  color: var(--text-color-secondary);
 }
 
 @keyframes app-setup-wizard-spin {

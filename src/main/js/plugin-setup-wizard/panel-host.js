@@ -105,7 +105,17 @@ export default function createPanelHost(container) {
 
   return {
     setPanel,
-    /** Shows the current panel again with new data. */
-    refresh: (data) => setPanel(currentPanel, data),
+    /** Shows the current panel again with new data, unless another one is about to replace it. */
+    refresh(data) {
+      if (!next) {
+        setPanel(currentPanel, data);
+      }
+    },
+    /** Disables or enables the buttons of the current panel, such as while waiting for a response. */
+    setButtonsDisabled(disabled) {
+      container.querySelectorAll("button").forEach((button) => {
+        button.disabled = disabled;
+      });
+    },
   };
 }
