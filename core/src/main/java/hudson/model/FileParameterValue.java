@@ -101,7 +101,15 @@ public class FileParameterValue extends ParameterValue {
 
     @DataBoundConstructor
     public FileParameterValue(String name, FileItem file) {
-        this(name, file, FilenameUtils.getName(file.getName()));
+        this(name, requireUpload(name, file), FilenameUtils.getName(file.getName()));
+    }
+
+    private static FileItem requireUpload(String name, FileItem file) {
+        if (file == null) {
+            // the submitted form refers to a file that was not uploaded with it
+            throw new Failure(Messages.FileParameterValue_NoFileUploaded(name));
+        }
+        return file;
     }
 
     /**

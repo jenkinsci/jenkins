@@ -45,7 +45,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 import org.apache.commons.io.FileUtils;
+import org.htmlunit.FormEncodingType;
+import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
+import org.htmlunit.WebRequest;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.util.NameValuePair;
 import org.junit.jupiter.api.Assumptions;
@@ -516,6 +519,26 @@ class FileParameterValueTest {
         // Compare with non-null
         assertNotEquals(nullParam1, nonNullParam);
         assertNotEquals(nonNullParam, nullParam1);
+    }
+
+    @Test
+    @Issue("JENKINS-18599")
+    void buildWithoutUploadedFile() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        p.addProperty(new ParametersDefinitionProperty(new FileParameterDefinition("MY_FILE")));
+
+        try (JenkinsRule.WebClient wc = getWebClient()) {
+            // The form names a file part that the request does not contain, as some clients send it.
+            WebRequest req = new WebRequest(wc.createCrumbedUrl(p.getUrl() + "build"), HttpMethod.POST);
+            req.setEncodingType(FormEncodingType.MULTIPART);
+            req.setRequestParameters(List.of(
+                    new NameValuePair("json", "{\"parameter\": {\"name\": \"MY_FILE\", \"file\": \"file0\"}}")));
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            Page page = wc.getPage(req);
+            assertEquals(400, page.getWebResponse().getStatusCode(), page.getWebResponse().getContentAsString());
+            assertThat(page.getWebResponse().getContentAsString(), containsString("MY_FILE"));
+        }
+        assertEquals(0, p.getBuilds().size());
     }
 
     private File createParamFile(String fileName) throws IOException {
