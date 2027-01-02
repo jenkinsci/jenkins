@@ -164,6 +164,8 @@ import java.util.stream.Collectors;
 import jenkins.console.ConsoleUrlProvider;
 import jenkins.console.DefaultConsoleUrlProvider;
 import jenkins.console.WithConsoleUrl;
+import jenkins.model.DisabledReason;
+import jenkins.model.DisabledReasonFactory;
 import jenkins.model.GlobalConfiguration;
 import jenkins.model.GlobalConfigurationCategory;
 import jenkins.model.Jenkins;
@@ -2925,6 +2927,18 @@ public class Functions {
         // Severity is declared from the most severe to the least
         annotations.sort(Comparator.comparing(Annotation::getSeverity));
         return annotations;
+    }
+
+    /**
+     * Returns why the given disabled job is disabled.
+     */
+    @Restricted(NoExternalUse.class)
+    public static List<DisabledReason> getDisabledReasonsFor(Job<?, ?> job) {
+        List<DisabledReason> reasons = new ArrayList<>();
+        for (DisabledReasonFactory factory : DisabledReasonFactory.all()) {
+            reasons.addAll(factory.createFor(job));
+        }
+        return reasons;
     }
 
     @Restricted(NoExternalUse.class)
