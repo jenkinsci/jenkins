@@ -159,30 +159,45 @@ Behaviour.specify("SELECT.select", "select", 1000, function (e) {
     parentDiv.addEventListener("filled", handleFilled);
   }
 
+  let dispatchingChange = false;
+  // Once the user changes the selection, drop any pending initial value so a later refill
+  // (e.g. selecting an empty option on a self-dependent control) cannot revert it.
+  e.addEventListener("change", function () {
+    if (!dispatchingChange) {
+      e.removeAttribute("value");
+    }
+  });
+
   // controls that this SELECT box depends on
   refillOnChange(e, function (params) {
     var value = e.value;
     updateListBox(e, e.getAttribute("fillUrl"), {
       parameters: params,
       onSuccess: function () {
-        if (value == "") {
+        var v = e.getAttribute("value");
+        if (value === "" && v) {
           // reflect the initial value. if the control depends on several other SELECT.select,
           // it may take several updates before we get the right items, which is why all these precautions.
-          var v = e.getAttribute("value");
-          if (v) {
+          if (Array.from(e.options).some((opt) => opt.value === v)) {
             e.value = v;
-            // we were able to apply our initial value
-            if (e.value == v) {
-              e.removeAttribute("value");
-            }
           }
+        }
+        if (v !== null && e.value === v) {
+          // Clear the initial value attribute as soon as it matches (including on initial load),
+          // otherwise a later change to "" would re-apply it.
+          e.removeAttribute("value");
         }
 
         fireEvent(e, "filled"); // let other interested parties know that the items have changed
 
         // if the update changed the current selection, others listening to this control needs to be notified.
         if (hasChanged(e, value)) {
-          fireEvent(e, "change");
+          dispatchingChange = true;
+          try {
+            fireEvent(e, "change");
+          } finally {
+            dispatchingChange = false;
+          }
         }
       },
     });
