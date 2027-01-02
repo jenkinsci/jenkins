@@ -1,5 +1,12 @@
 @use "../abstracts/mixins";
 
+// The page behind a modal dialog must not scroll. Reserve the space of the
+// scrollbar, otherwise the page moves when the scrollbar disappears.
+html:has(dialog:modal) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
 .jenkins-dialog {
   @include mixins.overlay-surface;
 
