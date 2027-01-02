@@ -32,6 +32,7 @@ import org.htmlunit.WebRequest;
 import org.htmlunit.util.NameValuePair;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.JenkinsRule.WebClient;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
@@ -163,6 +164,23 @@ class AbstractItemTest {
         try (ACLContext unused = ACL.as(User.getById("carol", true))) {
             assertNotNull(p.getAction(RenameAction.class));
         }
+    }
+
+    @Issue("JENKINS-67465")
+    @Test
+    void renamePageRequiresRenamePermissions() throws Exception {
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        MockAuthorizationStrategy mas = new MockAuthorizationStrategy();
+        mas.grant(Jenkins.READ, Item.READ).everywhere().to("alice", "bob", "carol");
+        mas.grant(Item.CONFIGURE).everywhere().to("alice");
+        mas.grant(Item.CREATE, Item.DELETE).everywhere().to("carol");
+        j.jenkins.setAuthorizationStrategy(mas);
+        FreeStyleProject p = j.createFreeStyleProject("foo");
+        String renamePage = p.getUrl() + "confirm-rename";
+
+        j.createWebClient().login("alice").goTo(renamePage);
+        j.createWebClient().login("carol").goTo(renamePage);
+        j.createWebClient().login("bob").assertFails(renamePage, HttpURLConnection.HTTP_FORBIDDEN);
     }
 
     @Test

@@ -281,13 +281,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
             return FormValidation.error("Trying to rename an item that does not support this operation.");
         }
 
-        // TODO: Create an Item.RENAME permission to use here, see JENKINS-18649.
-        if (!hasPermission(Item.CONFIGURE)) {
-            if (parent instanceof AccessControlled) {
-                ((AccessControlled) parent).checkPermission(Item.CREATE);
-            }
-            checkPermission(Item.DELETE);
-        }
+        checkRenamePermission();
 
         newName = newName == null ? null : newName.trim();
         try {
@@ -303,6 +297,20 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
             return FormValidation.error(e.getMessage());
         }
         return FormValidation.ok();
+    }
+
+    /**
+     * Called by {@link #doCheckNewName} and {@code confirm-rename.jelly}.
+     */
+    @Restricted(NoExternalUse.class)
+    public void checkRenamePermission() {
+        // TODO: Create an Item.RENAME permission to use here, see JENKINS-18649.
+        if (!hasPermission(Item.CONFIGURE)) {
+            if (parent instanceof AccessControlled) {
+                ((AccessControlled) parent).checkPermission(Item.CREATE);
+            }
+            checkPermission(Item.DELETE);
+        }
     }
 
     /**
