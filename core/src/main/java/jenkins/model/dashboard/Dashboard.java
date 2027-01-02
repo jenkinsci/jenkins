@@ -49,7 +49,9 @@ import hudson.security.AccessControlled;
 import hudson.security.Permission;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 import jenkins.model.Jenkins;
@@ -103,6 +105,16 @@ public final class Dashboard extends Actionable {
      * The tabs, looked up once, as a dashboard lasts for one request and a page asks for them several times.
      */
     private @CheckForNull List<Tab> tabs;
+
+    /**
+     * The views the current user can pin here, by key, looked up once like {@link #tabs}.
+     */
+    private @CheckForNull Map<String, ViewTab.Choice> viewChoices;
+
+    /**
+     * Whether the current user can see an item here, looked up once like {@link #tabs}.
+     */
+    private @CheckForNull Boolean visibleItems;
 
     private Dashboard(@NonNull ItemGroup<?> owner) {
         this.owner = owner;
@@ -203,11 +215,14 @@ public final class Dashboard extends Actionable {
      * Whether the current user can see any item directly inside {@link #getOwner()}, stopping at the first one.
      */
     private boolean hasVisibleItems() {
-        // The items of Jenkins, unlike those of other groups, can be checked without first listing every visible one
-        Stream<? extends Item> items = getOwner() instanceof Jenkins jenkins
-                ? jenkins.getItemMap().values().stream()
-                : getOwner().getItemsStream();
-        return items.anyMatch(item -> item.hasPermission(Item.READ));
+        if (visibleItems == null) {
+            // The items of Jenkins, unlike those of other groups, can be checked without first listing every visible one
+            Stream<? extends Item> items = getOwner() instanceof Jenkins jenkins
+                    ? jenkins.getItemMap().values().stream()
+                    : getOwner().getItemsStream();
+            visibleItems = items.anyMatch(item -> item.hasPermission(Item.READ));
+        }
+        return visibleItems;
     }
 
     /**
@@ -354,7 +369,8 @@ public final class Dashboard extends Actionable {
     }
 
     /**
-     * The tabs to show, in extension order.
+     * The tabs to show: Recent, All and on the root dashboard the views the current user pinned, in their order, then
+     * those of plugins, in extension order.
      */
     public @NonNull List<Tab> getDashboardTabs() {
         if (tabs == null) {
@@ -368,50 +384,25 @@ public final class Dashboard extends Actionable {
     }
 
     /**
-     * The URL token of the first tab without a URL name, which also names it in the user's preferences.
+     * The URL token of the first tab without a URL name.
      */
     static final String UNNAMED_TAB = "defaultTab";
 
     /**
-     * The tab shown at the URL of the dashboard: the one the current user chose in their
-     * {@link DashboardUserProperty preferences}, if it is shown here, otherwise the first one without a URL name,
-     * or else the first tab.
+     * The tab shown at the URL of the dashboard: the first tab that shows on the dashboard's own page, which is the
+     * first the current user put in their {@linkplain DashboardUserProperty#getTabOrder() order} unless that is a
+     * view whose page the dashboard links to.
      */
     @Restricted(NoExternalUse.class)
     public @CheckForNull Tab getDefaultTab() {
-        List<Tab> tabs = getDashboardTabs();
-        DashboardUserProperty preferences = DashboardUserProperty.forCurrentUser();
-        String preferred = preferences == null ? null : preferences.getDefaultTab();
-        Tab chosen = null;
-        if (UNNAMED_TAB.equals(preferred)) {
-            chosen = getUnnamedTab(tabs);
-        } else if (preferred != null) {
-            chosen = tabs.stream().filter(t -> preferred.equals(t.getUrlName()) && isShownHere(t)).findFirst().orElse(null);
-        }
-        return chosen != null ? chosen : getDefaultTabWithoutPreference(tabs);
+        return getDashboardTabs().stream().filter(Dashboard::isShownHere).findFirst().orElse(null);
     }
 
     /**
-     * The tab shown at the URL of the dashboard to a user who did not choose one: the first one without a URL name,
-     * or else the first tab.
+     * The first tab without a URL name, reachable at {@code defaultTab/} when it is not the default tab, so that it
+     * and its endpoints have a URL. Later tabs without a URL name are not reachable.
      */
-    @CheckForNull
-    Tab getDefaultTabWithoutPreference() {
-        return getDefaultTabWithoutPreference(getDashboardTabs());
-    }
-
-    private static @CheckForNull Tab getDefaultTabWithoutPreference(@NonNull List<Tab> tabs) {
-        return tabs.stream()
-                .filter(t -> t.getClass() == RecentTab.class || t.getUrlName() == null)
-                .findFirst()
-                .orElse(tabs.isEmpty() ? null : tabs.get(0));
-    }
-
-    /**
-     * The first tab without a URL name, reachable at {@code defaultTab/} whichever tab the user chose to open on,
-     * so that it and its endpoints have a URL. Later tabs without a URL name are not reachable.
-     */
-    static @CheckForNull Tab getUnnamedTab(@NonNull List<Tab> tabs) {
+    private static @CheckForNull Tab getUnnamedTab(@NonNull List<Tab> tabs) {
         return tabs.stream().filter(t -> t.getUrlName() == null).findFirst().orElse(null);
     }
 
@@ -484,12 +475,79 @@ public final class Dashboard extends Actionable {
     }
 
     /**
-     * The views the current user can pin to the root dashboard as tabs, those they pinned first, or an empty list
-     * if they cannot pin views here: on another item group's dashboard, or when they are anonymous.
+     * The views the current user can pin to the root dashboard as tabs, by key, or none where they cannot pin views:
+     * on another item group's dashboard, or when they are anonymous.
+     */
+    @NonNull
+    Map<String, ViewTab.Choice> getViewChoices() {
+        if (viewChoices == null) {
+            User user = User.current();
+            viewChoices = isRoot() && user != null ? ViewTab.choices(user) : Map.of();
+        }
+        return viewChoices;
+    }
+
+    /**
+     * Whether the current user has views to choose from as tabs.
      */
     @Restricted(NoExternalUse.class)
-    public @NonNull List<ViewTab.Choice> getViewChoices() {
-        return isRoot() && User.current() != null ? ViewTab.choicesForCurrentUser() : List.of();
+    public boolean hasViewChoices() {
+        return !getViewChoices().isEmpty();
+    }
+
+    /**
+     * The rows of the dialog in which the current user chooses and orders the tabs: Recent, All and the views they
+     * pinned, as the tabs show them, then the other views they can pin. Empty where they cannot choose: on another
+     * item group's dashboard, or when they are anonymous.
+     */
+    @Restricted(NoExternalUse.class)
+    public @NonNull List<TabChoice> getTabChoices() {
+        if (!isRoot() || User.current() == null) {
+            return List.of();
+        }
+        Map<String, ViewTab.Choice> others = new LinkedHashMap<>(getViewChoices());
+        List<TabChoice> rows = new ArrayList<>();
+        for (Tab tab : getDashboardTabs()) {
+            if (tab instanceof RecentTab) {
+                rows.add(new TabChoice(DashboardUserProperty.RECENT_KEY, tab, null));
+            } else if (tab instanceof AllTab) {
+                rows.add(new TabChoice(DashboardUserProperty.ALL_KEY, tab, null));
+            } else if (tab instanceof ViewTab view) {
+                others.remove(view.key());
+                rows.add(new TabChoice(view.key(), null, view.choice()));
+            }
+        }
+        others.values().forEach(view -> rows.add(new TabChoice(view.key(), null, view)));
+        return rows;
+    }
+
+    /**
+     * A row of the dialog in which the user chooses the tabs: Recent or All, which are always shown, or a view.
+     *
+     * @param key the key of the tab in {@link DashboardUserProperty#getTabOrder()}
+     * @param builtIn Recent or All, otherwise {@code null}
+     * @param view the view, otherwise {@code null}
+     */
+    @Restricted(NoExternalUse.class)
+    public record TabChoice(@NonNull String key, @CheckForNull Tab builtIn, @CheckForNull ViewTab.Choice view) {
+
+        public String displayName() {
+            return view != null ? view.view().getDisplayName() : Objects.requireNonNull(builtIn).getDisplayName();
+        }
+    }
+
+    /**
+     * Whether the tabs are shown while a tab is open. They are not while every tab would show the welcome page, as
+     * Recent and All do when the user can see no item, unless there are other tabs or the user chose the tabs.
+     */
+    @Restricted(NoExternalUse.class)
+    public boolean showsTabs(@NonNull Tab current) {
+        if (!(current instanceof RecentTab || current instanceof AllTab)
+                || getDashboardTabs().stream().anyMatch(t -> !(t instanceof RecentTab || t instanceof AllTab))) {
+            return true;
+        }
+        DashboardUserProperty preferences = DashboardUserProperty.forCurrentUser();
+        return preferences != null && preferences.hasChosenTabs() || getWelcomeView() == null;
     }
 
     /**

@@ -34,9 +34,8 @@ import static org.hamcrest.Matchers.nullValue;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
-import hudson.model.ListView;
 import hudson.model.User;
-import hudson.model.View;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -44,8 +43,6 @@ import jenkins.model.Jenkins;
 import jenkins.model.Tab;
 import jenkins.model.TransientActionFactory;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
-import org.htmlunit.HttpMethod;
-import org.htmlunit.WebRequest;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
@@ -73,13 +70,13 @@ class DashboardUserPropertyTest {
     }
 
     @Test
-    void dashboardOpensOnTheTabTheUserChose() throws Exception {
+    void dashboardOpensOnTheFirstTab() throws Exception {
         j.createFolder("team");
-        preferences("alice", "all", 0);
+        preferences("alice", 0, "@all", "@recent");
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             HtmlPage page = wc.goTo("");
             assertThat(currentTab(page), is("All"));
-            assertThat(tabLinks(page), contains(j.contextPath + "/recent/", j.contextPath + "/"));
+            assertThat(tabLinks(page), contains(j.contextPath + "/", j.contextPath + "/recent/"));
             assertThat(page.querySelector(".app-dashboard-items"), notNullValue());
 
             HtmlPage recent = wc.goTo("recent/");
@@ -91,19 +88,19 @@ class DashboardUserPropertyTest {
             // Folders' dashboards too
             HtmlPage folder = wc.goTo("job/team/");
             assertThat(currentTab(folder), is("All"));
-            assertThat(tabLinks(folder), contains(j.contextPath + "/job/team/recent/", j.contextPath + "/job/team/"));
+            assertThat(tabLinks(folder), contains(j.contextPath + "/job/team/", j.contextPath + "/job/team/recent/"));
         }
     }
 
     @Test
-    void tabsWithoutAUrlNameKeepTheirOwnUrlWhenTheUserChoseAnotherTab() throws Exception {
+    void tabsWithoutAUrlNameHaveAUrlOfTheirOwn() throws Exception {
         j.createFreeStyleProject("pinned");
         j.createFreeStyleProject("other");
-        preferences("alice", "all", 0);
+        preferences("alice", 0, "@all", "@recent");
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             HtmlPage page = wc.goTo("");
             assertThat(currentTab(page), is("All"));
-            assertThat(tabLinks(page), contains(j.contextPath + "/recent/", j.contextPath + "/",
+            assertThat(tabLinks(page), contains(j.contextPath + "/", j.contextPath + "/recent/",
                     j.contextPath + "/defaultTab/"));
 
             HtmlPage pinned = wc.goTo("defaultTab/");
@@ -116,29 +113,8 @@ class DashboardUserPropertyTest {
     }
 
     @Test
-    void tabsWithoutAUrlNameCanBeChosenAsTheDefault() throws Exception {
-        j.createFreeStyleProject("pinned");
-        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
-            HtmlForm form = wc.goTo("user/alice/preferences/").getFormByName("config");
-            wc.waitForBackgroundJavaScript(10_000);
-            HtmlSelect defaultTab = form.getSelectByName("_.defaultTab");
-            assertThat(defaultTab.getOptions().stream().map(o -> o.getText() + "=" + o.getValueAttribute()).toList(),
-                    contains("Default (Recent)=", "Recent=recent", "All=all", "Pinned=defaultTab"));
-            defaultTab.setSelectedAttribute("defaultTab", true);
-            j.submit(form);
-        }
-        assertThat(User.getById("alice", false).getProperty(DashboardUserProperty.class).getDefaultTab(), is("defaultTab"));
-        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
-            HtmlPage page = wc.goTo("");
-            assertThat(currentTab(page), is("Pinned"));
-            assertThat(tabLinks(page), contains(j.contextPath + "/recent/", j.contextPath + "/all/", j.contextPath + "/"));
-            assertThat(rowLabels(page), contains("pinned"));
-        }
-    }
-
-    @Test
-    void dashboardOpensOnRecentByDefaultOrWhenTheChosenTabIsGone() throws Exception {
-        preferences("alice", "gone", 0);
+    void dashboardOpensOnRecentByDefault() throws Exception {
+        preferences("alice", 0);
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             HtmlPage page = wc.goTo("");
             assertThat(currentTab(page), is("Recent"));
@@ -157,14 +133,14 @@ class DashboardUserPropertyTest {
             team.createProject(FreeStyleProject.class, String.format("job-%02d", i));
         }
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
-            preferences("alice", null, 25);
+            preferences("alice", 25);
             HtmlPage all = wc.goTo("all/");
             assertThat(rowLabels(all), hasSize(25));
             assertThat(nextStart(all), is("25"));
             HtmlPage folder = (HtmlPage) wc.goTo("all/items?folder=team&start=0", null);
             assertThat(rowLabels(folder), hasSize(ItemListTab.CHILDREN_PAGE_SIZE));
 
-            preferences("alice", null, DashboardUserProperty.ALL_AT_ONCE);
+            preferences("alice", DashboardUserProperty.ALL_AT_ONCE);
             all = wc.goTo("all/");
             assertThat(rowLabels(all), hasSize(121));
             assertThat(nextStart(all), is(""));
@@ -180,60 +156,72 @@ class DashboardUserPropertyTest {
     }
 
     @Test
-    void preferencesPageSavesTheChoices() throws Exception {
+    void preferencesPageSavesTheChoicesAndKeepsTheTabs() throws Exception {
+        preferences("alice", 0, "@all", "@recent");
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             HtmlForm form = wc.goTo("user/alice/preferences/").getFormByName("config");
             // The choices are filled by script
             wc.waitForBackgroundJavaScript(10_000);
-            HtmlSelect defaultTab = form.getSelectByName("_.defaultTab");
-            assertThat(defaultTab.getOptions().stream().map(o -> o.getText()).toList(), contains("Default (Recent)", "Recent", "All"));
-            defaultTab.setSelectedAttribute("all", true);
             HtmlSelect itemsPerPage = form.getSelectByName("_.itemsPerPage");
             itemsPerPage.setSelectedAttribute(String.valueOf(DashboardUserProperty.ALL_AT_ONCE), true);
             j.submit(form);
         }
         DashboardUserProperty property = User.getById("alice", false).getProperty(DashboardUserProperty.class);
-        assertThat(property.getDefaultTab(), is("all"));
         assertThat(property.getItemsPerPage(), is(DashboardUserProperty.ALL_AT_ONCE));
+        assertThat(property.getTabOrder(), contains("@all", "@recent"));
     }
 
     @Test
-    void preferencesConfiguredByAnAdministratorOfferTheViewsTheUserPinned() throws Exception {
-        j.jenkins.addView(new ListView("team"));
-        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
-                .grant(Jenkins.READ, Item.READ, View.READ).everywhere().to("alice", "bob")
-                .grant(Jenkins.ADMINISTER).everywhere().to("admin"));
-        User.getById("admin", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-dashboard-page.flag", "true")));
+    void pinnedViewsSavedBeforeRecentAndAllCouldBeMovedKeepThemFirst() {
+        DashboardUserProperty property = (DashboardUserProperty) User.XSTREAM.fromXML(
+                "<jenkins.model.dashboard.DashboardUserProperty><pinnedViews><string>team</string>"
+                + "<string>ops</string></pinnedViews></jenkins.model.dashboard.DashboardUserProperty>");
+        assertThat(property.getTabOrder(), contains("@recent", "@all", "team", "ops"));
+    }
+
+    @Test
+    void tabChosenToOpenOnBeforeTheDashboardOpenedOnTheFirstTabGoesFirst() {
+        assertThat(load("all", "team").getTabOrder(), contains("@all", "@recent", "team"));
+        assertThat(load("view-team", "team", "ops").getTabOrder(), contains("team", "@recent", "@all", "ops"));
+        assertThat(load("view-Team%20A%2B", "Team A+").getTabOrder(), contains("Team A+", "@recent", "@all"));
+        assertThat(load("my-view-mine", "my-views/mine").getTabOrder(), contains("my-views/mine", "@recent", "@all"));
+        assertThat(load("recent", "team").getTabOrder(), contains("@recent", "@all", "team"));
+        // A tab of a plugin, or a view that was not pinned, is not in the order
+        assertThat(load("defaultTab", "team").getTabOrder(), contains("@recent", "@all", "team"));
+        assertThat(load("view-ops", "team").getTabOrder(), contains("@recent", "@all", "team"));
+        // Without pinned views
+        assertThat(load("all").getTabOrder(), contains("@all", "@recent"));
+    }
+
+    private static DashboardUserProperty load(String defaultTab, String... pinnedViews) {
+        StringBuilder xml = new StringBuilder("<jenkins.model.dashboard.DashboardUserProperty><defaultTab>")
+                .append(defaultTab).append("</defaultTab>");
+        if (pinnedViews.length > 0) {
+            xml.append("<pinnedViews>");
+            for (String view : pinnedViews) {
+                xml.append("<string>").append(view).append("</string>");
+            }
+            xml.append("</pinnedViews>");
+        }
+        return (DashboardUserProperty) User.XSTREAM.fromXML(xml.append("</jenkins.model.dashboard.DashboardUserProperty>").toString());
+    }
+
+    @Test
+    void tabOrderKeepsRecentAndAllWithoutDuplicates() {
         DashboardUserProperty property = new DashboardUserProperty();
-        property.setPinnedViews(List.of("team"));
-        property.setDefaultTab("view-team");
-        User.getById("alice", false).addProperty(property);
-
-        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
-            HtmlForm form = wc.goTo("user/alice/preferences/").getFormByName("config");
-            wc.waitForBackgroundJavaScript(10_000);
-            HtmlSelect defaultTab = form.getSelectByName("_.defaultTab");
-            assertThat(defaultTab.getOptions().stream().map(o -> o.getText()).toList(),
-                    contains("Default (Recent)", "Recent", "All", "team"));
-            assertThat(defaultTab.getSelectedOptions().get(0).getValueAttribute(), is("view-team"));
-            j.submit(form);
-        }
-        assertThat(User.getById("alice", false).getProperty(DashboardUserProperty.class).getDefaultTab(), is("view-team"));
-
-        try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
-            wc.setThrowExceptionOnFailingStatusCode(false);
-            WebRequest request = new WebRequest(wc.createCrumbedUrl(
-                    "user/alice/descriptorByName/" + DashboardUserProperty.class.getName() + "/fillDefaultTabItems"),
-                    HttpMethod.POST);
-            assertThat(wc.getPage(request).getWebResponse().getStatusCode(), is(403));
-        }
+        property.setTabOrder(Arrays.asList("team", "@all", "team", "", null, "@all"));
+        assertThat(property.getTabOrder(), contains("@recent", "team", "@all"));
+        DashboardUserProperty loaded = (DashboardUserProperty) User.XSTREAM.fromXML(
+                "<jenkins.model.dashboard.DashboardUserProperty><pinnedViews><string>@recent</string><string>team</string>"
+                + "<string>@recent</string><string>team</string></pinnedViews></jenkins.model.dashboard.DashboardUserProperty>");
+        assertThat(loaded.getTabOrder(), contains("@all", "@recent", "team"));
     }
 
     @Test
     void preferencesAreHiddenWithoutTheDashboard() throws Exception {
         try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
             HtmlForm form = wc.goTo("user/bob/preferences/").getFormByName("config");
-            assertThat(form.getSelectsByName("_.defaultTab"), hasSize(0));
+            assertThat(form.getSelectsByName("_.itemsPerPage"), hasSize(0));
         }
     }
 
@@ -267,7 +255,7 @@ class DashboardUserPropertyTest {
         }
     }
 
-    @TestExtension({"tabsWithoutAUrlNameKeepTheirOwnUrlWhenTheUserChoseAnotherTab", "tabsWithoutAUrlNameCanBeChosenAsTheDefault"})
+    @TestExtension("tabsWithoutAUrlNameHaveAUrlOfTheirOwn")
     public static final class PinnedTabFactory extends TransientActionFactory<Dashboard> {
         @Override
         public Class<Dashboard> type() {
@@ -281,10 +269,10 @@ class DashboardUserPropertyTest {
         }
     }
 
-    private static void preferences(String user, String defaultTab, int itemsPerPage) throws Exception {
+    private static void preferences(String user, int itemsPerPage, String... tabOrder) throws Exception {
         DashboardUserProperty property = new DashboardUserProperty();
-        property.setDefaultTab(defaultTab);
         property.setItemsPerPage(itemsPerPage);
+        property.setTabOrder(List.of(tabOrder));
         User.getById(user, true).addProperty(property);
     }
 

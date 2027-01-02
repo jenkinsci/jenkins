@@ -74,6 +74,8 @@ import org.htmlunit.WebResponse;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNode;
 import org.htmlunit.html.HtmlAnchor;
+import org.htmlunit.html.HtmlElement;
+import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlTemplate;
 import org.htmlunit.util.NameValuePair;
@@ -363,15 +365,77 @@ class DashboardTest {
         enableFlag("admin");
         try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
             HtmlPage home = wc.goTo("");
-            assertThat(currentTab(home), is("Recent"));
+            // Every tab would show the welcome page
+            assertThat(home.querySelector("[data-testid=dashboard-tabs]"), nullValue());
             assertThat(home.getWebResponse().getContentAsString(), containsString("Welcome to Jenkins!"));
             assertThat(home.getAnchorByHref(j.contextPath + "/newJob"), notNullValue());
 
             j.createFreeStyleProject("p");
-            String content = wc.goTo("").getWebResponse().getContentAsString();
+            home = wc.goTo("");
+            assertThat(currentTab(home), is("Recent"));
+            String content = home.getWebResponse().getContentAsString();
             assertThat(content, not(containsString("Welcome to Jenkins!")));
             assertThat(content, containsString("Nothing has run recently"));
         }
+    }
+
+    @Test
+    void welcomePageKeepsTheTabsTheUserChose() throws Exception {
+        enableFlag("admin");
+        ListView team = new ListView("team", j.jenkins);
+        j.jenkins.addView(team);
+        User admin = User.getById("admin", true);
+        DashboardUserProperty preferences = new DashboardUserProperty();
+        preferences.setTabOrder(List.of("team"));
+        admin.addProperty(preferences);
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            HtmlPage home = wc.goTo("");
+            assertThat(home.getWebResponse().getContentAsString(), containsString("Welcome to Jenkins!"));
+            assertThat(tabNames(home), contains("Recent", "All", "team"));
+
+            // As well as when they only moved Recent and All
+            preferences.setTabOrder(List.of("@all", "@recent"));
+            home = wc.goTo("");
+            assertThat(home.getWebResponse().getContentAsString(), containsString("Welcome to Jenkins!"));
+            assertThat(tabNames(home), contains("All", "Recent"));
+        }
+    }
+
+    @Test
+    void welcomePageKeepsTheTabsOfPlugins() throws Exception {
+        enableFlag("admin");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            HtmlPage home = wc.goTo("");
+            assertThat(home.getWebResponse().getContentAsString(), containsString("Welcome to Jenkins!"));
+            assertThat(tabNames(home), contains("Recent", "All", "Starred"));
+        }
+    }
+
+    @Test
+    void customizeDialogListsRecentAndAllAndSaysThereAreNoViewsYet() throws Exception {
+        enableFlag("admin");
+        j.createFreeStyleProject("p");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            HtmlPage home = wc.goTo("");
+            ((HtmlElement) home.querySelector("#dashboard-pin-views")).click();
+            wc.waitForBackgroundJavaScript(2_000);
+            HtmlForm form = (HtmlForm) home.querySelector("dialog .app-dashboard-pin-views__pinned");
+            // Recent and All are always sent, and cannot be unchecked
+            assertThat(form.querySelectorAll("input[name=view]").stream()
+                    .map(n -> ((DomElement) n).getAttribute("type") + " " + ((DomElement) n).getAttribute("value"))
+                    .toList(), contains("hidden @recent", "hidden @all"));
+            assertThat(form.querySelectorAll(".app-dashboard-pin-views__fixed").stream()
+                    .map(n -> ((DomElement) n).getTextContent().trim())
+                    .toList(), contains("Recent", "All"));
+            assertThat(description(form), is("No views yet. Use New view to create one. "
+                    + "Drag tabs to change their order. The dashboard opens on the first."));
+            assertThat(form.querySelector("button[type=submit]"), notNullValue());
+        }
+    }
+
+    private static String description(HtmlForm form) {
+        return form.querySelector(".app-dashboard-pin-views__body > .jenkins-description").getTextContent()
+                .replaceAll("\\s+", " ").trim();
     }
 
     @Test
@@ -391,7 +455,7 @@ class DashboardTest {
         System.setProperty("new-dashboard-page.flag.defaultValue", "true");
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
             HtmlPage home = wc.goTo("");
-            assertThat(tabNames(home), contains("Recent", "All"));
+            assertThat(home.querySelector("[data-testid=dashboard-tabs]"), nullValue());
             String content = home.getWebResponse().getContentAsString();
             assertThat(content, containsString("Welcome to Jenkins!"));
             assertThat(content, containsString("Log in to Jenkins"));
@@ -411,7 +475,7 @@ class DashboardTest {
         pinned.setDescription("Only the pinned view");
         j.jenkins.addView(pinned);
         DashboardUserProperty pins = new DashboardUserProperty();
-        pins.setPinnedViews(List.of("pinned"));
+        pins.setTabOrder(List.of("pinned"));
         User.getById("admin", true).addProperty(pins);
 
         try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
@@ -1497,7 +1561,7 @@ class DashboardTest {
         }
     }
 
-    @TestExtension("pluginsCanContributeTabs")
+    @TestExtension({"pluginsCanContributeTabs", "welcomePageKeepsTheTabsOfPlugins"})
     public static final class StarredTabFactory extends TransientActionFactory<Dashboard> {
         @Override
         public Class<Dashboard> type() {

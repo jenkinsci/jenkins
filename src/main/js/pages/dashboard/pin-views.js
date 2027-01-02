@@ -2,8 +2,8 @@ import { registerSortableDragDrop } from "@/sortable-drag-drop";
 import behaviorShim from "@/util/behavior-shim";
 
 /**
- * Opens the dialog in which the user chooses the views to pin to the dashboard as tabs, drags them into order, and
- * creates new views. The form posts the checked views in the order they are listed.
+ * Opens the dialog in which the user chooses the views to pin to the dashboard as tabs, drags the tabs into order,
+ * and creates new views. The form posts Recent, All and the checked views in the order they are listed.
  */
 export function initPinViews(button) {
   const template = document.querySelector("#dashboard-pin-views-template");
@@ -45,7 +45,7 @@ export function initPinViews(button) {
 }
 
 /**
- * Moves a view up or down the list with the arrow keys when its handle has focus, as an alternative to dragging,
+ * Moves a tab up or down the list with the arrow keys when its handle has focus, as an alternative to dragging,
  * and announces its new place.
  */
 function initKeyboardReordering(list, status, message) {
@@ -64,7 +64,9 @@ function initKeyboardReordering(list, status, message) {
     handle.focus();
 
     const items = Array.from(list.children);
-    const name = item.querySelector("label").firstChild.textContent.trim();
+    const name = item
+      .querySelector(".app-dashboard-pin-views__name")
+      .textContent.trim();
     status.textContent = message
       .replace("{0}", name)
       .replace("{1}", items.indexOf(item) + 1)

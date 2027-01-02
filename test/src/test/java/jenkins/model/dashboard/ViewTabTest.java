@@ -139,14 +139,13 @@ class ViewTabTest {
     }
 
     @Test
-    void pinnedViewCanBeTheDefaultTab() throws Exception {
-        pin("alice", "Team A");
-        User.getById("alice", false).getProperty(DashboardUserProperty.class).setDefaultTab("view-Team%20A");
+    void dashboardOpensOnAPinnedViewPutFirst() throws Exception {
+        pin("alice", "Team A", "@recent", "@all");
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             HtmlPage page = wc.goTo("");
             assertThat(currentTab(page), is("Team A"));
             assertThat(rowLabels(page), contains("api", "web"));
-            assertThat(tabLinks(page), contains(j.contextPath + "/recent/", j.contextPath + "/all/", j.contextPath + "/"));
+            assertThat(tabLinks(page), contains(j.contextPath + "/", j.contextPath + "/recent/", j.contextPath + "/all/"));
         }
     }
 
@@ -158,39 +157,114 @@ class ViewTabTest {
             wc.waitForBackgroundJavaScript(2_000);
             HtmlForm form = (HtmlForm) page.querySelector("dialog .app-dashboard-pin-views__pinned");
             assertThat(form, notNullValue());
-            // The views of Jenkins, then the user's own, leaving out "All" views
-            List<HtmlCheckBoxInput> boxes = form.querySelectorAll("input[name=view]").stream()
+            // Recent and All, which cannot be removed, then the views of Jenkins and the user's own, leaving out "All"
+            // views
+            assertThat(form.querySelectorAll("input[name=view]").stream()
+                    .map(n -> ((DomElement) n).getAttribute("value")).toList(),
+                    contains("@recent", "@all", "Team A", "team-b", "my-views/mine"));
+            List<HtmlCheckBoxInput> boxes = form.querySelectorAll("input[type=checkbox][name=view]").stream()
                     .map(HtmlCheckBoxInput.class::cast).toList();
             assertThat(boxes.stream().map(HtmlCheckBoxInput::getValueAttribute).toList(),
                     contains("Team A", "team-b", "my-views/mine"));
+            assertThat(form.querySelector(".app-dashboard-pin-views__body > .jenkins-description").getTextContent().trim(),
+                    is("Select the views you want to show as tabs. Drag tabs to change their order. "
+                            + "The dashboard opens on the first."));
             boxes.forEach(box -> box.setChecked(true));
 
-            // Views move with the arrow keys, as well as by dragging
+            // Tabs move with the arrow keys, as well as by dragging
             HtmlElement handle = form.querySelector(".app-dashboard-pin-views__handle");
             handle.focus();
             page.executeJavaScript("document.activeElement.dispatchEvent("
                     + "new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}))");
             assertThat(form.querySelectorAll("input[name=view]").stream()
                     .map(n -> ((DomElement) n).getAttribute("value")).toList(),
-                    contains("team-b", "Team A", "my-views/mine"));
+                    contains("@all", "@recent", "Team A", "team-b", "my-views/mine"));
             assertThat(form.querySelector(".app-dashboard-pin-views__status").getTextContent(),
-                    is("Team A, position 2 of 3"));
+                    is("Recent moved to position 2 of 5"));
             assertThat(page.getFocusedElement().getAttribute("class"), containsString("app-dashboard-pin-views__handle"));
 
             HtmlPage after = ((HtmlElement) form.querySelector("button[type=submit]")).click();
-            assertThat(tabLinks(after), contains(j.contextPath + "/", j.contextPath + "/all/",
-                    j.contextPath + "/view-team-b/", j.contextPath + "/view-Team%20A/", j.contextPath + "/my-view-mine/"));
+            assertThat(tabLinks(after), contains(j.contextPath + "/", j.contextPath + "/recent/",
+                    j.contextPath + "/view-Team%20A/", j.contextPath + "/view-team-b/", j.contextPath + "/my-view-mine/"));
+            // The dashboard opens on the first tab
+            assertThat(currentTab(after), is("All"));
         }
-        assertThat(pinned("alice"), contains("team-b", "Team A", "my-views/mine"));
+        assertThat(pinned("alice"), contains("Team A", "team-b", "my-views/mine"));
+        assertThat(tabOrder("alice"), contains("@all", "@recent", "Team A", "team-b", "my-views/mine"));
+    }
+
+    @Test
+    void recentAndAllCanBeMovedAmongThePinnedViews() throws Exception {
+        pin("alice", "team-b", "@all", "Team A", "@recent");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("");
+            assertThat(tabLinks(page), contains(j.contextPath + "/", j.contextPath + "/all/",
+                    j.contextPath + "/view-Team%20A/", j.contextPath + "/recent/"));
+            assertThat(currentTab(page), is("team-b"));
+        }
+        try (ACLContext ignored = ACL.as(User.getById("alice", false))) {
+            // The dialog lists the tabs in their order, then the views that are not pinned
+            assertThat(Dashboard.of(j.jenkins).getTabChoices().stream()
+                    .map(c -> c.key() + (c.view() == null ? " (always shown)" : "")).toList(),
+                    contains("team-b", "@all (always shown)", "Team A", "@recent (always shown)", "my-views/mine"));
+        }
+    }
+
+    @Test
+    void recentAndAllCannotBeRemoved() throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            // Left out, they go first, as before they could be moved
+            post(wc, "view=team-b&view=%40all");
+            assertThat(tabOrder("alice"), contains("@recent", "team-b", "@all"));
+            post(wc, "view=team-b");
+            assertThat(tabOrder("alice"), contains("@recent", "@all", "team-b"));
+            // Each tab once
+            post(wc, "view=%40all&view=team-b&view=%40all&view=team-b");
+            assertThat(tabOrder("alice"), contains("@recent", "@all", "team-b"));
+            post(wc, "");
+            assertThat(tabOrder("alice"), contains("@recent", "@all"));
+            assertThat(tabLinks(wc.goTo("")), contains(j.contextPath + "/", j.contextPath + "/all/"));
+        }
+    }
+
+    @Test
+    void viewsCreatedFromTheDashboardGoLast() throws Exception {
+        pin("alice", "@all", "team-b", "@recent");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            post(wc, "createView", "name=Ops&mode=hudson.model.ListView&personal=false");
+        }
+        assertThat(tabOrder("alice"), contains("@all", "team-b", "@recent", "Ops"));
+    }
+
+    @Test
+    void viewsCannotBeNamedLikeRecentOrAll() throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            WebRequest request = new WebRequest(wc.createCrumbedUrl("createView"), HttpMethod.POST);
+            request.setRequestBody("name=%40recent&mode=hudson.model.ListView&json=%7B%7D");
+            request.setAdditionalHeader("Content-Type", "application/x-www-form-urlencoded");
+            assertThat(wc.getPage(request).getWebResponse().getStatusCode(), is(400));
+        }
+        assertThat(j.jenkins.getView("@recent"), nullValue());
+
+        // One made without the checks, by a plugin or script, is not offered, so it cannot pass for Recent
+        j.jenkins.addView(new ListView("@recent", j.jenkins));
+        pin("alice", "@all", "@recent");
+        try (ACLContext ignored = ACL.as(User.getById("alice", false))) {
+            assertThat(Dashboard.of(j.jenkins).getViewChoices().keySet(), not(hasItem("@recent")));
+        }
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            assertThat(tabLinks(wc.goTo("")), contains(j.contextPath + "/", j.contextPath + "/recent/"));
+        }
     }
 
     @Test
     void pinnedViewsAreListedFirstInTheirOrder() throws Exception {
         pin("alice", "my-views/mine", "team-b");
         try (ACLContext ignored = ACL.as(User.getById("alice", false))) {
-            assertThat(Dashboard.of(j.jenkins).getViewChoices().stream()
-                    .map(c -> c.key() + (c.pinned() ? " (pinned)" : "")).toList(),
-                    contains("my-views/mine (pinned)", "team-b (pinned)", "Team A"));
+            assertThat(Dashboard.of(j.jenkins).getTabChoices().stream()
+                    .map(c -> c.key() + (c.view() != null && c.view().pinned() ? " (pinned)" : "")).toList(),
+                    contains("@recent", "@all", "my-views/mine (pinned)", "team-b (pinned)", "Team A"));
         }
     }
 
@@ -260,15 +334,14 @@ class ViewTabTest {
                     j.contextPath + "/view/Monitor/", j.contextPath + "/view-Team%20A/"));
             j.jenkins.setPrimaryView(j.jenkins.getView("all"));
 
-            // Nor can the dashboard open on it
-            HtmlForm form = wc.goTo("user/alice/preferences/").getFormByName("config");
-            wc.waitForBackgroundJavaScript(10_000);
-            assertThat(form.getSelectByName("_.defaultTab").getOptions().stream().map(o -> o.getValueAttribute()).toList(),
-                    contains("", "recent", "all", "view-Team%20A"));
         }
-        User.getById("alice", false).getProperty(DashboardUserProperty.class).setDefaultTab("view-Monitor");
+        // Put first, the dashboard opens on the next tab instead, as it cannot show the view
+        pin("alice", "Monitor", "Team A", "@recent", "@all");
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
-            assertThat(currentTab(wc.goTo("")), is("Recent"));
+            HtmlPage page = wc.goTo("");
+            assertThat(currentTab(page), is("Team A"));
+            assertThat(tabLinks(page), contains(j.contextPath + "/view/Monitor/", j.contextPath + "/",
+                    j.contextPath + "/recent/", j.contextPath + "/all/"));
         }
     }
 
@@ -400,22 +473,19 @@ class ViewTabTest {
     }
 
     @Test
-    void renamingAPinnedViewKeepsItPinnedAndTheTabToOpenOn() throws Exception {
+    void renamingAPinnedViewKeepsItInItsPlace() throws Exception {
         MockFolder folder = j.createFolder("folder");
         ListView inFolder = new ListView("Team A", folder);
         folder.addView(inFolder);
-        pin("alice", "team-b", "Team A");
-        User.getById("alice", false).getProperty(DashboardUserProperty.class).setDefaultTab("view-Team%20A");
+        pin("alice", "Team A", "@all", "team-b", "@recent");
         try (ACLContext ignored = ACL.as(User.getById("alice", false))) {
             // A view of the same name elsewhere is a different view
             inFolder.rename("Folder team");
-            assertThat(pinned("alice"), contains("team-b", "Team A"));
+            assertThat(pinned("alice"), contains("Team A", "team-b"));
 
             j.jenkins.getView("Team A").rename("Team Alpha");
         }
-        assertThat(pinned("alice"), contains("team-b", "Team Alpha"));
-        assertThat(User.getById("alice", false).getProperty(DashboardUserProperty.class).getDefaultTab(),
-                is("view-Team%20Alpha"));
+        assertThat(tabOrder("alice"), contains("Team Alpha", "@all", "team-b", "@recent"));
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             assertThat(currentTab(wc.goTo("")), is("Team Alpha"));
         }
@@ -429,7 +499,8 @@ class ViewTabTest {
         teamA.add(folder);
         pin("alice", "Team A");
         try (ACLContext ignored = ACL.as(User.getById("alice", false))) {
-            ViewTab tab = ViewTab.pinnedFor(Dashboard.of(j.jenkins)).get(0);
+            ViewTab tab = Dashboard.of(j.jenkins).getDashboardTabs().stream()
+                    .filter(ViewTab.class::isInstance).map(ViewTab.class::cast).findFirst().orElseThrow();
             assertThat(tab.isExpandable(folder), is(true));
             assertThat(tab.getChildren("folder", 0, null).items().stream().map(Item::getName).toList(), contains("inside"));
             teamA.setRecurse(true);
@@ -675,12 +746,16 @@ class ViewTabTest {
             property = new DashboardUserProperty();
             u.addProperty(property);
         }
-        property.setPinnedViews(List.of(views));
+        property.setTabOrder(List.of(views));
         u.save();
     }
 
     private static List<String> pinned(String user) {
-        return User.getById(user, false).getProperty(DashboardUserProperty.class).getPinnedViews();
+        return tabOrder(user).stream().filter(key -> !key.startsWith("@")).toList();
+    }
+
+    private static List<String> tabOrder(String user) {
+        return User.getById(user, false).getProperty(DashboardUserProperty.class).getTabOrder();
     }
 
     private WebResponse post(JenkinsRule.WebClient wc, String body) throws Exception {
