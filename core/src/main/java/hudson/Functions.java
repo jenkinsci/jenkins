@@ -164,6 +164,7 @@ import java.util.stream.Collectors;
 import jenkins.console.ConsoleUrlProvider;
 import jenkins.console.DefaultConsoleUrlProvider;
 import jenkins.console.WithConsoleUrl;
+import jenkins.management.Badge;
 import jenkins.model.GlobalConfiguration;
 import jenkins.model.GlobalConfigurationCategory;
 import jenkins.model.Jenkins;
@@ -178,6 +179,9 @@ import jenkins.model.details.DetailFactory;
 import jenkins.model.details.DetailGroup;
 import jenkins.model.menu.Group;
 import jenkins.model.menu.MenuActions;
+import jenkins.model.menu.event.Event;
+import jenkins.model.menu.event.LinkEvent;
+import jenkins.model.menu.event.SplitButtonEvent;
 import jenkins.telemetry.impl.PasswordMasking;
 import jenkins.util.SystemProperties;
 import net.sf.json.JSONObject;
@@ -2837,13 +2841,35 @@ public class Functions {
      */
     @Restricted(NoExternalUse.class)
     public static String convertActionsToJson(String baseUrl, List<Action> actions) {
+        return getAppBar(baseUrl, actions, false).getJson();
+    }
+
+    /**
+     * The app bar for the given actions: the buttons drawn on the server, so that they show as soon as the page does,
+     * and the JSON from which a script draws the others and the overflow menu.
+     *
+     * @param compact whether the buttons are icons only, as in list rows
+     */
+    @Restricted(NoExternalUse.class)
+    public static AppBar getAppBar(String baseUrl, List<Action> actions, boolean compact) {
         ModelObjectWithContextMenu.ContextMenu contextMenu = new ModelObjectWithContextMenu.ContextMenu();
         contextMenu.addAll(actions
                 .stream()
                 .filter(MenuActions::hasIcon)
                 .filter(action -> action.getGroup().getOrder() < Group.FIRST_IN_MENU.getOrder())
                 .toList());
-        AppBarActions appBarActions = new AppBarActions(contextMenu.items, Util.ensureEndsWith(baseUrl, "/"));
+        String url = Util.ensureEndsWith(baseUrl, "/");
+
+        // The script draws any others in their places, which it finds by the index of each button drawn here
+        List<AppBarButton> buttons = new ArrayList<>();
+        for (int i = 0; i < contextMenu.items.size(); i++) {
+            ModelObjectWithContextMenu.MenuItem item = contextMenu.items.get(i);
+            if (AppBarButton.canDraw(item)) {
+                buttons.add(AppBarButton.of(item, url, compact, i));
+            }
+        }
+
+        AppBarActions appBarActions = new AppBarActions(contextMenu.items, url);
         StringWriter writer = new StringWriter();
         try {
             APP_BAR_MODEL_BUILDER.get(AppBarActions.class)
@@ -2851,7 +2877,7 @@ public class Functions {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return writer.toString();
+        return new AppBar(buttons, writer.toString());
     }
 
     private static final ModelBuilder APP_BAR_MODEL_BUILDER = new ModelBuilder();
@@ -2868,6 +2894,101 @@ public class Functions {
         AppBarActions(List<ModelObjectWithContextMenu.MenuItem> items, String url) {
             this.items = items;
             this.url = url;
+        }
+    }
+
+    /**
+     * @see #getAppBar(String, List, boolean)
+     */
+    @Restricted(NoExternalUse.class)
+    public static final class AppBar {
+        private final List<AppBarButton> buttons;
+        private final String json;
+
+        AppBar(List<AppBarButton> buttons, String json) {
+            this.buttons = buttons;
+            this.json = json;
+        }
+
+        public List<AppBarButton> getButtons() {
+            return buttons;
+        }
+
+        public String getJson() {
+            return json;
+        }
+    }
+
+    /**
+     * A button of the app bar drawn on the server, as {@code menuItem} in components/dropdowns/templates.js draws it.
+     * The script then only adds what the button does, such as opening a confirmation or the menu of a split button.
+     *
+     * @param index the place of the button among the top-level items of the app bar, by which the script finds it
+     * @param href the target of a link, or {@code null} for a button
+     * @param iconXml the markup of the icon, if it is a symbol; else {@link #icon()} is the URL of an image
+     * @param primary for a split button, its main part; {@link #clazz()} is then that of the button opening its menu
+     */
+    @Restricted(NoExternalUse.class)
+    public record AppBarButton(int index, @CheckForNull String href, String clazz, @CheckForNull String tooltip,
+                               @CheckForNull String label, @CheckForNull String description, @CheckForNull String icon,
+                               @CheckForNull String iconXml, @CheckForNull Badge badge,
+                               @CheckForNull AppBarButton primary) {
+
+        /**
+         * The chevron of the button opening the menu of a split button, as templates.js draws it.
+         */
+        private static final String SPLIT_BUTTON_CHEVRON = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">"
+                + "<path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" "
+                + "stroke-width=\"48\" d=\"M112 184l144 144 144-144\"/></svg>";
+
+        /**
+         * @see #primary()
+         */
+        public String chevronXml() {
+            return SPLIT_BUTTON_CHEVRON;
+        }
+
+        /**
+         * Whether the button of a menu item can be drawn here. Every kind of event can; a link needs a target, without
+         * which the script fails to draw it too.
+         */
+        static boolean canDraw(ModelObjectWithContextMenu.MenuItem item) {
+            if (item.type != ModelObjectWithContextMenu.MenuItemType.ITEM) {
+                return false;
+            }
+            Event event = item.getEvent() instanceof SplitButtonEvent split ? split.getEvent() : item.getEvent();
+            return !(event instanceof LinkEvent link) || link.getUrl() != null;
+        }
+
+        static AppBarButton of(ModelObjectWithContextMenu.MenuItem item, String url, boolean compact, int index) {
+            String context = item.getBaseUrl() != null && !item.getBaseUrl().isEmpty() ? item.getBaseUrl() : url;
+            StringBuilder clazz = new StringBuilder("jenkins-button");
+            if (compact) {
+                clazz.append(" jenkins-button--tertiary");
+            }
+            if (item.getSemantic() != null) {
+                clazz.append(" jenkins-!-").append(item.getSemantic().name().toLowerCase(Locale.ROOT)).append("-color");
+            }
+            // Only the first button of an app bar has an icon, unless there is no room for labels
+            boolean withIcon = compact || index == 0;
+            if (item.getEvent() instanceof SplitButtonEvent split) {
+                return new AppBarButton(index, null, clazz.toString(), null, null, null, null, null, null,
+                        of(index, split.getEvent(), context, clazz.toString(), item, compact, withIcon));
+            }
+            return of(index, item.getEvent(), context, clazz.toString(), item, compact, withIcon);
+        }
+
+        private static AppBarButton of(int index, Event event, String context, String clazz,
+                                       ModelObjectWithContextMenu.MenuItem item, boolean compact, boolean withIcon) {
+            String href = null;
+            if (event instanceof LinkEvent link && link.getType() == LinkEvent.LinkEventType.GET) {
+                String target = link.getUrl();
+                // Root-relative and absolute URLs are not resolved against the context
+                href = target.startsWith("/") || target.startsWith("http") ? target : context + target;
+            }
+            return new AppBarButton(index, href, clazz, compact ? item.displayName : null,
+                    compact ? null : item.displayName, item.getDescription(), withIcon ? item.icon : null,
+                    withIcon ? item.getIconXml() : null, item.getBadge(), null);
         }
     }
 

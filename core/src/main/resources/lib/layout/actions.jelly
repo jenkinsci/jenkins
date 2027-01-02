@@ -42,6 +42,23 @@ THE SOFTWARE.
   <j:set var="actions" value="${attrs.it.appBarActions}" />
 
   <j:if test="${actions != null and not actions.isEmpty()}">
+    <j:set var="appBar" value="${h.getAppBar(url, actions, attrs.compact ? true : false)}" />
+    <!-- Drawn here so that they show with the page; the script adds what they do, and draws any it could not -->
+    <j:forEach var="button" items="${appBar.buttons}">
+      <j:choose>
+        <j:when test="${button.primary() != null}">
+          <div class="jenkins-split-button" data-app-bar-index="${button.index()}">
+            <l:app-bar-button button="${button.primary()}" />
+            <button type="button" class="${button.clazz()}">
+              <j:out value="${button.chevronXml()}" />
+            </button>
+          </div>
+        </j:when>
+        <j:otherwise>
+          <l:app-bar-button button="${button}" indexed="true" />
+        </j:otherwise>
+      </j:choose>
+    </j:forEach>
     <button data-type="auto-overflow"
             class="jenkins-button jenkins-jumplist-link ${attrs.compact ? 'jenkins-button--tertiary' : ''}"
             tooltip="${%More actions}"
@@ -54,7 +71,7 @@ THE SOFTWARE.
     </button>
 
     <template>
-      ${h.convertActionsToJson(url, actions)}
+      ${appBar.json}
     </template>
   </j:if>
 </j:jelly>
