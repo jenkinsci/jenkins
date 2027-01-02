@@ -38,6 +38,7 @@ import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -217,6 +218,25 @@ class RunTest {
         assertEquals("b2", logLines.get(1));
         assertEquals("", logLines.get(2));
         assertEquals("c3", logLines.get(3));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void getLogReadsLinesAcrossBufferBoundaries() throws Exception {
+        Job job = Mockito.mock(Job.class);
+        Mockito.when(job.getBuildDir()).thenReturn(tmp);
+        Run<?, ?> run = new Run(job, 0) {};
+        run.charset = StandardCharsets.UTF_8.name();
+        File log = run.getLogFile();
+        Files.createDirectories(log.toPath().getParent());
+
+        // Reading backwards in 8 KiB blocks splits the CRLF and then a UTF-8 character.
+        String middle = "€".repeat(4096);
+        String last = "x".repeat(8191);
+        Files.writeString(log.toPath(), "first\n\n" + middle + "\r\n" + last);
+
+        assertEquals(List.of("first", "", middle, last), run.getLog(4));
+        assertEquals(List.of(middle, last), run.getLog(3).subList(1, 3));
     }
 
     @Test
