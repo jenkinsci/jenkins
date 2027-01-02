@@ -36,10 +36,13 @@ import hudson.model.UserProperty;
 import hudson.model.UserPropertyDescriptor;
 import hudson.model.userproperty.UserPropertyCategory;
 import hudson.security.ACL;
+import hudson.security.Permission;
+import hudson.security.PermissionGroup;
 import hudson.util.HttpResponses;
 import hudson.util.Secret;
 import java.io.IOException;
 import java.security.SecureRandom;
+import java.text.DateFormat;
 import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneId;
@@ -50,6 +53,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -293,6 +297,18 @@ public class ApiTokenProperty extends UserProperty {
         public final String expirationDate;
         public final boolean expired;
         public final boolean aboutToExpire;
+        /**
+         * Label of the token's scope, such as {@code Full control} or {@code 7 permissions}.
+         */
+        public final String scope;
+        /**
+         * Whether the token has all the permissions of its owner.
+         */
+        public final boolean fullControl;
+        /**
+         * The permissions of the token's scope as JSON, for the token details dialog: see {@link ApiTokenScope#toJson}.
+         */
+        public final String scopeJson;
 
         public TokenInfoAndStats(@NonNull ApiTokenStore.HashedToken token, @NonNull ApiTokenStats.SingleTokenStats stats) {
             this.uuid = token.getUuid();
@@ -302,6 +318,10 @@ public class ApiTokenProperty extends UserProperty {
             this.isLegacy = token.isLegacy();
             this.expired = token.isExpired();
             this.aboutToExpire = token.isAboutToExpire();
+            List<String> tokenScope = token.getScope();
+            this.scope = ApiTokenScope.describe(tokenScope);
+            this.fullControl = tokenScope == null;
+            this.scopeJson = ApiTokenScope.toJson(tokenScope);
 
             LocalDate expirationDate = token.getExpirationDate();
             if (expirationDate == null) {
@@ -723,6 +743,11 @@ public class ApiTokenProperty extends UserProperty {
             data.put("tokenValue", tokenUuidAndPlainValue.plainValue);
             data.put("expirationDate", expirationDateString);
             data.put("aboutToExpire", tokenUuidAndPlainValue.aboutToExpire);
+            data.put("scope", ApiTokenScope.describe(scopePermissions));
+            data.put("fullControl", scopePermissions == null);
+            data.put("scopeJson", ApiTokenScope.toJson(scopePermissions));
+            data.put("creationDate", DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM, Functions.getCurrentLocale())
+                    .format(new Date()));
             return HttpResponses.okJSON(data);
         }
 
@@ -738,6 +763,30 @@ public class ApiTokenProperty extends UserProperty {
          * Any other value is the {@linkplain ApiTokenScope#getId ID of a preset}.
          */
         static final String SELECTED_SCOPE = "selected";
+
+        // for Jelly view
+        @Restricted(NoExternalUse.class)
+        public List<ApiTokenScope> getScopes() {
+            return ApiTokenScope.all();
+        }
+
+        // for Jelly view
+        @Restricted(NoExternalUse.class)
+        public Map<PermissionGroup, List<Permission>> getSelectablePermissions() {
+            return ApiTokenScope.selectablePermissions();
+        }
+
+        // for Jelly view
+        @Restricted(NoExternalUse.class)
+        public String requiredPermissionIds(Permission permission) {
+            return ApiTokenScope.requiredIdsFor(permission);
+        }
+
+        // for Jelly view
+        @Restricted(NoExternalUse.class)
+        public String alsoCoveredPermissions(Permission permission) {
+            return ApiTokenScope.alsoCovers(permission);
+        }
 
         private LocalDate getExpirationDate(String tokenExpiration, String expirationDuration) {
             if (expirationDuration == null) {
