@@ -47,8 +47,12 @@ public class GlobalSCMRetryCountConfiguration extends GlobalConfiguration {
     @Override
     public boolean configure(StaplerRequest2 req, JSONObject json) throws FormException {
         try {
+            int scmCheckoutRetryCount = json.getInt("scmCheckoutRetryCount");
+            if (scmCheckoutRetryCount < 0) {
+                throw new FormException("SCM checkout retry count must not be negative", "scmCheckoutRetryCount");
+            }
             // for compatibility reasons, this value is stored in Jenkins
-            Jenkins.get().setScmCheckoutRetryCount(json.getInt("scmCheckoutRetryCount"));
+            Jenkins.get().setScmCheckoutRetryCount(scmCheckoutRetryCount);
             return true;
         } catch (IOException e) {
             throw new FormException(e, "scmCheckoutRetryCount");

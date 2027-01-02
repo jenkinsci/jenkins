@@ -77,4 +77,26 @@ class GlobalSCMRetryCountConfigurationTest {
                     j.getInstance().getScmCheckoutRetryCount(), equalTo(3));
         }
     }
+
+    @Test
+    void shouldRejectNegativeScmRetryCount() {
+        try {
+            JSONObject json = new JSONObject();
+            GlobalSCMRetryCountConfiguration gc = (GlobalSCMRetryCountConfiguration)
+                    GlobalConfiguration.all().getDynamic("jenkins.model.GlobalSCMRetryCountConfiguration");
+
+            json.element("scmCheckoutRetryCount", 3);
+            gc.configure(Stapler.getCurrentRequest2(), json);
+            assertThat("Wrong value, it should be equal to 3",
+                    j.getInstance().getScmCheckoutRetryCount(), equalTo(3));
+
+            json.element("scmCheckoutRetryCount", -1);
+            gc.configure(Stapler.getCurrentRequest2(), json);
+            throw new AssertionError("Expected FormException");
+        } catch (Descriptor.FormException e) {
+            assertThat(e.getFormField(), equalTo("scmCheckoutRetryCount"));
+            assertThat("Scm Retry count value changed! This shouldn't happen.",
+                    j.getInstance().getScmCheckoutRetryCount(), equalTo(3));
+        }
+    }
 }
