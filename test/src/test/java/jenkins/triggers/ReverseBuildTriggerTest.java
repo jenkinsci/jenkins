@@ -25,25 +25,44 @@
 package jenkins.triggers;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
+import hudson.model.AbstractBuild;
+import hudson.model.AbstractProject;
 import hudson.model.Cause;
 import hudson.model.Computer;
+import hudson.model.DependencyGraph;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
+import hudson.model.ItemGroup;
 import hudson.model.Job;
 import hudson.model.Result;
 import hudson.model.Run;
+import hudson.model.TopLevelItem;
+import hudson.model.TopLevelItemDescriptor;
 import hudson.model.User;
+import hudson.model.listeners.RunListener;
 import hudson.tasks.BuildTrigger;
 import hudson.triggers.Trigger;
 import hudson.util.FormValidation;
+import hudson.util.StreamTaskListener;
+import java.io.IOException;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import javax.xml.transform.stream.StreamSource;
 import jenkins.model.Jenkins;
 import jenkins.security.QueueItemAuthenticatorConfiguration;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,6 +71,7 @@ import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockQueueItemAuthenticator;
+import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 @WithJenkins
@@ -266,5 +286,146 @@ public class ReverseBuildTriggerTest {
         assertEquals(FormValidation.Kind.OK, d.doCheckUpstreamProjects(p, "p").kind);
         assertEquals(FormValidation.Kind.ERROR, d.doCheckUpstreamProjects(p, "non-existent").kind);
         assertEquals(FormValidation.Kind.ERROR, d.doCheckUpstreamProjects(p, "").kind);
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/16367")
+    @Test
+    void triggerRemovedByUpdatingConfigXml() throws Exception {
+        NonAbstractJob upstream = r.jenkins.createProject(NonAbstractJob.class, "upstream");
+        FreeStyleProject downstream = createDownstreamOf("upstream");
+        assertThat(complete(upstream), containsString("downstream"));
+        assertBuildCount(1, downstream);
+
+        downstream.updateByXml(new StreamSource(new StringReader(configWithoutTriggers(downstream))));
+        assertNull(downstream.getTrigger(ReverseBuildTrigger.class));
+
+        assertThat(complete(upstream), not(containsString("downstream")));
+        assertBuildCount(1, downstream);
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/16367")
+    @Test
+    void triggerRemovedByReloadingFromDisk() throws Exception {
+        NonAbstractJob upstream = r.jenkins.createProject(NonAbstractJob.class, "upstream");
+        FreeStyleProject downstream = createDownstreamOf("upstream");
+        assertThat(complete(upstream), containsString("downstream"));
+        assertBuildCount(1, downstream);
+
+        Files.writeString(downstream.getConfigFile().getFile().toPath(), configWithoutTriggers(downstream), StandardCharsets.UTF_8);
+        downstream.doReload();
+        assertNull(downstream.getTrigger(ReverseBuildTrigger.class));
+
+        assertThat(complete(upstream), not(containsString("downstream")));
+        assertBuildCount(1, downstream);
+    }
+
+    @Test
+    void upstreamAppearsAfterTriggerWasConfigured() throws Exception {
+        NonAbstractJob other = r.jenkins.createProject(NonAbstractJob.class, "other");
+        FreeStyleProject downstream = createDownstreamOf("upstream");
+        complete(other);
+        assertBuildCount(0, downstream);
+
+        // created
+        NonAbstractJob upstream = r.jenkins.createProject(NonAbstractJob.class, "upstream");
+        assertThat(complete(upstream), containsString("downstream"));
+        assertBuildCount(1, downstream);
+
+        // deleted and created again
+        upstream.delete();
+        upstream = r.jenkins.createProject(NonAbstractJob.class, "upstream");
+        assertThat(complete(upstream), containsString("downstream"));
+        assertBuildCount(2, downstream);
+
+        // another job renamed to the configured name
+        upstream.delete();
+        complete(other);
+        assertBuildCount(2, downstream);
+        other.renameTo("upstream");
+        assertThat(complete(other), containsString("downstream"));
+        assertBuildCount(3, downstream);
+    }
+
+    @Test
+    void deletedDownstreamIsNotTriggered() throws Exception {
+        NonAbstractJob upstream = r.jenkins.createProject(NonAbstractJob.class, "upstream");
+        FreeStyleProject downstream = createDownstreamOf("upstream");
+        assertThat(complete(upstream), containsString("downstream"));
+        assertBuildCount(1, downstream);
+
+        downstream.delete();
+
+        assertThat(complete(upstream), not(containsString("downstream")));
+    }
+
+    private FreeStyleProject createDownstreamOf(String upstreamProjects) throws Exception {
+        FreeStyleProject downstream = r.createFreeStyleProject("downstream");
+        ReverseBuildTrigger trigger = new ReverseBuildTrigger(upstreamProjects);
+        downstream.addTrigger(trigger);
+        trigger.start(downstream, true); // as in AbstractProject.submit
+        return downstream;
+    }
+
+    private static String configWithoutTriggers(FreeStyleProject p) throws IOException {
+        String xml = p.getConfigFile().asString();
+        String revised = xml.replaceFirst("(?s)<triggers>.*</triggers>", "<triggers/>");
+        assertNotEquals(xml, revised);
+        return revised;
+    }
+
+    /** Completes a build which is not an {@link AbstractBuild}, and returns what listeners printed to its log. */
+    private static String complete(NonAbstractJob job) throws IOException {
+        StringWriter log = new StringWriter();
+        try (StreamTaskListener listener = new StreamTaskListener(log)) {
+            RunListener.fireCompleted(new NonAbstractBuild(job), listener);
+        }
+        return log.toString();
+    }
+
+    private void assertBuildCount(int expected, FreeStyleProject p) throws Exception {
+        r.waitUntilNoActivity();
+        assertThat(p.getBuilds(), hasSize(expected));
+    }
+
+    /** Stands in for a Pipeline: anything but an {@link AbstractProject} is not in the {@link DependencyGraph}. */
+    public static final class NonAbstractJob extends Job<NonAbstractJob, NonAbstractBuild> implements TopLevelItem {
+
+        @SuppressWarnings("checkstyle:redundantmodifier")
+        public NonAbstractJob(ItemGroup<?> parent, String name) {
+            super(parent, name);
+        }
+
+        @Override
+        public boolean isBuildable() {
+            return true;
+        }
+
+        @Override
+        protected SortedMap<Integer, NonAbstractBuild> _getRuns() {
+            return new TreeMap<>();
+        }
+
+        @Override
+        protected void removeRun(NonAbstractBuild run) {}
+
+        @Override
+        public TopLevelItemDescriptor getDescriptor() {
+            return Jenkins.get().getDescriptorByType(DescriptorImpl.class);
+        }
+
+        @TestExtension
+        public static final class DescriptorImpl extends TopLevelItemDescriptor {
+            @Override
+            public TopLevelItem newInstance(ItemGroup parent, String name) {
+                return new NonAbstractJob(parent, name);
+            }
+        }
+    }
+
+    public static final class NonAbstractBuild extends Run<NonAbstractJob, NonAbstractBuild> {
+        NonAbstractBuild(NonAbstractJob job) throws IOException {
+            super(job);
+            result = Result.SUCCESS;
+        }
     }
 }

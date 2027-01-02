@@ -285,6 +285,9 @@ public final class ReverseBuildTrigger extends Trigger<Job> implements Dependenc
                 triggers = new ArrayList<>(_triggers);
             }
             for (final ReverseBuildTrigger trigger : triggers) {
+                if (trigger.job != null && ParameterizedJobMixIn.getTrigger(trigger.job, ReverseBuildTrigger.class) == null) {
+                    continue; // removed by loading a new config.xml, which does not call stop()
+                }
                 if (trigger.shouldTrigger(r, listener)) {
                     // Make SpotBugs happy.
                     if (trigger.job == null) {
@@ -308,6 +311,16 @@ public final class ReverseBuildTrigger extends Trigger<Job> implements Dependenc
     @Extension
     public static class ItemListenerImpl extends ItemListener {
         @Override
+        public void onCreated(Item item) {
+            RunListenerImpl.get().invalidateCache();
+        }
+
+        @Override
+        public void onDeleted(Item item) {
+            RunListenerImpl.get().invalidateCache();
+        }
+
+        @Override
         public void onLocationChanged(Item item, final String oldFullName, final String newFullName) {
             try (ACLContext acl = ACL.as2(ACL.SYSTEM2)) {
                 for (Job<?, ?> p : Jenkins.get().allItems(Job.class)) {
@@ -329,6 +342,7 @@ public final class ReverseBuildTrigger extends Trigger<Job> implements Dependenc
                     }
                 }
             }
+            RunListenerImpl.get().invalidateCache();
         }
     }
 }
