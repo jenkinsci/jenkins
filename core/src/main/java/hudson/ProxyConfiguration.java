@@ -228,7 +228,7 @@ public final class ProxyConfiguration implements Describable<ProxyConfiguration>
         List<Pattern> r = new ArrayList<>();
         for (String s : noProxyHost.split("[ \t\n,|]+")) {
             if (s.isEmpty())  continue;
-            r.add(Pattern.compile(s.replace(".", "\\.").replace("*", ".*")));
+            r.add(Pattern.compile(s.replace(".", "\\.").replace("*", ".*"), Pattern.CASE_INSENSITIVE));
         }
         return r;
     }

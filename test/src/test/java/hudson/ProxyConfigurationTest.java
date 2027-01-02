@@ -69,6 +69,15 @@ class ProxyConfigurationTest {
         }
     }
 
+    @Test
+    void noProxyHostIgnoresCase() {
+        r.jenkins.setProxy(new ProxyConfiguration("proxy.example.com", 8080, null, null, "*.Example.com"));
+        ProxySelector selector = ProxyConfiguration.newHttpClientBuilder().build().proxy().orElseThrow();
+        assertThat(selector.select(URI.create("https://internal.Example.com/")), is(List.of(Proxy.NO_PROXY)));
+        assertThat(selector.select(URI.create("https://internal.example.com/")), is(List.of(Proxy.NO_PROXY)));
+        assertThat(selector.select(URI.create("https://example.org/")).get(0).type(), is(Proxy.Type.HTTP));
+    }
+
     @Disabled("prone to timing out on CI")
     @Test
     void httpClientExecutor() throws Exception {
