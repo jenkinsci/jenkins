@@ -37,7 +37,7 @@ public class SetBuildDescriptionCommand extends CLICommand implements Serializab
         run.checkPermission(Run.UPDATE);
 
         if ("=".equals(description)) {
-            description = IOUtils.toString(stdin);
+            description = IOUtils.toString(stdin, getClientCharset());
         }
 
         run.setDescription(description);

@@ -36,9 +36,16 @@ import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.Run;
+import hudson.security.ACL;
 import hudson.tasks.BatchFile;
 import hudson.tasks.Builder;
 import hudson.tasks.Shell;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Locale;
 import jenkins.model.Jenkins;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -114,6 +121,29 @@ class SetBuildDescriptionCommandTest {
                 .invokeWithArgs("aProject", "1", " ");
         assertThat(result, succeededSilently());
         assertThat(build.getDescription(), equalTo(" "));
+    }
+
+    @Test
+    void setBuildDescriptionFromStdinUsesClientCharset() throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject("aProject");
+        FreeStyleBuild build = j.buildAndAssertSuccess(project);
+        String expected = "Build description: café 日本語";
+
+        SetBuildDescriptionCommand cmd = new SetBuildDescriptionCommand();
+        cmd.setTransportAuth2(ACL.SYSTEM2);
+        cmd.setClientCharset(StandardCharsets.UTF_16BE);
+
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        int exit = cmd.main(
+                List.of("aProject", "1", "="),
+                Locale.ENGLISH,
+                new ByteArrayInputStream(expected.getBytes(StandardCharsets.UTF_16BE)),
+                new PrintStream(stdout, false, StandardCharsets.UTF_16BE),
+                new PrintStream(stderr, true, StandardCharsets.UTF_16BE));
+
+        assertThat(stderr.toString(StandardCharsets.UTF_16BE), exit, equalTo(0));
+        assertThat(build.getDescription(), equalTo(expected));
     }
 
     @Test

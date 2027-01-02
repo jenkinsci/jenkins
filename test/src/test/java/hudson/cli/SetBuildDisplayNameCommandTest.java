@@ -33,6 +33,13 @@ import static org.hamcrest.Matchers.equalTo;
 
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
+import hudson.security.ACL;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -77,5 +84,28 @@ class SetBuildDisplayNameCommandTest {
 
         assertThat(result, succeededSilently());
         assertThat(build.getDisplayName(), equalTo("DisplayName"));
+    }
+
+    @Test
+    void setDisplayNameFromStdinUsesClientCharset() throws Exception {
+        FreeStyleProject job = j.createFreeStyleProject("project");
+        FreeStyleBuild build = j.buildAndAssertSuccess(job);
+        String expected = "Display: café 日本語";
+
+        SetBuildDisplayNameCommand cmd = new SetBuildDisplayNameCommand();
+        cmd.setTransportAuth2(ACL.SYSTEM2);
+        cmd.setClientCharset(StandardCharsets.UTF_16BE);
+
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        int exit = cmd.main(
+                List.of("project", "1", "-"),
+                Locale.ENGLISH,
+                new ByteArrayInputStream(expected.getBytes(StandardCharsets.UTF_16BE)),
+                new PrintStream(stdout, false, StandardCharsets.UTF_16BE),
+                new PrintStream(stderr, true, StandardCharsets.UTF_16BE));
+
+        assertThat(stderr.toString(StandardCharsets.UTF_16BE), exit, equalTo(0));
+        assertThat(build.getDisplayName(), equalTo(expected));
     }
 }
