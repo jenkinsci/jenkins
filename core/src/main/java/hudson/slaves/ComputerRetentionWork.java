@@ -33,6 +33,7 @@ import hudson.model.Queue;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
 import jenkins.model.GlobalComputerRetentionCheckIntervalConfiguration;
 import jenkins.model.Jenkins;
 import org.jenkinsci.Symbol;
@@ -67,16 +68,20 @@ public class ComputerRetentionWork extends AperiodicWork {
     protected void doAperiodicRun() {
         final long startRun = System.currentTimeMillis();
         for (final Computer c : Jenkins.get().getComputers()) {
-            Queue.runWithLock(() -> {
-                Node n = c.getNode();
-                if (n != null && n.isHoldOffLaunchUntilSave())
-                    return;
-                if (!nextCheck.containsKey(c) || startRun > nextCheck.get(c)) {
-                    // at the moment I don't trust strategies to wait more than 60 minutes
-                    final long waitInMins = Math.max(0, Math.min(60, c.getRetentionStrategy().check(c)));
-                    nextCheck.put(c, startRun + TimeUnit.MINUTES.toMillis(waitInMins));
-                }
-            });
+            try {
+                Queue.runWithLock(() -> {
+                    Node n = c.getNode();
+                    if (n != null && n.isHoldOffLaunchUntilSave())
+                        return;
+                    if (!nextCheck.containsKey(c) || startRun > nextCheck.get(c)) {
+                        // at the moment I don't trust strategies to wait more than 60 minutes
+                        final long waitInMins = Math.max(0, Math.min(60, c.getRetentionStrategy().check(c)));
+                        nextCheck.put(c, startRun + TimeUnit.MINUTES.toMillis(waitInMins));
+                    }
+                });
+            } catch (RuntimeException e) {
+                logger.log(Level.WARNING, e, () -> "Retention check failed for " + c.getName());
+            }
         }
     }
 }

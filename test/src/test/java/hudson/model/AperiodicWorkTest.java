@@ -33,6 +33,44 @@ class AperiodicWorkTest {
         assertThat("The task was run within 15 seconds", tapw.doneSignal.await(15, TimeUnit.SECONDS), is(true));
     }
 
+    @Test
+    void rescheduledAfterFailure() throws Exception {
+        CountDownLatch runs = new CountDownLatch(2);
+        ExtensionList.lookup(AperiodicWork.class).add(new FailingAperiodicWork(runs));
+
+        assertThat("The task ran again after throwing", runs.await(15, TimeUnit.SECONDS), is(true));
+    }
+
+    private static class FailingAperiodicWork extends AperiodicWork {
+
+        private final CountDownLatch runs;
+
+        FailingAperiodicWork(CountDownLatch runs) {
+            this.runs = runs;
+        }
+
+        @Override
+        public long getRecurrencePeriod() {
+            return 100;
+        }
+
+        @Override
+        public long getInitialDelay() {
+            return 0;
+        }
+
+        @Override
+        public AperiodicWork getNewInstance() {
+            return this;
+        }
+
+        @Override
+        protected void doAperiodicRun() {
+            runs.countDown();
+            throw new IllegalStateException("simulated failure");
+        }
+    }
+
     private static class TestAperiodicWork extends AperiodicWork {
 
         CountDownLatch doneSignal = new CountDownLatch(1);
