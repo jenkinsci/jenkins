@@ -112,13 +112,14 @@ public final class CronTabList {
             lineNumber++;
             line = line.trim();
 
-            if (lineNumber == 1 && line.startsWith("TZ=")) {
-                final String timezoneString = line.replace("TZ=", "");
+            if (line.startsWith("TZ=")) {
+                final String timezoneString = line.substring("TZ=".length());
                 timezone = getValidTimezone(timezoneString);
                 if (timezone != null) {
                     LOGGER.log(Level.CONFIG, "CRON with timezone {0}", timezone);
                 } else {
-                    throw new ANTLRException("Invalid or unsupported timezone '" + timezoneString + "'");
+                    String message = "Invalid or unsupported timezone '" + timezoneString + "'";
+                    throw new ANTLRException(lineNumber == 1 ? message : "line " + lineNumber + ": " + message);
                 }
                 continue;
             }
