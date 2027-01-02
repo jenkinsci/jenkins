@@ -28,9 +28,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import hudson.Functions;
 import hudson.model.MultiStageTimeSeries.TimeScale;
+import hudson.model.labels.LabelAtom;
+import hudson.model.labels.LabelExpression;
 import hudson.model.queue.SubTask;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -39,6 +43,9 @@ import java.io.OutputStream;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import javax.imageio.ImageIO;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.jfree.chart.JFreeChart;
@@ -202,6 +209,41 @@ class LoadStatisticsTest {
         dbf.setNamespaceAware(true);
         Document doc = dbf.newDocumentBuilder().parse(new InputSource(new StringReader(svg)));
         assertEquals("svg", doc.getDocumentElement().getLocalName());
+    }
+
+    @Test
+    void countQueueLengthsInOnePass() {
+        Label linux = new LabelAtom("linux");
+        Label expression = new LabelExpression.And(linux, new LabelAtom("docker"));
+
+        // one item with two subtasks on the same label, one item assigned a label
+        // expression, and one unlabeled item with two subtasks
+        Queue.BuildableItem labeled = itemWithSubTasks(linux, linux);
+        Queue.BuildableItem expressionItem = itemWithSubTasks(expression);
+        Queue.BuildableItem unlabeled = itemWithSubTasks(null, null);
+
+        LoadStatistics.LoadStatisticsUpdater.QueueLengths counts =
+                LoadStatistics.LoadStatisticsUpdater.countQueueLengths(List.of(labeled, expressionItem, unlabeled));
+
+        // the expression subtask counts under the expression name only, exactly as
+        // the per label rescan counted it, not under the linux atom
+        assertEquals(Map.of("linux", 2, expression.getName(), 1), counts.byLabelName());
+        assertEquals(2, counts.unlabeled());
+        assertEquals(5, counts.overall());
+    }
+
+    private static Queue.BuildableItem itemWithSubTasks(Label... assignedLabels) {
+        Queue.Task task = mock(Queue.Task.class);
+        List<SubTask> subTasks = new ArrayList<>();
+        Queue.BuildableItem item = mock(Queue.BuildableItem.class);
+        when(item.getTask()).thenReturn(task);
+        for (Label assignedLabel : assignedLabels) {
+            SubTask subTask = mock(SubTask.class);
+            subTasks.add(subTask);
+            when(item.getAssignedLabelFor(subTask)).thenReturn(assignedLabel);
+        }
+        when(task.getSubTasks()).thenAnswer(invocation -> subTasks);
+        return item;
     }
 
     private static int countOccurrences(String haystack, String needle) {
