@@ -14,6 +14,10 @@ Behaviour.specify(
           var target = document.getElementById(ref);
           if (target) {
             text = target.innerText;
+            // Progressive output can hide its oldest lines, see progressive-text.js
+            if (target.getHiddenText) {
+              text = target.getHiddenText() + text;
+            }
           }
         }
 
