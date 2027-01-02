@@ -495,6 +495,139 @@ class ViewTest {
     }
 
     @Test
+    void rejectedRenameOnConfigSubmitDoesNotMutateView_duplicateName() throws Exception {
+        assertRejectedRenameDoesNotMutateView("Frontend Jobs", Messages.Hudson_ViewAlreadyExists("Frontend Jobs"));
+    }
+
+    @Test
+    void rejectedRenameOnConfigSubmitDoesNotMutateView_invalidName() throws Exception {
+        assertRejectedRenameDoesNotMutateView("bad/name", Messages.Hudson_UnsafeChar('/'));
+    }
+
+    @Test
+    void rejectedRenameOnConfigSubmitDoesNotMutateView_emptyName() throws Exception {
+        assertRejectedRenameDoesNotMutateView("", Messages.Hudson_NoName());
+    }
+
+    @Test
+    void validRenameOnConfigSubmitUpdatesAndPersistsView() throws Exception {
+        ListView backend = createConfiguredBackendView();
+        ListView frontend = createFrontendView();
+
+        WebClient wc = j.createWebClient();
+        HtmlForm form = fillViewConfigForm(wc, backend, "Platform Jobs", "Updated description", false, false, "updated-.*");
+        Page page = j.submit(form);
+        j.assertGoodStatus(page);
+
+        assertNull(j.jenkins.getView("Backend Jobs"));
+        assertThat(j.jenkins.getView("Platform Jobs"), sameInstance(backend));
+        assertEquals("Platform Jobs", backend.getViewName());
+        assertEquals("Updated description", backend.getDescription());
+        assertFalse(backend.isFilterExecutors());
+        assertFalse(backend.isFilterQueue());
+        assertEquals("updated-.*", backend.getIncludeRegex());
+        assertNull(backend.getProperties().get(PropertyImpl.class));
+        assertThat(j.jenkins.getView("Frontend Jobs"), sameInstance(frontend));
+        assertEquals("Frontend description", frontend.getDescription());
+
+        String xml = new XmlFile(Jenkins.XSTREAM, new File(j.jenkins.getRootDir(), "config.xml")).asString();
+        assertThat(xml, containsString("<name>Platform Jobs</name>"));
+        assertThat(xml, containsString("<description>Updated description</description>"));
+        assertThat(xml, containsString("<includeRegex>updated-.*</includeRegex>"));
+        assertThat(xml, not(containsString("<name>Backend Jobs</name>")));
+    }
+
+    @Test
+    void sameNameOnConfigSubmitUpdatesAndPersistsView() throws Exception {
+        ListView backend = createConfiguredBackendView();
+        ListView frontend = createFrontendView();
+
+        WebClient wc = j.createWebClient();
+        HtmlForm form = fillViewConfigForm(wc, backend, "Backend Jobs", "Updated description", false, false, "updated-.*");
+        Page page = j.submit(form);
+        j.assertGoodStatus(page);
+
+        assertThat(j.jenkins.getView("Backend Jobs"), sameInstance(backend));
+        assertEquals("Backend Jobs", backend.getViewName());
+        assertEquals("Updated description", backend.getDescription());
+        assertFalse(backend.isFilterExecutors());
+        assertFalse(backend.isFilterQueue());
+        assertEquals("updated-.*", backend.getIncludeRegex());
+        assertNull(backend.getProperties().get(PropertyImpl.class));
+        assertThat(j.jenkins.getView("Frontend Jobs"), sameInstance(frontend));
+        assertEquals("Frontend description", frontend.getDescription());
+
+        String xml = new XmlFile(Jenkins.XSTREAM, new File(j.jenkins.getRootDir(), "config.xml")).asString();
+        assertThat(xml, containsString("<name>Backend Jobs</name>"));
+        assertThat(xml, containsString("<description>Updated description</description>"));
+        assertThat(xml, containsString("<includeRegex>updated-.*</includeRegex>"));
+    }
+
+    private void assertRejectedRenameDoesNotMutateView(String newName, String expectedMessage) throws Exception {
+        ListView backend = createConfiguredBackendView();
+        final ListView frontend = createFrontendView();
+        final PropertyImpl originalProperty = backend.getProperties().get(PropertyImpl.class);
+        final String xmlBefore = new XmlFile(Jenkins.XSTREAM, new File(j.jenkins.getRootDir(), "config.xml")).asString();
+
+        WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
+        HtmlForm form = fillViewConfigForm(wc, backend, newName, "Updated description", false, false, "updated-.*");
+        Page page = j.submit(form);
+
+        assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, page.getWebResponse().getStatusCode());
+        assertThat(page.getWebResponse().getContentAsString(), containsString(expectedMessage));
+
+        assertThat(j.jenkins.getView("Backend Jobs"), sameInstance(backend));
+        assertEquals("Backend Jobs", backend.getViewName());
+        assertEquals("Original description", backend.getDescription());
+        assertTrue(backend.isFilterExecutors());
+        assertTrue(backend.isFilterQueue());
+        assertEquals("original-.*", backend.getIncludeRegex());
+        assertThat(backend.getProperties().get(PropertyImpl.class), sameInstance(originalProperty));
+        assertEquals("original-prop", backend.getProperties().get(PropertyImpl.class).name);
+        assertThat(j.jenkins.getView("Frontend Jobs"), sameInstance(frontend));
+        assertEquals("Frontend description", frontend.getDescription());
+
+        String xmlAfter = new XmlFile(Jenkins.XSTREAM, new File(j.jenkins.getRootDir(), "config.xml")).asString();
+        assertEquals(xmlBefore, xmlAfter);
+    }
+
+    private ListView createConfiguredBackendView() throws IOException {
+        ListView backend = listView("Backend Jobs");
+        backend.setDescription("Original description");
+        backend.setFilterExecutors(true);
+        backend.setFilterQueue(true);
+        backend.setIncludeRegex("original-.*");
+        backend.getProperties().add(new PropertyImpl("original-prop"));
+        backend.save();
+        return backend;
+    }
+
+    private ListView createFrontendView() throws IOException {
+        ListView frontend = listView("Frontend Jobs");
+        frontend.setDescription("Frontend description");
+        frontend.save();
+        return frontend;
+    }
+
+    private HtmlForm fillViewConfigForm(
+            WebClient wc,
+            ListView view,
+            String name,
+            String description,
+            boolean filterExecutors,
+            boolean filterQueue,
+            String includeRegex) throws Exception {
+        HtmlForm form = wc.getPage(view, "configure").getFormByName("viewConfig");
+        form.getInputByName("name").setValue(name);
+        form.getTextAreaByName("_.description").setText(description);
+        form.getInputByName("_.filterExecutors").setChecked(filterExecutors);
+        form.getInputByName("_.filterQueue").setChecked(filterQueue);
+        form.getInputByName("includeRegex").setValue(includeRegex);
+        ((HtmlLabel) DomNodeUtil.selectSingleNode(form, ".//LABEL[text()='Test property']")).click();
+        return form;
+    }
+
+    @Test
     void testGetOwnerItemGroup() throws Exception {
         ListView view = listView("foo");
         assertEquals(j.jenkins.getItemGroup(), view.getOwner().getItemGroup(), "View should have owner jenkins.");
