@@ -109,4 +109,17 @@ ${copy_java_cmd_secret2_windows}
       </p>
     </j:when>
   </j:choose>
+  <j:if test="${h.hasPermission(it, it.CONFIGURE)}">
+    <div class="jenkins-!-margin-top-3">
+      <l:confirmationLink href="rotateInboundSecret"
+                          post="true"
+                          title="${%rotateSecret.title}"
+                          message="${%rotateSecret.confirm}"
+                          destructive="true"
+                          okText="${%rotateSecret.ok}"
+                          class="jenkins-button jenkins-!-destructive-color">
+        ${%rotateSecret}
+      </l:confirmationLink>
+    </div>
+  </j:if>
 </j:jelly>

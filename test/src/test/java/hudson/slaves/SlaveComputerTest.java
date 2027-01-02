@@ -32,6 +32,7 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,6 +48,7 @@ import hudson.security.ACL;
 import hudson.security.ACLContext;
 import java.io.IOError;
 import java.io.IOException;
+import java.net.URL;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
@@ -54,9 +56,14 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
+import jenkins.slaves.InboundAgentSecretStore;
 import net.sf.json.JSONNull;
 import net.sf.json.JSONObject;
+import org.htmlunit.HttpMethod;
+import org.htmlunit.WebRequest;
 import org.htmlunit.WebResponse;
+import org.htmlunit.html.HtmlAnchor;
+import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
@@ -277,5 +284,93 @@ class SlaveComputerTest {
         } else {
             return pathObj.toString();
         }
+    }
+
+    @Test
+    @Issue("JENKINS-27192")
+    void rotateInboundSecretRejectsNonInboundAgentsAndSupportsWrappedJnlpLauncher() throws Exception {
+        DumbSlave nonInbound = j.createSlave("non-inbound-agent", null, null);
+        nonInbound.setLauncher(new SimpleCommandLauncher("echo hi"));
+        j.jenkins.updateNode(nonInbound);
+
+        InboundAgentSecretStore store = InboundAgentSecretStore.get();
+        String nonInboundSaltBefore = store.getSalt("non-inbound-agent");
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+            WebRequest req = new WebRequest(new URL(j.getURL(), "computer/non-inbound-agent/rotateInboundSecret"), HttpMethod.POST);
+            wc.addCrumb(req);
+            int status = wc.getPage(req).getWebResponse().getStatusCode();
+            assertEquals(400, status);
+        }
+        assertEquals(nonInboundSaltBefore, store.getSalt("non-inbound-agent"));
+        assertNull(nonInbound.toComputer().getOfflineCause());
+
+        // Wrapped JNLPLauncher via DelegatingComputerLauncher must be accepted
+        DumbSlave wrapped = new DumbSlave("wrapped-jnlp-agent", j.createTmpDir().getPath(), new DelegatingComputerLauncher(new JNLPLauncher()) {});
+        j.jenkins.addNode(wrapped);
+        String wrappedSaltBefore = store.getSalt("wrapped-jnlp-agent");
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            WebRequest req = new WebRequest(new URL(j.getURL(), "computer/wrapped-jnlp-agent/rotateInboundSecret"), HttpMethod.POST);
+            wc.addCrumb(req);
+            int status = wc.getPage(req).getWebResponse().getStatusCode();
+            assertEquals(200, status);
+        }
+        assertNotEquals(wrappedSaltBefore, store.getSalt("wrapped-jnlp-agent"));
+        assertNotNull(wrapped.toComputer().getOfflineCause());
+    }
+
+    @Test
+    @Issue("JENKINS-27192")
+    void rotateInboundSecretAuthorizationCsrfAndConfirmationUi() throws Exception {
+        DumbSlave agent = new DumbSlave("ui-jnlp-agent", j.createTmpDir().getPath(), new JNLPLauncher());
+        j.jenkins.addNode(agent);
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        MockAuthorizationStrategy auth = new MockAuthorizationStrategy()
+                .grant(Jenkins.READ, Computer.CONNECT).everywhere().to("connector")
+                .grant(Jenkins.READ, Computer.CONFIGURE).everywhere().to("configurer");
+        j.jenkins.setAuthorizationStrategy(auth);
+
+        InboundAgentSecretStore store = InboundAgentSecretStore.get();
+        String initialSalt = store.getSalt("ui-jnlp-agent");
+
+        // User without Computer.CONFIGURE sees no confirmation link and gets 403 on POST
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("connector")) {
+            HtmlPage computerPage = wc.goTo("computer/ui-jnlp-agent/");
+            assertNull(computerPage.querySelector("a.confirmation-link[data-url='rotateInboundSecret']"));
+
+            wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+            WebRequest req = new WebRequest(new URL(j.getURL(), "computer/ui-jnlp-agent/rotateInboundSecret"), HttpMethod.POST);
+            wc.addCrumb(req);
+            assertEquals(403, wc.getPage(req).getWebResponse().getStatusCode());
+        }
+        assertEquals(initialSalt, store.getSalt("ui-jnlp-agent"));
+
+        // Non-admin user with Computer.CONFIGURE sees confirmation control, fails without crumb, succeeds with crumb
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("configurer")) {
+            HtmlPage computerPage = wc.goTo("computer/ui-jnlp-agent/");
+            HtmlAnchor confirmLink = computerPage.querySelector("a.confirmation-link[data-url='rotateInboundSecret']");
+            assertNotNull(confirmLink);
+            assertEquals("true", confirmLink.getAttribute("data-post"));
+            assertEquals("true", confirmLink.getAttribute("data-destructive"));
+            assertFalse(confirmLink.getAttribute("data-message").isEmpty());
+            assertFalse(confirmLink.getAttribute("data-title").isEmpty());
+            assertFalse(confirmLink.getAttribute("data-ok-text").isEmpty());
+
+            wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+            WebRequest noCrumbPost = new WebRequest(new URL(j.getURL(), "computer/ui-jnlp-agent/rotateInboundSecret"), HttpMethod.POST);
+            assertEquals(403, wc.getPage(noCrumbPost).getWebResponse().getStatusCode());
+            assertEquals(initialSalt, store.getSalt("ui-jnlp-agent"));
+
+            WebRequest getReq = new WebRequest(new URL(j.getURL(), "computer/ui-jnlp-agent/rotateInboundSecret"), HttpMethod.GET);
+            assertEquals(405, wc.getPage(getReq).getWebResponse().getStatusCode());
+            assertEquals(initialSalt, store.getSalt("ui-jnlp-agent"));
+
+            WebRequest validPost = new WebRequest(new URL(j.getURL(), "computer/ui-jnlp-agent/rotateInboundSecret"), HttpMethod.POST);
+            wc.addCrumb(validPost);
+            assertEquals(200, wc.getPage(validPost).getWebResponse().getStatusCode());
+        }
+        assertNotEquals(initialSalt, store.getSalt("ui-jnlp-agent"));
     }
 }

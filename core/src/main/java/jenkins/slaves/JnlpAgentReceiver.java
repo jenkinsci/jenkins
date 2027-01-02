@@ -73,7 +73,7 @@ public abstract class JnlpAgentReceiver extends JnlpConnectionStateListener impl
 
         @Override
         public String getSecretOf(@NonNull String clientName) {
-            return SLAVE_SECRET.mac(clientName);
+            return InboundAgentSecretStore.get().getSecret(clientName);
         }
     }
 }
