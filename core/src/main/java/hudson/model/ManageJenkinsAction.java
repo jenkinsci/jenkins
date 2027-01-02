@@ -39,6 +39,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.management.Badge;
 import jenkins.management.ManagementLinkSearchItem;
+import jenkins.management.SettingSearchItemProvider;
 import jenkins.model.Jenkins;
 import jenkins.model.experimentalflags.NewManageJenkinsUserExperimentalFlag;
 import jenkins.search.SearchGroup;
@@ -109,6 +110,7 @@ public class ManageJenkinsAction implements RootAction, StaplerFallback, SearchS
                 }
             }
         });
+        items.addAll(SettingSearchItemProvider.getSettings(""));
         return new FixedSet(items);
     }
 

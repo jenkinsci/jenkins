@@ -41,10 +41,13 @@ THE SOFTWARE.
     <st:attribute name="name">
       Optional attribute to create a JSON object from this section.
     </st:attribute>
+    <st:attribute name="id" since="TODO">
+      Optional id of the section element, so that the section can be linked to (and found by search) with an anchor.
+    </st:attribute>
   </st:documentation>
 
   <f:rowSet name="${attrs.name}">
-    <section class="${attrs.title!=null ? 'jenkins-section' : ''}">
+    <section id="${attrs.id}" class="${attrs.title!=null ? 'jenkins-section' : ''}">
       <j:if test="${attrs.title!=null}">
         <div class="jenkins-section__title">
           <div class="jenkins-hidden">
