@@ -206,6 +206,19 @@ THE SOFTWARE.
       </exclusions>
     </dependency>
     <dependency>
+      <!-- TODO until jenkins-test-harness picks up https://github.com/jenkinsci/jenkins-test-harness-htmlunit/pull/224 -->
+      <groupId>org.jenkins-ci.main</groupId>
+      <artifactId>jenkins-test-harness-htmlunit</artifactId>
+      <version>239.v8252b_0560a_15</version>
+      <scope>test</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>commons-io</groupId>
+          <artifactId>commons-io</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
       <groupId>org.jenkins-ci.main</groupId>
       <artifactId>jenkins-test-harness-tools</artifactId>
       <version>2.2</version>
