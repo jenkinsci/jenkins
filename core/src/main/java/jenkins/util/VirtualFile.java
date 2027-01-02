@@ -132,7 +132,7 @@ public abstract class VirtualFile implements Comparable<VirtualFile>, Serializab
     /**
      * Gets the parent file.
      * Need only operate within the originally given root.
-     * @return the parent, or null if there is no parent
+     * @return the parent
      */
     public abstract VirtualFile getParent();
 
@@ -645,9 +645,7 @@ public abstract class VirtualFile implements Comparable<VirtualFile>, Serializab
             public VirtualFile[] list(OpenOption... openOptions) throws IOException {
                 String rootPath = determineRootPath();
                 File[] kids = f.listFiles();
-                if (kids == null) {
-                    return new VirtualFile[0];
-                }
+                if (kids == null) return new VirtualFile[0];
                 List<VirtualFile> contents = new ArrayList<>(kids.length);
                 for (File child : kids) {
                     if (!FilePath.isSymlink(child, rootPath, openOptions) && !FilePath.isTmpDir(child, rootPath, openOptions)) {
@@ -767,9 +765,7 @@ public abstract class VirtualFile implements Comparable<VirtualFile>, Serializab
         public boolean containsSymLinkChild(OpenOption... openOptions) {
             String rootPath = determineRootPath();
             File[] kids = f.listFiles();
-            if (kids == null) {
-                return false;
-            }
+            if (kids == null) return false;
             for (File child : kids) {
                 if (FilePath.isSymlink(child, rootPath, openOptions)) {
                     return true;
