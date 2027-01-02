@@ -1676,6 +1676,24 @@ class VirtualFileTest {
         }
     }
 
+    @Test
+    void nullHandlingAndGetParentRoot() throws Exception {
+        File fsRoot = File.listRoots()[0], plain = Files.writeString(tmp.toPath().resolve("p"), "x").toFile();
+        newFolder(tmp, "a", "aa");
+        newFolder(tmp, "b");
+        for (VirtualFile vf : List.of(VirtualFile.forFile(tmp), VirtualFile.forFilePath(new FilePath(tmp))))
+            assertTrue(vf.child("a").child("aa").getParent().isDescendant("../b"));
+        for (File f : List.of(fsRoot, new File("rel"))) {
+            assertNull(VirtualFile.forFile(f).getParent());
+            assertNull(VirtualFile.forFilePath(new FilePath(f)).getParent());
+        }
+        assertTrue(VirtualFile.forFile(fsRoot).isDescendant(""));
+        for (File f : List.of(plain, new File(tmp, "missing"))) {
+            assertEquals(0, VirtualFile.forFile(f).list(LinkOption.NOFOLLOW_LINKS).length);
+            assertFalse(VirtualFile.forFile(f).containsSymLinkChild(LinkOption.NOFOLLOW_LINKS));
+        }
+    }
+
     private static File newFolder(File root, String... subDirs) throws IOException {
         String subFolder = String.join("/", subDirs);
         File result = new File(root, subFolder);

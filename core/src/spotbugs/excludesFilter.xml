@@ -129,8 +129,6 @@
           <Class name="jenkins.security.CustomClassFilter$Contributed"/>
           <Class name="jenkins.security.ResourceDomainConfiguration"/>
           <Class name="jenkins.slaves.DefaultJnlpSlaveReceiver"/>
-          <Class name="jenkins.util.VirtualFile$FilePathVF"/>
-          <Class name="jenkins.util.VirtualFile$FileVF"/>
         </Or>
       </And>
       <And>
