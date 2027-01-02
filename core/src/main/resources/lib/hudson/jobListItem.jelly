@@ -43,7 +43,8 @@ THE SOFTWARE.
 
   <j:set var="job" value="${attrs.job}"/>
   <j:set var="lastBuild" value="${job.lastBuild}" />
-  <div class="jenkins-item-list__item" data-id="${job.fullName}">
+  <!-- data-list-row: menu actions that post, such as Delete, stay on the list and remove the row -->
+  <div class="jenkins-item-list__item" data-id="${job.fullName}" data-list-row="true">
     <div class="app-build-item">
       <div class="app-build-item__icon"
            data-build-progress="${lastBuild.building ? lastBuild.executor.progress : null}"

@@ -255,8 +255,9 @@ function menuItem(dropdownItem, type = "jenkins-dropdown__item", context = "") {
       ),
     );
 
+    const menuLabel = dropdownItem.event.menuLabel;
     const button = createElementFromHtml(
-      `<button type="button" class="${clazz}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="48" d="M112 184l144 144 144-144"/></svg></button>`,
+      `<button type="button" class="${clazz}" ${optionalVal("aria-label", menuLabel)}><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="48" d="M112 184l144 144 144-144"/></svg></button>`,
     );
     Utils.generateDropdown(
       button,
@@ -389,6 +390,8 @@ function tryConfirmationPost(element, opt, context) {
   }
 
   element.addEventListener("click", () => {
+    // Found now, as the menu holding the item may be gone once the dialog closes
+    const row = listRowOf(element);
     const options = {
       message: opt.event.description,
       type: opt.semantic?.toLowerCase() ?? "default",
@@ -401,13 +404,18 @@ function tryConfirmationPost(element, opt, context) {
     }
     dialog.confirm(opt.event.title, options).then(
       () => {
+        const action = opt.event.postTo.startsWith("/")
+          ? xmlEscape(opt.event.postTo)
+          : context + xmlEscape(opt.event.postTo);
+
+        if (row) {
+          postFromListRow(action, opt, row);
+          return;
+        }
+
         const form = document.createElement("form");
         form.setAttribute("method", "POST");
-        if (opt.event.postTo.startsWith("/")) {
-          form.setAttribute("action", xmlEscape(opt.event.postTo));
-        } else {
-          form.setAttribute("action", context + xmlEscape(opt.event.postTo));
-        }
+        form.setAttribute("action", action);
         crumb.appendToForm(form);
         document.body.appendChild(form);
         form.submit();
@@ -415,6 +423,65 @@ function tryConfirmationPost(element, opt, context) {
       () => {},
     );
   });
+}
+
+/**
+ * The row of a list, such as a job on the dashboard, that a menu item or
+ * button acts on, following each dropdown back to the control that opened it.
+ */
+function listRowOf(element) {
+  let current = element;
+  while (current) {
+    const row = current.closest("[data-list-row]");
+    if (row) {
+      return row;
+    }
+    current = current.closest("[data-tippy-root]")?._tippy?.reference;
+  }
+  return null;
+}
+
+/**
+ * Posts the action of a row of a list and, rather than following the redirect
+ * to wherever the action sends its object's page, stays on the list: the row
+ * goes, along with the items of a folder expanded under it.
+ */
+function postFromListRow(action, opt, row) {
+  const failed = () =>
+    window.notificationBar.show(
+      opt.displayName + ": Failed.",
+      window.notificationBar.ERROR,
+    );
+  fetch(action, {
+    method: "post",
+    headers: crumb.wrap({}),
+    redirect: "manual",
+  })
+    .then((rsp) => {
+      if (!rsp.ok && rsp.type !== "opaqueredirect") {
+        failed();
+        return;
+      }
+      // Lets the list tidy up what goes with the row, such as the items of a
+      // folder expanded under it, or update what it shows, such as counts
+      row.dispatchEvent(
+        new CustomEvent("jenkins:list-row-removed", { bubbles: true }),
+      );
+      row.remove();
+      if (!document.querySelector("[data-list-row]")) {
+        // The page's empty state shows once it loads again
+        window.location.reload();
+        return;
+      }
+      window.notificationBar.show(
+        opt.displayName + ": Done.",
+        window.notificationBar.SUCCESS,
+      );
+    })
+    .catch((e) => {
+      console.error(e);
+      failed();
+    });
 }
 
 /**

@@ -39,4 +39,13 @@ public final class SplitButtonEvent extends DropdownEvent {
     public Event getEvent() {
         return event;
     }
+
+    /**
+     * The accessible name of the button that opens the dropdown.
+     * @since TODO
+     */
+    @Exported
+    public String getMenuLabel() {
+        return Messages.SplitButtonEvent_MenuLabel();
+    }
 }
