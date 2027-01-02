@@ -241,8 +241,15 @@ public class HistoryWidget<O extends ModelObject, T> extends Widget {
     }
 
     protected HistoryPageFilter<T> newPageFilter() {
-        int maxEntries = new NewJobPageUserExperimentalFlag().getFlagValue() ? NEW_JOB_PAGE_THRESHOLD : THRESHOLD;
+        StaplerRequest2 currentRequest = Stapler.getCurrentRequest2();
+        String newUiParameter = currentRequest != null ? currentRequest.getParameter("newUi") : null;
+        boolean newJobPageEnabled = newUiParameter != null
+                ? Boolean.parseBoolean(newUiParameter)
+                : new NewJobPageUserExperimentalFlag().getFlagValue();
+
+        int maxEntries = newJobPageEnabled ? NEW_JOB_PAGE_THRESHOLD : THRESHOLD;
         HistoryPageFilter<T> historyPageFilter = new HistoryPageFilter<>(maxEntries);
+        historyPageFilter.setNewUi(newJobPageEnabled);
         historyPageFilter.widget = this;
 
         if (newerThan != null) {

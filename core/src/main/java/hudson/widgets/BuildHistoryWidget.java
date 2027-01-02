@@ -81,7 +81,7 @@ public class BuildHistoryWidget<T> extends HistoryWidget<Task, T> {
     }
 
     @Override
-    public HistoryPageFilter getHistoryPageFilter() {
+    public HistoryPageFilter<T> getHistoryPageFilter() {
         final HistoryPageFilter<T> historyPageFilter = newPageFilter();
 
         historyPageFilter.add(baseList, getQueuedItems());
