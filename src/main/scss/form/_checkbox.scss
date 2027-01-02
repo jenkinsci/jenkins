@@ -190,3 +190,25 @@
   color: var(--text-color-secondary);
   line-height: 1.66;
 }
+
+// Forced colors remove the shadows and backgrounds that draw the custom checkbox.
+@media (forced-colors: active) {
+  .jenkins-checkbox input {
+    position: static;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    clip-path: none;
+  }
+
+  .jenkins-checkbox label {
+    &:not(:empty) {
+      margin-inline-start: 11px;
+    }
+
+    &::before,
+    &::after {
+      content: none;
+    }
+  }
+}
