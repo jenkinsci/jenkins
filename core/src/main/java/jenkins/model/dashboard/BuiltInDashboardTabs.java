@@ -36,7 +36,7 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Contributes the built-in {@link Dashboard} tabs, {@link RecentTab}, {@link AllTab}, then a {@link ViewTab} for
- * each view the current user pinned. The highest ordinal puts them before tabs from plugins, and makes
+ * each view pinned for the current user. The highest ordinal puts them before tabs from plugins, and makes
  * {@link RecentTab} the default tab.
  */
 @Extension(ordinal = Integer.MAX_VALUE)
