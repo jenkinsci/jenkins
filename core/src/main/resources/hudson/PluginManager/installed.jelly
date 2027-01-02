@@ -96,7 +96,7 @@ THE SOFTWARE.
                       </a>
                       <span class="jenkins-label jenkins-label--tertiary">
                         <span class="jenkins-visually-hidden">${%Version}</span>
-                        ${p.version}
+                        <span class="app-plugin-manager__version">${p.version}</span>
                       </span>
                     </div>
                     <j:if test="${p.hasMandatoryDependencies()}">
