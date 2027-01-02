@@ -14,12 +14,14 @@ import hudson.model.Executor;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
+import hudson.model.ListView;
 import hudson.model.Queue;
 import java.net.URL;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import jenkins.model.Jenkins;
+import jenkins.model.dashboard.DashboardFlag;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
@@ -53,7 +55,20 @@ class Security2278Test {
         j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
                 .grant(Jenkins.READ).everywhere().toEveryone()
                 .grant(Item.CANCEL).onItems(project).toEveryone()
-                .grant(Jenkins.ADMINISTER).everywhere().toAuthenticated());
+                .grant(Jenkins.ADMINISTER).everywhere().to("alice", "dave"));
+
+        // bob has the same permissions as anonymous users, who may not get the classic dashboard;
+        // carol likewise for the new one
+        DashboardFlag.forUser("bob", false);
+        DashboardFlag.forUser("alice", false);
+        DashboardFlag.forUser("carol", true);
+        DashboardFlag.forUser("dave", true);
+
+        // a view of the new dashboard that still shows the executors and the queue
+        ListView view = new ListView("everything");
+        view.setIncludeRegex(".*");
+        view.setRecurse(true);
+        j.jenkins.addView(view);
 
         // one build in progress
         project.scheduleBuild2(0, new Cause.UserIdCause("alice")).waitForStart();
@@ -64,7 +79,7 @@ class Security2278Test {
 
     @Test
     void testUi() throws Exception {
-        final JenkinsRule.WebClient webClient = j.createWebClient();
+        final JenkinsRule.WebClient webClient = j.createWebClient().login("bob");
         final HtmlPage topPage = webClient.goTo("");
         final String contentAsString = topPage.getWebResponse().getContentAsString();
         assertThat(contentAsString, containsString("Build Executor Status"));
@@ -82,6 +97,53 @@ class Security2278Test {
         assertThat(contentAsString, not(containsString("Unknown Task")));
         assertThat(contentAsString, containsString("job/foo/job/bar"));
         assertThat(contentAsString, containsString("stop-button-link"));
+    }
+
+    @Test
+    void newDashboardWithoutPermission() throws Exception {
+        try (AutoCloseable ignored = DashboardFlag.byDefault()) {
+            for (JenkinsRule.WebClient webClient : List.of(j.createWebClient(), j.createWebClient().login("carol"))) {
+                // the Recent tab lists running and queued builds
+                for (String url : List.of("", "recent/rows")) {
+                    String content = webClient.goTo(url, null).getWebResponse().getContentAsString();
+                    assertThat(url, content, not(containsString("job/foo/job/bar")));
+                    assertThat(url, content, not(containsString("stop-button-link")));
+                    assertThat(url, content, not(containsString("cancelItem")));
+                }
+
+                // the Build Queue page, which stands in for the dashboard's widgets, loads its rows from here
+                String data = webClient.goTo("computer/queue/data", "application/json").getWebResponse().getContentAsString();
+                assertThat(data, not(containsString("job/foo/job/bar")));
+                assertThat(data, not(containsString("cancellable")));
+                assertThat(data, not(containsString("stopUrl")));
+
+                // the views of the new dashboard show the same widgets as the classic one
+                String content = webClient.goTo("view/everything/").getWebResponse().getContentAsString();
+                assertThat(content, containsString("Build Executor Status"));
+                assertThat(content, containsString("Unknown Task"));
+                assertThat(content, not(containsString("job/foo/job/bar")));
+                assertThat(content, not(containsString("stop-button-link")));
+            }
+        }
+    }
+
+    @Test
+    void newDashboardWithPermission() throws Exception {
+        final JenkinsRule.WebClient webClient = j.createWebClient().login("dave");
+        String content = webClient.goTo("").getWebResponse().getContentAsString();
+        assertThat(content, containsString("job/foo/job/bar"));
+        assertThat(content, containsString("cancelItem"));
+
+        String data = webClient.goTo("computer/queue/data", "application/json").getWebResponse().getContentAsString();
+        assertThat(data, containsString("job/foo/job/bar"));
+        assertThat(data, containsString("cancellable"));
+        assertThat(data, containsString("stopUrl"));
+
+        content = webClient.goTo("view/everything/").getWebResponse().getContentAsString();
+        assertThat(content, containsString("Build Executor Status"));
+        assertThat(content, not(containsString("Unknown Task")));
+        assertThat(content, containsString("job/foo/job/bar"));
+        assertThat(content, containsString("stop-button-link"));
     }
 
     @Test

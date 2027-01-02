@@ -30,6 +30,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.lessThan;
@@ -119,6 +120,7 @@ import java.util.function.Function;
 import java.util.logging.Logger;
 import jenkins.model.BlockedBecauseOfBuildInProgress;
 import jenkins.model.Jenkins;
+import jenkins.model.dashboard.DashboardFlag;
 import jenkins.model.queue.AsynchronousExecution;
 import jenkins.model.queue.QueueIdStrategy;
 import jenkins.security.QueueItemAuthenticatorConfiguration;
@@ -128,6 +130,7 @@ import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.ScriptResult;
 import org.htmlunit.WebRequest;
+import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNode;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.xml.XmlPage;
@@ -1502,7 +1505,7 @@ public class QueueTest {
     @Issue("SECURITY-1537")
     void preventXssInCauseOfBlocking() throws Exception {
         FreeStyleProject p = r.createFreeStyleProject();
-        p.setAssignedLabel(Label.get("\"<img/src='x' onerror=alert(123)>xss\""));
+        p.setAssignedLabel(Label.get(XSS_LABEL));
 
         p.scheduleBuild2(0);
 
@@ -1514,10 +1517,87 @@ public class QueueTest {
         assertTrue(r.jenkins.getQueue().cancel(p));
     }
 
-    private String buildAndExtractTooltipAttribute() throws Exception {
-        JenkinsRule.WebClient wc = r.createWebClient();
+    @Test
+    @Issue("SECURITY-1537")
+    void preventXssInCauseOfBlockingOnNewViewPage() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject();
+        p.setAssignedLabel(Label.get(XSS_LABEL));
+        p.scheduleBuild2(0);
 
+        // the views of the new dashboard keep the build queue widget
+        ListView view = new ListView("everything");
+        view.setIncludeRegex(".*");
+        r.jenkins.addView(view);
+        r.jenkins.setSecurityRealm(r.createDummySecurityRealm());
+        DashboardFlag.forUser("alice", true);
+        String tooltip = extractTooltipAttribute(r.createWebClient().login("alice"), "view/everything/");
+        assertThat(tooltip, not(containsString("<img")));
+        assertThat(tooltip, containsString("&lt;"));
+
+        // Clear the queue
+        assertTrue(r.jenkins.getQueue().cancel(p));
+    }
+
+    @Test
+    @Issue("SECURITY-1537")
+    void preventXssInCauseOfBlockingOnRecentTab() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject();
+        p.setAssignedLabel(Label.get(XSS_LABEL));
+        p.scheduleBuild2(0);
+
+        r.jenkins.setSecurityRealm(r.createDummySecurityRealm());
+        DashboardFlag.forUser("alice", true);
+        JenkinsRule.WebClient wc = r.createWebClient().login("alice");
+        AtomicBoolean alerted = new AtomicBoolean();
+        wc.setAlertHandler((page, message) -> alerted.set(true));
+
+        // the queued builds of the Recent tab say why they wait
         HtmlPage page = wc.goTo("");
+        wc.waitForBackgroundJavaScript(1000);
+        DomElement why = page.querySelector(".app-dashboard-why");
+        assertNotNull(why, "the Recent tab explains why the build waits");
+        assertThat(why.getTextContent(), containsString("<img/src='x'"));
+        assertThat(page.querySelector("img[src='x']"), nullValue());
+        assertFalse(alerted.get());
+
+        // Clear the queue
+        assertTrue(r.jenkins.getQueue().cancel(p));
+    }
+
+    @Test
+    @Issue("SECURITY-1537")
+    void preventXssInCauseOfBlockingOnBuildQueuePage() throws Exception {
+        FreeStyleProject p = r.createFreeStyleProject();
+        p.setAssignedLabel(Label.get(XSS_LABEL));
+        p.scheduleBuild2(0);
+
+        JenkinsRule.WebClient wc = r.createWebClient();
+        AtomicBoolean alerted = new AtomicBoolean();
+        wc.setAlertHandler((page, message) -> alerted.set(true));
+
+        // the Build Queue page builds its rows from the queue's data in the browser
+        HtmlPage page = wc.goTo("computer/queue/");
+        wc.waitForBackgroundJavaScript(2000);
+        List<String> whys = page.querySelectorAll(".app-queue__why").stream().map(DomNode::getTextContent).toList();
+        assertThat(whys, hasItem(containsString("<img/src='x'")));
+        assertThat(page.querySelector("img[src='x']"), nullValue());
+        assertFalse(alerted.get());
+
+        // Clear the queue
+        assertTrue(r.jenkins.getQueue().cancel(p));
+    }
+
+    private static final String XSS_LABEL = "\"<img/src='x' onerror=alert(123)>xss\"";
+
+    private String buildAndExtractTooltipAttribute() throws Exception {
+        // the build queue widget of the classic dashboard
+        r.jenkins.setSecurityRealm(r.createDummySecurityRealm());
+        DashboardFlag.forUser("alice", false);
+        return extractTooltipAttribute(r.createWebClient().login("alice"), "");
+    }
+
+    private static String extractTooltipAttribute(JenkinsRule.WebClient wc, String url) throws Exception {
+        HtmlPage page = wc.goTo(url);
 
         page.executeJavaScript("document.querySelector('#buildQueue a.model-link[tooltip]:not([tooltip=\"\"])')._tippy.show()");
         wc.waitForBackgroundJavaScript(1000);

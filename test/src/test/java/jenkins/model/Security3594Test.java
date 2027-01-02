@@ -8,6 +8,8 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import hudson.model.InvisibleAction;
 import hudson.model.UnprotectedRootAction;
 import java.io.IOException;
+import java.util.List;
+import jenkins.model.dashboard.DashboardFlag;
 import org.htmlunit.Page;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,26 +65,68 @@ public class Security3594Test {
     @Test
     public void sidepanelIsEmptyWithoutOverallRead() throws Exception {
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
-        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy().grant(Jenkins.ADMINISTER).everywhere().to("authenticated"));
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy().grant(Jenkins.ADMINISTER).everywhere().to("alice"));
+        // Both signed-in users get the classic page, whatever the default is. Anonymous users can't be pinned to it,
+        // so bob is the one without Overall/Read whose page must not show the side panel's contents.
+        DashboardFlag.forUser("alice", false);
+        DashboardFlag.forUser("bob", false);
 
+        // signing in as bob, who lacks Overall/Read, ends on a page that refuses him
+        try (JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false)) {
+            for (String user : List.of("anonymous", "bob")) {
+                if (!user.equals("anonymous")) {
+                    wc.login(user);
+                }
+                String content = getSecurity3594ActionContent(wc);
 
-        try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            String content = getSecurity3594ActionContent(wc);
-
-            assertThat(content, not(containsString("Build Executor Status")));
-            assertThat(content, not(containsString("Build Queue")));
-            assertThat(content, not(containsString("Build History")));
-            assertThat(content, not(containsString("RSS 2.0"))); // Feed links in header
+                assertThat(user, content, not(containsString("Build Executor Status")));
+                assertThat(user, content, not(containsString("Build Queue")));
+                assertThat(user, content, not(containsString("Build History")));
+                assertThat(user, content, not(containsString("RSS 2.0"))); // Feed links in header
+            }
 
             wc.login("alice");
 
-            content = getSecurity3594ActionContent(wc);
+            String content = getSecurity3594ActionContent(wc);
 
             // this page has a sidepanel, so this content shows with Overall/Read:
             assertThat(content, containsString("Build Executor Status"));
             assertThat(content, containsString("Build Queue"));
             assertThat(content, containsString("Build History"));
             assertThat(content, containsString("RSS 2.0")); // Feed links in header
+        }
+    }
+
+    @Issue("SECURITY-3594")
+    @Test
+    public void newDashboardShowsNothingWithoutOverallRead() throws Exception {
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy().grant(Jenkins.ADMINISTER).everywhere().to("alice"));
+        DashboardFlag.forUser("alice", true);
+        DashboardFlag.forUser("bob", true);
+        j.createFreeStyleProject("secret-project");
+
+        try (AutoCloseable ignored = DashboardFlag.byDefault(); JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false)) {
+            // The new dashboard leaves out the side panel's widgets for everyone; only the feed links in the header
+            // depend on Overall/Read here
+            for (String user : List.of("anonymous", "bob")) {
+                if (!user.equals("anonymous")) {
+                    wc.login(user);
+                }
+                assertThat(user, getSecurity3594ActionContent(wc), not(containsString("RSS 2.0")));
+
+                // the pages and fragments of the dashboard's tabs, which send those without Overall/Read to sign in
+                // or refuse them
+                for (String url : List.of("", "recent/", "recent/rows", "all/", "all/items", "computer/queue/data")) {
+                    Page page = wc.goTo(url, null);
+                    assertThat(user + " " + url, page.getWebResponse().getContentAsString(), not(containsString("secret-project")));
+                }
+            }
+
+            // with Overall/Read, the feed links show and the dashboard lists the project
+            wc.login("alice");
+            assertThat(getSecurity3594ActionContent(wc), containsString("RSS 2.0"));
+            assertThat(wc.goTo("all/").getWebResponse().getContentAsString(), containsString("secret-project"));
         }
     }
 

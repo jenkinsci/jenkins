@@ -74,12 +74,14 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import jenkins.model.Jenkins;
 import jenkins.model.ProjectNamingStrategy;
+import jenkins.model.dashboard.DashboardFlag;
 import jenkins.security.NotReallyRoleSensitiveCallable;
 import org.htmlunit.FailingHttpStatusCodeException;
 import org.htmlunit.FormEncodingType;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
+import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNodeUtil;
 import org.htmlunit.html.HtmlAnchor;
 import org.htmlunit.html.HtmlForm;
@@ -193,16 +195,12 @@ class ViewTest {
     @Test
     void privateView() throws Exception {
         j.createFreeStyleProject("project1");
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        DashboardFlag.forUser("me", false);
         User user = User.get("me", true); // create user
 
-        WebClient wc = j.createWebClient();
-        HtmlPage userPage = wc.goTo("user/me");
-        HtmlAnchor privateViewsLink = userPage.getAnchorByText("My Views");
-        assertNotNull(privateViewsLink, "My Views link not available");
-
-        HtmlPage privateViewsPage = privateViewsLink.click();
-        // the page refreshes its queue and executors in the background, and an XPath can't be read while it does
-        assertEquals(0, wc.waitForBackgroundJavaScript(10000), "the page should finish refreshing");
+        WebClient wc = j.createWebClient().login("me");
+        HtmlPage privateViewsPage = openMyViews(wc);
 
         Text viewLabel = privateViewsPage.getFirstByXPath("//div[@class='tabBar']//div[@class='tab active']/a/text()");
         assertTrue(viewLabel.getTextContent().contains(Hudson_ViewName()), "'All' view should be selected");
@@ -223,6 +221,32 @@ class ViewTest {
         assertThat(proxyView, instanceOf(ProxyView.class));
         assertEquals("listView", ((ProxyView) proxyView).getProxiedViewName());
         assertEquals(((ProxyView) proxyView).getProxiedView(), listView);
+    }
+
+    @Test
+    void privateViewOnNewDashboard() throws Exception {
+        j.createFreeStyleProject("project1");
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        DashboardFlag.forUser("me", true);
+
+        WebClient wc = j.createWebClient().login("me");
+        HtmlPage privateViewsPage = openMyViews(wc);
+
+        DomElement selected = privateViewsPage.querySelector(".jenkins-tabs__tab--selected");
+        assertNotNull(selected, "a view should be selected");
+        assertThat(selected.getTextContent(), containsString(Hudson_ViewName()));
+        assertNotNull(privateViewsPage.getAnchorByText("project1"));
+    }
+
+    private static HtmlPage openMyViews(WebClient wc) throws Exception {
+        HtmlPage userPage = wc.goTo("user/me");
+        HtmlAnchor privateViewsLink = userPage.getAnchorByText("My Views");
+        assertNotNull(privateViewsLink, "My Views link not available");
+
+        HtmlPage privateViewsPage = privateViewsLink.click();
+        // the page refreshes its queue and executors in the background, and an XPath can't be read while it does
+        assertEquals(0, wc.waitForBackgroundJavaScript(10000), "the page should finish refreshing");
+        return privateViewsPage;
     }
 
     @Issue("JENKINS-9367")

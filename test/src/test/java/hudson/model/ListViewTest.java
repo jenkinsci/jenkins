@@ -132,13 +132,14 @@ class ListViewTest {
     private void checkLinkFromViewExistsAndIsValid(Item item, ItemGroup ig, View view, WebClient webClient) throws IOException, SAXException {
       HtmlPage page = webClient.goTo(view.getUrl());
       HtmlAnchor link = page.getAnchorByText(Functions.getRelativeDisplayNameFrom(item, ig));
-      webClient.getPage(view, link.getHrefAttribute());
+      // resolved as a browser would, as the classic dashboard's links are relative and the new one's absolute
+      webClient.getPage(page.getFullyQualifiedUrl(link.getHrefAttribute()));
     }
 
     private void checkLinkFromItemExistsAndIsValid(Item item, ItemGroup ig, Item top, WebClient webClient) throws IOException, SAXException {
       HtmlPage page = webClient.goTo(top.getUrl());
       HtmlAnchor link = page.getAnchorByText(Functions.getRelativeDisplayNameFrom(item, ig));
-      webClient.getPage(top, link.getHrefAttribute());
+      webClient.getPage(page.getFullyQualifiedUrl(link.getHrefAttribute()));
     }
 
     @Issue("JENKINS-20415")
