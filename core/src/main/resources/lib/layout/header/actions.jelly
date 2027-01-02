@@ -48,15 +48,16 @@
     </j:set>
     <j:if test="${hamburgerEntries.length() gt 0}">
       <j:set var="hamburgerBadge">
+        <span class="jenkins-visually-hidden">${%More actions}</span>
         <j:choose>
           <j:when test="${hamburgerHasBadgeWithSeverityError}">
-            <span class="jenkins-badge jenkins-!-danger-color" />
+            <h:badge severity="danger" />
           </j:when>
           <j:when test="${hamburgerHasBadgeWithSeverityWarning}">
-            <span class="jenkins-badge jenkins-!-warning-color" />
+            <h:badge severity="warning" />
           </j:when>
           <j:when test="${hamburgerHasBadgeWithSeverityInfo}">
-            <span class="jenkins-badge jenkins-!-info-color" />
+            <h:badge severity="info" />
           </j:when>
         </j:choose>
       </j:set>

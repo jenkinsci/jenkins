@@ -1,0 +1,18 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:st="jelly:stapler">
+  <st:documentation>
+    Show badge severity on a header action without relying on color alone.
+    <st:attribute name="severity" use="required">The severity from jenkins.management.Badge.</st:attribute>
+  </st:documentation>
+  <j:choose>
+    <j:when test="${severity == 'danger'}">
+      <l:icon src="symbol-close-circle" class="jenkins-header__badge jenkins-!-danger-color" alt="${%Error}" />
+    </j:when>
+    <j:when test="${severity == 'warning'}">
+      <l:icon src="symbol-warning" class="jenkins-header__badge jenkins-!-warning-color" alt="${%Warning}" />
+    </j:when>
+    <j:otherwise>
+      <l:icon src="symbol-information-circle" class="jenkins-header__badge jenkins-!-info-color" alt="${%Information}" />
+    </j:otherwise>
+  </j:choose>
+</j:jelly>
