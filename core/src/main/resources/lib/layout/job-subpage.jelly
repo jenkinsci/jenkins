@@ -55,10 +55,27 @@ THE SOFTWARE.
             <j:set var="url" value="${h.getNearestAncestorUrl(request2, it.object)}"/>
 
             <div class="app-build-bar__tabs">
-              <l:tabs items="${it.object.jobTabs}" />
+              <j:set var="jobTabs" value="${it.object.jobTabs}" />
+              <j:set var="defaultTab" value="${it.object.defaultJobTab}" />
+              <l:tabs items="${jobTabs}" overviewSuffix="${empty(defaultTab) ? '' : '?overview'}" />
             </div>
 
             <div class="app-build-bar__controls">
+              <j:if test="${!h.isAnonymous() and jobTabs.size() gt 1}">
+                <j:forEach var="candidate" items="${jobTabs}">
+                  <j:set var="name" value="${candidate.urlName ?: ''}" />
+                  <j:if test="${name != defaultTab and (empty(name) or it.object.isValidDefaultTabName(name)) and h.hyperlinkMatchesCurrentPage(url + '/' + name)}">
+                    <form method="post" action="${url}/setDefaultJobTab">
+                      <input type="hidden" name="${h.getCrumbRequestField()}" value="${h.getCrumb(request2)}" />
+                      <input type="hidden" name="tab" value="${name}" />
+                      <button type="submit" class="jenkins-button jenkins-button--tertiary"
+                              title="${%Use this tab by default on all jobs that offer it}">
+                        ${%Set as default}
+                      </button>
+                    </form>
+                  </j:if>
+                </j:forEach>
+              </j:if>
               <l:actions it="${it.object}" />
             </div>
           </div>
