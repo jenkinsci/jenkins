@@ -30,6 +30,7 @@ import static java.util.logging.Level.FINER;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.util.logging.Logger;
+import jenkins.security.apitoken.ScopedApiTokenAuthentication;
 import org.acegisecurity.acls.sid.GrantedAuthoritySid;
 import org.acegisecurity.acls.sid.PrincipalSid;
 import org.acegisecurity.acls.sid.Sid;
@@ -50,6 +51,11 @@ public abstract class SidACL extends ACL {
             if (LOGGER.isLoggable(FINE))
                 LOGGER.fine("hasPermission(" + a + "," + permission + ")=>SYSTEM user has full access");
             return true;
+        }
+        if (ScopedApiTokenAuthentication.denies(a, permission)) {
+            if (LOGGER.isLoggable(FINE))
+                LOGGER.fine("hasPermission(" + a + "," + permission + ")=>not covered by the scope of the API token");
+            return false;
         }
         Boolean b = _hasPermission(a, permission);
 

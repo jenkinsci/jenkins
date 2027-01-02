@@ -51,15 +51,20 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import jenkins.management.Badge;
 import jenkins.model.Jenkins;
 import jenkins.security.apitoken.ApiTokenPropertyConfiguration;
+import jenkins.security.apitoken.ApiTokenScope;
 import jenkins.security.apitoken.ApiTokenStats;
 import jenkins.security.apitoken.ApiTokenStore;
+import jenkins.security.apitoken.ScopedApiTokenAuthentication;
 import jenkins.security.apitoken.TokenUuidAndPlainValue;
+import jenkins.security.stapler.StaplerNotDispatchable;
 import jenkins.util.SystemProperties;
 import net.jcip.annotations.Immutable;
 import net.sf.json.JSONArray;
@@ -72,6 +77,7 @@ import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.HttpResponse;
 import org.kohsuke.stapler.QueryParameter;
+import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse;
 import org.kohsuke.stapler.interceptor.RequirePOST;
@@ -193,9 +199,13 @@ public class ApiTokenProperty extends UserProperty {
         return Util.getDigestOf(p);
     }
 
+    /**
+     * Whether the given value is one of this user's API tokens with all the permissions of the user.
+     * Scoped tokens do not match, because callers of this method would not apply their scope.
+     */
     public boolean matchesPassword(String token) {
         ApiTokenStore.HashedToken matchingToken = findMatchingToken(token);
-        if (matchingToken == null) {
+        if (matchingToken == null || matchingToken.getScope() != null) {
             return false;
         }
         recordUse(matchingToken);
@@ -203,7 +213,7 @@ public class ApiTokenProperty extends UserProperty {
     }
 
     /**
-     * Finds the token with the given value, without recording its use.
+     * Finds the token with the given value, scoped or not, without recording its use.
      *
      * @return {@code null} if no token matches
      * @see #recordUse
@@ -239,6 +249,11 @@ public class ApiTokenProperty extends UserProperty {
 
         User current = User.current();
         if (current == null) { // Anonymous
+            return false;
+        }
+
+        // a scoped token must not be able to see or create tokens of its owner, which could have a wider scope
+        if (Jenkins.getAuthentication2() instanceof ScopedApiTokenAuthentication) {
             return false;
         }
 
@@ -480,7 +495,21 @@ public class ApiTokenProperty extends UserProperty {
     // essentially meant for scripting
     @Restricted(Beta.class)
     public @NonNull TokenUuidAndPlainValue generateNewToken(@NonNull String name, @Nullable LocalDate expirationDate) throws IOException {
-        TokenUuidAndPlainValue tokenUuidAndPlainValue = tokenStore.generateNewToken(name, expirationDate);
+        return generateNewToken(name, expirationDate, null);
+    }
+
+    /**
+     * Generates a token limited to some permissions.
+     *
+     * @param scope the IDs of the permissions the token is limited to, or {@code null} for a token
+     *              with all the permissions of the user
+     * @since TODO
+     */
+    // essentially meant for scripting
+    @Restricted(Beta.class)
+    public @NonNull TokenUuidAndPlainValue generateNewToken(@NonNull String name, @Nullable LocalDate expirationDate,
+                                                            @Nullable Collection<String> scope) throws IOException {
+        TokenUuidAndPlainValue tokenUuidAndPlainValue = tokenStore.generateNewToken(name, expirationDate, scope);
         user.save();
         return tokenUuidAndPlainValue;
     }
@@ -583,7 +612,7 @@ public class ApiTokenProperty extends UserProperty {
         }
 
         /**
-         * @deprecated use {@link #doGenerateNewToken(User, String, String, String)} instead
+         * @deprecated use {@link #doGenerateNewToken(User, String, String, String, String)} instead
          */
         @Deprecated
         @RequirePOST
@@ -614,11 +643,51 @@ public class ApiTokenProperty extends UserProperty {
                     : Messages.ApiTokenProperty_ChangeToken_SuccessHidden());
         }
 
+        /**
+         * Generates a token with all the permissions of the user.
+         *
+         * @see #doGenerateNewToken(User, String, String, String, String)
+         */
+        @StaplerNotDispatchable
+        public HttpResponse doGenerateNewToken(User u, String newTokenName, String tokenExpiration, String expirationDuration) throws IOException {
+            return doGenerateNewToken(u, newTokenName, tokenExpiration, expirationDuration, null);
+        }
+
+        /**
+         * Generates a token.
+         *
+         * @param scope {@code full} or no value for a token with all the permissions of the user,
+         *              {@code selected} for one limited to the permission IDs given as {@code permission} parameters,
+         *              or the ID of a preset, such as {@code read-only}
+         * @since TODO
+         */
         @RequirePOST
         public HttpResponse doGenerateNewToken(@AncestorInPath User u, @QueryParameter String newTokenName,
-                                               @QueryParameter String tokenExpiration, @QueryParameter String expirationDuration) throws IOException {
+                                               @QueryParameter String tokenExpiration, @QueryParameter String expirationDuration,
+                                               @QueryParameter String scope) throws IOException {
             if (!hasCurrentUserRightToGenerateNewToken(u)) {
                 return HttpResponses.forbidden();
+            }
+
+            Set<String> scopePermissions = null;
+            if (SELECTED_SCOPE.equals(scope)) {
+                String[] permissionIds = Stapler.getCurrentRequest2().getParameterValues("permission");
+                if (permissionIds == null || permissionIds.length == 0) {
+                    return HttpResponses.errorJSON(Messages.ApiTokenProperty_emptyScope());
+                }
+                scopePermissions = new TreeSet<>();
+                for (String permissionId : permissionIds) {
+                    if (ApiTokenScope.selectablePermission(permissionId) == null) {
+                        return HttpResponses.errorJSON(Messages.ApiTokenProperty_unknownPermission(permissionId));
+                    }
+                    scopePermissions.add(permissionId);
+                }
+            } else if (scope != null && !scope.isBlank() && !scope.equals(FULL_SCOPE)) {
+                ApiTokenScope preset = ApiTokenScope.fromId(scope);
+                if (preset == null) {
+                    return HttpResponses.errorJSON(Messages.ApiTokenProperty_unknownScope(scope));
+                }
+                scopePermissions = preset.getPermissionIds();
             }
 
             final String tokenName;
@@ -647,7 +716,7 @@ public class ApiTokenProperty extends UserProperty {
                 return HttpResponses.errorJSON(Messages.ApiTokenProperty_expirationInPast());
             }
 
-            TokenUuidAndPlainValue tokenUuidAndPlainValue = p.generateNewToken(tokenName, expirationDate);
+            TokenUuidAndPlainValue tokenUuidAndPlainValue = p.generateNewToken(tokenName, expirationDate, scopePermissions);
 
             data.put("tokenUuid", tokenUuidAndPlainValue.tokenUuid);
             data.put("tokenName", tokenName);
@@ -656,6 +725,19 @@ public class ApiTokenProperty extends UserProperty {
             data.put("aboutToExpire", tokenUuidAndPlainValue.aboutToExpire);
             return HttpResponses.okJSON(data);
         }
+
+        /**
+         * The value of the {@code scope} parameter of {@link #doGenerateNewToken} for a token with all the permissions
+         * of its owner. A request without a {@code scope} parameter gets such a token too.
+         */
+        static final String FULL_SCOPE = "full";
+
+        /**
+         * The value of the {@code scope} parameter of {@link #doGenerateNewToken} for a token limited to the permissions
+         * given as {@code permission} parameters, one permission ID each.
+         * Any other value is the {@linkplain ApiTokenScope#getId ID of a preset}.
+         */
+        static final String SELECTED_SCOPE = "selected";
 
         private LocalDate getExpirationDate(String tokenExpiration, String expirationDuration) {
             if (expirationDuration == null) {

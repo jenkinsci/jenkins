@@ -288,6 +288,7 @@ import jenkins.security.RedactSecretJsonInErrorMessageSanitizer;
 import jenkins.security.ResourceDomainConfiguration;
 import jenkins.security.SecurityListener;
 import jenkins.security.XStreamDeserializable;
+import jenkins.security.apitoken.ScopedApiTokenAccessDeniedException;
 import jenkins.security.stapler.DoActionFilter;
 import jenkins.security.stapler.StaplerDispatchValidator;
 import jenkins.security.stapler.StaplerDispatchable;
@@ -3056,6 +3057,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
         if (item == null)
             return null;
         if (!item.hasPermission(Item.READ)) {
+            ScopedApiTokenAccessDeniedException.checkItemHiddenByScope(item);
             if (item.hasPermission(Item.DISCOVER)) {
                 throw new AccessDeniedException("Please login to access job " + name);
             }

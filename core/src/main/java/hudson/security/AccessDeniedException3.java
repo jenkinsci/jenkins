@@ -5,6 +5,8 @@ import io.jenkins.servlet.http.HttpServletResponseWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
 import jenkins.util.SystemProperties;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -37,6 +39,18 @@ public class AccessDeniedException3 extends AccessDeniedException {
     public AccessDeniedException3(Throwable t, Authentication authentication, Permission permission) {
         super(Messages.AccessDeniedException2_MissingPermission(authentication.getName(),
                 permission.group.title + "/" + permission.name), t);
+        this.authentication = authentication;
+        this.permission = permission;
+    }
+
+    /**
+     * For subclasses that explain the denial differently, such as by the scope of an API token.
+     *
+     * @since TODO
+     */
+    @Restricted(NoExternalUse.class)
+    protected AccessDeniedException3(Authentication authentication, Permission permission, String message) {
+        super(message);
         this.authentication = authentication;
         this.permission = permission;
     }

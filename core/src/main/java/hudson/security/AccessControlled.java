@@ -26,6 +26,7 @@ package hudson.security;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import jenkins.model.Jenkins;
+import jenkins.security.apitoken.ScopedApiTokenAuthentication;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 
@@ -89,6 +90,9 @@ public interface AccessControlled {
     default boolean hasPermission2(@NonNull Authentication a, @NonNull Permission permission) {
         if (a.equals(ACL.SYSTEM2)) {
             return true;
+        }
+        if (ScopedApiTokenAuthentication.denies(a, permission)) {
+            return false;
         }
         return getACL().hasPermission2(a, permission);
     }
