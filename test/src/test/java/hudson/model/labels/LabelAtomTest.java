@@ -5,15 +5,24 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import hudson.model.Label;
 import hudson.model.Node;
+import hudson.model.User;
 import hudson.slaves.Cloud;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
+import org.htmlunit.html.HtmlAnchor;
+import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -113,6 +122,72 @@ class LabelAtomTest {
         label = Label.get("label");
         assertNotNull(label);
         assertThat(label.getNodes(), empty());
+    }
+
+    @Test
+    @Issue("#27452")
+    void urlOfAtomNamedLikeAnExpressionOpensTheAtom() throws Exception {
+        j.createSlave("node", "\"a&&b\"", null);
+        LabelAtom atom = j.jenkins.getLabelAtom("a&&b");
+
+        assertThat(atom.getUrl(), is("label/%22a&&b%22/"));
+        try (JenkinsRule.WebClient wc = j.createWebClient().withJavaScriptEnabled(false)) {
+            wc.goTo(atom.getUrl() + "configure"); // only atoms can be configured
+        }
+    }
+
+    @Test
+    @Issue("#27452")
+    void urlIsNotQuotedUnlessNeeded() {
+        assertThat(new LabelAtom("linux").getUrl(), is("label/linux/"));
+        assertThat(new LabelAtom("my agent").getUrl(), is("label/my%20agent/"));
+        assertThat(new LabelAtom("box(1)").getUrl(), is("label/box(1)/"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "linux", "my agent", "box(1)", "a-b", "R&D", "Bob's", "Hello!",
+        "a&&b", "a||b", "a->b", "a<->b", "!a", "(a)", " a", "\"linux\"", "'linux'", "\"a b\"&&c"
+    })
+    @Issue("#27452")
+    void urlAndExpressionAreReadAsTheSameAtom(String name) {
+        LabelAtom atom = j.jenkins.getLabelAtom(name);
+
+        String text = URI.create(atom.getUrl()).getPath().replaceFirst("^label/", "").replaceFirst("/$", "");
+        assertThat(j.jenkins.getLabel(text), sameInstance(atom));
+        assertThat(j.jenkins.getLabel(atom.getExpression()), sameInstance(atom));
+    }
+
+    @Test
+    @Issue("#27452")
+    void urlDoesNotCreateOtherLabels() {
+        LabelAtom atom = j.jenkins.getLabelAtom("\"a b\"&&c");
+
+        atom.getUrl();
+
+        // The labels of an agent are read as a single atom if there is one with that name
+        assertThat(Label.parse("a b"), containsInAnyOrder(new LabelAtom("a"), new LabelAtom("b")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @Issue("#27452")
+    void agentPageLinksToTheLabelsOfTheAgent(boolean newAgentPage) throws Exception {
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(
+                Map.of("new-agent-page.flag", String.valueOf(newAgentPage))));
+        Node node = j.createSlave("node", "linux \"a&&b\"", null);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().withJavaScriptEnabled(false).login("alice")) {
+            HtmlPage page = wc.goTo(node.toComputer().getUrl());
+            assertThat(page.querySelectorAll(".app-agent-overview__labels").isEmpty(), is(!newAgentPage));
+            List<String> links = page.getAnchors().stream()
+                    .map(HtmlAnchor::getHrefAttribute)
+                    .filter(href -> href.contains("/label/"))
+                    .toList();
+            assertThat(links, containsInAnyOrder(
+                    j.contextPath + "/label/linux/", j.contextPath + "/label/%22a&&b%22/"));
+        }
     }
 
     private static class TestCloud extends Cloud {

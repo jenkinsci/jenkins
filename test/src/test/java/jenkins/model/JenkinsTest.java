@@ -32,13 +32,17 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.arrayContaining;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.isA;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -62,6 +66,7 @@ import hudson.model.Slave;
 import hudson.model.TaskListener;
 import hudson.model.UnprotectedRootAction;
 import hudson.model.User;
+import hudson.model.labels.LabelAtom;
 import hudson.model.listeners.SaveableListener;
 import hudson.security.FullControlOnceLoggedInAuthorizationStrategy;
 import hudson.security.GlobalMatrixAuthorizationStrategy;
@@ -75,6 +80,7 @@ import hudson.util.VersionNumber;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
@@ -87,6 +93,7 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -723,6 +730,63 @@ public class JenkinsTest {
 
         j.jenkins.trimLabels();
         assertThat(j.jenkins.getLabels().contains(l), is(true));
+    }
+
+    @Test
+    @Issue("#27452")
+    void trimmedQuotedAtomIsNotHandedOutAgain() {
+        Label first = j.jenkins.getLabel("\"z&&w\"");
+        assertThat(first, instanceOf(LabelAtom.class));
+
+        j.jenkins.trimLabels(); // no node or cloud carries z&&w, so the atom is trimmed
+
+        Label second = j.jenkins.getLabel("\"z&&w\"");
+        assertNotSame(first, second);
+        assertSame(second, j.jenkins.getLabelAtom("z&&w"));
+    }
+
+    @Test
+    @Issue("#27452")
+    void trimmedLabelsForgetRemovedNode() throws Exception {
+        Node node = j.createSlave("node", "z w", null);
+        Label atom = j.jenkins.getLabel("z");
+        Label expression = j.jenkins.getLabel("z&&w");
+        assertThat(atom.getNodes(), contains(node));
+        assertThat(expression.getNodes(), contains(node));
+
+        j.jenkins.removeNode(node);
+        j.jenkins.trimLabels();
+
+        // A lookup that runs during the trimming can put these back in the cache
+        assertThat(atom.getNodes(), empty());
+        assertThat(expression.getNodes(), empty());
+    }
+
+    @Test
+    @Issue("#27452")
+    void spellingsOfAnExpressionDoNotKeepTheirOwnLabel() throws Exception {
+        Label label = j.jenkins.getLabel("z&&w");
+        j.jenkins.getLabel("z && w");
+        j.jenkins.getLabel("z  &&  w");
+
+        Field field = Jenkins.class.getDeclaredField("parsedLabels");
+        field.setAccessible(true);
+        Map<?, ?> parsedLabels = (Map<?, ?>) field.get(j.jenkins);
+        assertSame(label, parsedLabels.get("z&&w"));
+        assertSame(label, parsedLabels.get("z && w"));
+        assertSame(label, parsedLabels.get("z  &&  w"));
+    }
+
+    @Test
+    @Issue("#27452")
+    void trimmedExpressionIsNotHandedOutAgain() {
+        Label first = j.jenkins.getLabel("z && w");
+
+        j.jenkins.trimLabels(); // no node or cloud matches z&&w, so the expression is trimmed
+
+        Label second = j.jenkins.getLabel("z && w");
+        assertNotSame(first, second);
+        assertSame(second, j.jenkins.getLabel("z&&w"));
     }
 
     @Test

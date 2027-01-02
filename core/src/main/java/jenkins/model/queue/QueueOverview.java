@@ -213,6 +213,7 @@ public class QueueOverview implements ModelObject {
             long since,
             boolean stuck,
             @CheckForNull String label,
+            @CheckForNull String labelUrl,
             @CheckForNull String causes,
             String searchText) {}
 
@@ -243,7 +244,16 @@ public class QueueOverview implements ModelObject {
             List<ExecutorEntry> busyExecutors,
             String searchText) {}
 
-    record LabelEntry(String name, int queued, int stuck, int total, int busy, int idle, int online, int nodes) {}
+    record LabelEntry(
+            String name,
+            String url,
+            int queued,
+            int stuck,
+            int total,
+            int busy,
+            int idle,
+            int online,
+            int nodes) {}
 
     record Snapshot(
             long timestamp,
@@ -255,8 +265,8 @@ public class QueueOverview implements ModelObject {
             long now = System.currentTimeMillis();
             Jenkins j = Jenkins.get();
             List<QueueEntry> queue = new ArrayList<>();
-            Map<String, int[]> queuedByLabel = new LinkedHashMap<>();
-            Map<String, Label> labelsByName = new LinkedHashMap<>();
+            // Not by name, as an atom and an expression can have the same one
+            Map<Label, int[]> queuedByLabel = new LinkedHashMap<>();
             Queue.Item[] items = j.getQueue().getItems();
             // The queue lists the items most likely to be built soon last
             for (int i = items.length - 1; i >= 0; i--) {
@@ -266,8 +276,7 @@ public class QueueOverview implements ModelObject {
                     queue.add(entry);
                     Label label = item.getAssignedLabel();
                     if (label != null) {
-                        labelsByName.putIfAbsent(label.getName(), label);
-                        int[] counts = queuedByLabel.computeIfAbsent(label.getName(), k -> new int[2]);
+                        int[] counts = queuedByLabel.computeIfAbsent(label, k -> new int[2]);
                         counts[0]++;
                         if (entry.stuck) {
                             counts[1]++;
@@ -288,8 +297,8 @@ public class QueueOverview implements ModelObject {
             }
 
             List<LabelEntry> labels = new ArrayList<>();
-            for (Map.Entry<String, int[]> e : queuedByLabel.entrySet()) {
-                Label label = labelsByName.get(e.getKey());
+            for (Map.Entry<Label, int[]> e : queuedByLabel.entrySet()) {
+                Label label = e.getKey();
                 int total = label.getTotalExecutors();
                 int busy = label.getBusyExecutors();
                 int online = 0;
@@ -299,7 +308,7 @@ public class QueueOverview implements ModelObject {
                         online++;
                     }
                 }
-                labels.add(new LabelEntry(label.getName(), e.getValue()[0], e.getValue()[1],
+                labels.add(new LabelEntry(label.getName(), label.getUrl(), e.getValue()[0], e.getValue()[1],
                         total, busy, label.getIdleExecutors(), online, label.getNodes().size()));
             }
             labels.sort((a, b) -> Integer.compare(b.queued, a.queued));
@@ -337,7 +346,7 @@ public class QueueOverview implements ModelObject {
             String causes = Util.fixEmptyAndTrim(item.getCausesDescription());
             boolean stuck = item.isStuck();
             return new QueueEntry(item, name, task.getUrl(), state, why, quietUntil, item.getInQueueSince(),
-                    stuck, labelName, causes,
+                    stuck, labelName, label != null ? label.getUrl() : null, causes,
                     searchText(name, labelName, why, causes));
         }
 
@@ -463,7 +472,7 @@ public class QueueOverview implements ModelObject {
         int waiting = 0;
         int matched = 0;
         // Counted from what the viewer may see, so a label doesn't give away jobs they can't
-        Map<String, int[]> visibleByLabel = new LinkedHashMap<>();
+        Map<String, int[]> visibleByLabelUrl = new LinkedHashMap<>();
         for (QueueEntry e : s.queue) {
             if (!canRead(e.item.task)) {
                 continue;
@@ -472,8 +481,8 @@ public class QueueOverview implements ModelObject {
             if (e.stuck) {
                 stuck++;
             }
-            if (e.label != null) {
-                int[] counts = visibleByLabel.computeIfAbsent(e.label, k -> new int[2]);
+            if (e.labelUrl != null) {
+                int[] counts = visibleByLabelUrl.computeIfAbsent(e.labelUrl, k -> new int[2]);
                 counts[0]++;
                 if (e.stuck) {
                     counts[1]++;
@@ -571,12 +580,13 @@ public class QueueOverview implements ModelObject {
 
         JSONArray labels = new JSONArray();
         for (LabelEntry l : s.labels) {
-            int[] counts = visibleByLabel.get(l.name);
+            int[] counts = visibleByLabelUrl.get(l.url);
             if (counts == null) {
                 continue;
             }
             JSONObject o = new JSONObject();
             o.put("name", l.name);
+            o.put("url", l.url);
             o.put("queued", counts[0]);
             o.put("stuck", counts[1]);
             o.put("executors", l.total);

@@ -25,6 +25,7 @@
 package jenkins.model.queue;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
@@ -154,6 +155,26 @@ class QueueOverviewTest {
         assertEquals(1, summary.getInt("queued"));
         assertEquals(1, summary.getInt("stuck"));
         assertEquals(1, summary.getInt("buildable"));
+    }
+
+    @Test
+    void atomAndExpressionWithTheSameNameAreListedSeparately() throws Exception {
+        FreeStyleProject atom = j.createFreeStyleProject("atom");
+        atom.setAssignedLabel(Label.get("\"a&&b\""));
+        FreeStyleProject expression = j.createFreeStyleProject("expression");
+        expression.setAssignedLabel(Label.get("a&&b"));
+        for (FreeStyleProject p : List.of(atom, expression)) {
+            p.scheduleBuild2(0);
+            waitForBuildable(p);
+        }
+
+        JSONArray labels = data(null).getJSONArray("labels");
+        List<String> found = new ArrayList<>();
+        for (int i = 0; i < labels.size(); i++) {
+            JSONObject label = labels.getJSONObject(i);
+            found.add(label.getString("name") + " " + label.getInt("queued") + " " + label.getString("url"));
+        }
+        assertThat(found, containsInAnyOrder("a&&b 1 label/%22a&&b%22/", "a&&b 1 label/a&&b/"));
     }
 
     @Test

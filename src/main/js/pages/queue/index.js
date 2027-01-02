@@ -270,9 +270,7 @@ export function initQueueOverview(root, options = {}) {
         <div class="app-build-item__icon jenkins-!-warning-color">${icon("warning")}</div>
         <div class="jenkins-item-list__item__details">
           <div class="jenkins-item-list__item__details__text">
-            <a class="jenkins-item-list__item__label" href="${xmlEscape(
-              url("label/" + encodeURIComponent(label.name) + "/"),
-            )}">${xmlEscape(label.name)}</a>
+            <a class="jenkins-item-list__item__label" href="${xmlEscape(url(label.url))}">${xmlEscape(label.name)}</a>
             <div class="jenkins-item-list__item__description">${joined(description)}</div>
           </div>
         </div>
@@ -607,7 +605,7 @@ export function initQueueOverview(root, options = {}) {
       (label) => label.online === 0 && matches([label.name], words),
     );
     els.labels.hidden = starving.length === 0;
-    reconcile(els.labelsList, starving, (label) => "l" + label.name, labelRow);
+    reconcile(els.labelsList, starving, (label) => "l" + label.url, labelRow);
   }
 
   /**
