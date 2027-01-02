@@ -225,8 +225,7 @@ class DirectoryBrowserSupportTest {
         p.getPublishersList().add(new ArtifactArchiver("*", "", true));
         j.buildAndAssertSuccess(p);
 
-        HtmlPage page = getWebClient().goTo("job/" + p.getName() + "/lastSuccessfulBuild/artifact/");
-        Page download = page.getAnchorByHref("./*zip*/archive.zip").click();
+        Page download = getWebClient().goTo("job/" + p.getName() + "/lastSuccessfulBuild/artifact/*zip*/archive.zip", null);
         File zipfile = download((UnexpectedPage) download);
 
         ZipFile readzip = new ZipFile(zipfile);
@@ -251,8 +250,7 @@ class DirectoryBrowserSupportTest {
         p.getPublishersList().add(new ArtifactArchiver("*", "", true));
         j.buildAndAssertSuccess(p);
 
-        HtmlPage page = getWebClient().goTo("job/" + p.getName() + "/lastSuccessfulBuild/artifact/");
-        Page downloadPage = page.getAnchorByHref("artifact.out").click();
+        Page downloadPage = getWebClient().goTo("job/" + p.getName() + "/lastSuccessfulBuild/artifact/artifact.out", null);
         assertEquals(content, downloadPage.getWebResponse().getContentAsString());
     }
 
@@ -274,9 +272,9 @@ class DirectoryBrowserSupportTest {
             p.getPublishersList().add(new ArtifactArchiver("*", "", true));
             j.buildAndAssertSuccess(p);
 
-            HtmlPage page = getWebClient().goTo("job/" + p.getName() + "/lastSuccessfulBuild/artifact/");
+            JenkinsRule.WebClient wc = getWebClient();
             for (int clicks = 0; clicks < numOfClicks; clicks++) {
-                page.getAnchorByHref("artifact.out").click();
+                wc.goTo("job/" + p.getName() + "/lastSuccessfulBuild/artifact/artifact.out", null);
             }
             long finalOpenFds = getOpenFdCount();
 
@@ -367,8 +365,7 @@ class DirectoryBrowserSupportTest {
         p.setScm(new SingleFileSCM("f", "Hello world!"));
         p.getPublishersList().add(new ArtifactArchiver("f"));
         j.buildAndAssertSuccess(p);
-        HtmlPage page = getWebClient().goTo("job/" + p.getName() + "/lastSuccessfulBuild/artifact/");
-        Page download = page.getAnchorByText("f").click();
+        Page download = getWebClient().goTo("job/" + p.getName() + "/lastSuccessfulBuild/artifact/f", null);
         assertEquals("Hello world!", download.getWebResponse().getContentAsString());
     }
     /** Simulation of a storage service with URLs unrelated to {@link Run#doArtifact}. */

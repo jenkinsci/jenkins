@@ -35,6 +35,8 @@ class InterruptionDetailTest {
         j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
         User.getById("alice", true)
                 .addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "true")));
+        User.getById("bob", true)
+                .addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "false")));
     }
 
     @Test

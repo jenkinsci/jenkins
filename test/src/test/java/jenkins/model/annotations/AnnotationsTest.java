@@ -73,7 +73,7 @@ class AnnotationsTest {
         User.getById("alice", true)
                 .addProperty(new UserExperimentalFlagsProperty(Map.of("new-build-page.flag", "true")));
         User.getById("legacy", true)
-                .addProperty(new UserExperimentalFlagsProperty(Map.of("new-job-page.flag", "false")));
+                .addProperty(new UserExperimentalFlagsProperty(Map.of("new-job-page.flag", "false", "new-build-page.flag", "false")));
     }
 
     @Test
