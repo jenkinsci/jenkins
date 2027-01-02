@@ -4,6 +4,8 @@ on:
   release:
     types: [prereleased]
 
+permissions: {}
+
 jobs:
   post:
     runs-on: ubuntu-latest

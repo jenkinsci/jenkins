@@ -31,7 +31,7 @@ THE SOFTWARE.
   <j:set var="script2" value='println "uname -a".execute().text' />
 
   <l:agent-subpage title="${%Script Console}" agent="${it}">
-    <div class="app-agent__script-console">
+    <div class="app-main-panel--narrow">
       <t:scriptConsole scripts="${[script, script2]}" layout="none">
         <p class="jenkins-section__description">
           ${%This execution happens in the agent JVM.}

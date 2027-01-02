@@ -29,7 +29,9 @@ THE SOFTWARE.
     <st:include page="sidepanel.jelly" it="${it.owner}"/>
     <l:breadcrumb title="${it.title}" />
     <l:main-panel>
-      <h1><l:breakable value="${it.title}"/></h1>
+      <l:app-bar title="${it.title}">
+        <st:include page="workspace-controls.jelly" it="${it.owner}" optional="true" />
+      </l:app-bar>
       <div class="dirTree">
       <!-- parent path -->
         <div class="parentPath">

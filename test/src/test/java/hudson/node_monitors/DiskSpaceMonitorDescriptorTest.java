@@ -1,12 +1,16 @@
 package hudson.node_monitors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import hudson.node_monitors.DiskSpaceMonitorDescriptor.DiskSpace;
 import hudson.slaves.DumbSlave;
 import hudson.slaves.SlaveComputer;
+import java.io.File;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
@@ -42,6 +46,19 @@ class DiskSpaceMonitorDescriptorTest {
         DiskSpace du = TemporarySpaceMonitor.DESCRIPTOR.monitor(c);
         du.toHtml();
         assertTrue(du.size > 0);
+    }
+
+    @Test
+    @WithoutJenkins
+    @Issue("JENKINS-48697")
+    void fullDisk() throws Exception {
+        File disk = mock(File.class);
+        when(disk.getUsableSpace()).thenReturn(0L);
+        when(disk.getTotalSpace()).thenReturn(1024L);
+
+        DiskSpace du = new DiskSpaceMonitorDescriptor.GetUsableSpace().invoke(disk, null);
+        assertNotNull(du);
+        assertEquals(0, du.size);
     }
 
     @Test

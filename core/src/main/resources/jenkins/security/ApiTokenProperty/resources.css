@@ -39,7 +39,7 @@
   display: flex;
   gap: 0.5rem;
   border-radius: calc(var(--form-input-border-radius) / 2);
-  background: var(--card-background);
+  background: var(--elevation-2-background);
   position: relative;
 }
 
