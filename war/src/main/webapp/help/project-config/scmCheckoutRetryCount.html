@@ -10,8 +10,9 @@
   </p>
 
   <p>
-    Setting this to a higher number means Jenkins will attempt to check out from
-    the SCM system that many times, with a ten-second delay between retries.
+    Setting this to a higher number means Jenkins will retry a failed checkout
+    up to that many times, with a ten-second delay before each retry. For
+    example, a value of 2 allows up to three attempts in total.
     <br />
     If the final attempt also fails, then the build will be marked as failed,
     and execution will stop.
@@ -25,7 +26,9 @@
 
   <p>
     If this option is not checked, then the system-wide default value from the
-    <i>Configure System</i>
-    screen will be used.
+    <i>System</i>
+    screen under
+    <i>Manage Jenkins</i>
+    will be used.
   </p>
 </div>
