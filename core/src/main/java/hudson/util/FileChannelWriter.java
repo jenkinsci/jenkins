@@ -1,11 +1,13 @@
 package hudson.util;
 
+import hudson.CloseProofOutputStream;
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.io.Writer;
-import java.nio.ByteBuffer;
-import java.nio.CharBuffer;
 import java.nio.channels.Channel;
+import java.nio.channels.Channels;
+import java.nio.channels.ClosedChannelException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.Charset;
 import java.nio.file.OpenOption;
@@ -31,7 +33,7 @@ public class FileChannelWriter extends Writer implements Channel {
 
     private static final Logger LOGGER = Logger.getLogger(FileChannelWriter.class.getName());
 
-    private final Charset charset;
+    private final Writer writer;
     private final FileChannel channel;
 
     /**
@@ -60,17 +62,21 @@ public class FileChannelWriter extends Writer implements Channel {
      * @throws IOException if something went wrong.
      */
     FileChannelWriter(Path filePath, Charset charset, boolean forceOnFlush, boolean forceOnClose, OpenOption... options) throws IOException {
-        this.charset = charset;
         this.forceOnFlush = forceOnFlush;
         this.forceOnClose = forceOnClose;
         channel = FileChannel.open(filePath, options);
+        // Finish encoding before forcing the channel on close.
+        writer = new OutputStreamWriter(new CloseProofOutputStream(Channels.newOutputStream(channel)), charset);
     }
 
     @Override
     public void write(char[] cbuf, int off, int len) throws IOException {
-        final CharBuffer charBuffer = CharBuffer.wrap(cbuf, off, len);
-        ByteBuffer byteBuffer = charset.encode(charBuffer);
-        channel.write(byteBuffer);
+        if (!channel.isOpen()) {
+            throw new ClosedChannelException();
+        }
+        writer.write(cbuf, off, len);
+        // Keep completed bytes visible in the temporary file without forcing them to disk.
+        writer.flush();
     }
 
     @Override
@@ -91,10 +97,12 @@ public class FileChannelWriter extends Writer implements Channel {
     @Override
     public void close() throws IOException {
         if (channel.isOpen()) {
-            if (forceOnClose) {
-                channel.force(true);
+            try (channel) {
+                writer.close();
+                if (forceOnClose) {
+                    channel.force(true);
+                }
             }
-            channel.close();
         }
     }
 }
