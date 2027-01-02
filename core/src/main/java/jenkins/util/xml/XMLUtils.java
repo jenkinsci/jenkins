@@ -77,7 +77,17 @@ public final class XMLUtils {
             // on the xml implementation used and this is out of our control.
             // So add a fallback plan if all else fails.
             xmlReader.setEntityResolver(RestrictiveEntityResolver.INSTANCE);
-            SAXSource saxSource = new SAXSource(xmlReader, src);
+            // A SAXSource returns its own InputSource, so do not change that one.
+            InputSource wrapped = new InputSource(src.getSystemId());
+            wrapped.setPublicId(src.getPublicId());
+            wrapped.setEncoding(src.getEncoding());
+            if (src.getCharacterStream() != null) {
+                wrapped.setCharacterStream(XmlParserInput.wrap(src.getCharacterStream()));
+            }
+            if (src.getByteStream() != null) {
+                wrapped.setByteStream(XmlParserInput.wrap(src.getByteStream()));
+            }
+            SAXSource saxSource = new SAXSource(xmlReader, wrapped);
             _transform(saxSource, out);
         }
         else {

@@ -17,6 +17,8 @@ import java.net.URL;
 import java.util.Objects;
 import jenkins.model.Jenkins;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.jvnet.hudson.test.Issue;
 
 class XmlFileTest {
 
@@ -85,5 +87,22 @@ class XmlFileTest {
         assertThat(n.getNumExecutors(), is(2));
         assertThat(n.getMode().toString(), is("NORMAL"));
         assertThat(n.getLabelString(), is("LESS_TERMCAP_mb=\u001B[01;31m"));
+    }
+
+    @Issue("JENKINS-73821")
+    @Test
+    void textIsKeptWhenWrittenAndRead(@TempDir File dir) throws IOException {
+        XStream2 xs = new XStream2();
+        File file = new File(dir, "test.xml");
+        XmlFile xmlFile = new XmlFile(xs, file);
+        // Move two lines across the end of the buffer of the parser.
+        for (int padding = 0; padding < 34; padding++) {
+            String text = "x".repeat(padding) + "echo ${hosts[0]}\n".repeat(1000);
+            xmlFile.write(text);
+            assertThat(xmlFile.read(), is(text));
+            assertThat(xs.fromXML(xmlFile.asString()), is(text));
+            assertThat(xs.fromXML(file), is(text));
+            assertThat(xs.fromXML(file.toURI().toURL()), is(text));
+        }
     }
 }

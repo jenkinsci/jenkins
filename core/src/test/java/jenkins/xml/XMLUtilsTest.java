@@ -29,12 +29,16 @@ import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Objects;
 import javax.xml.transform.TransformerException;
 import javax.xml.transform.stream.StreamResult;
@@ -104,6 +108,27 @@ class XMLUtilsTest {
         XMLUtils.safeTransform(new StreamSource(new StringReader(xml)), new StreamResult(stringWriter));
         // make sure that normal entities are retained.
         assertThat(stringWriter.toString(), containsString("<description>&amp;</description>"));
+    }
+
+    @Issue("JENKINS-73821")
+    @Test
+    void safeTransformKeepsTextOfXml11() throws Exception {
+        // Move two lines across the end of the buffer of the parser.
+        for (int padding = 0; padding < 34; padding++) {
+            String text = "x".repeat(padding) + "echo ${hosts[0]}\n".repeat(1000);
+            String xml = "<?xml version='1.1' encoding='UTF-8'?>\n<command>" + text + "</command>";
+
+            StringWriter fromReader = new StringWriter();
+            XMLUtils.safeTransform(new StreamSource(new StringReader(xml)), new StreamResult(fromReader));
+            assertThat(fromReader.toString(), containsString("<command>" + text + "</command>"));
+
+            for (Charset charset : List.of(StandardCharsets.UTF_8, StandardCharsets.UTF_16LE, StandardCharsets.UTF_16BE)) {
+                byte[] bytes = xml.replace("UTF-8", charset.name()).getBytes(charset);
+                StringWriter fromStream = new StringWriter();
+                XMLUtils.safeTransform(new StreamSource(new ByteArrayInputStream(bytes)), new StreamResult(fromStream));
+                assertThat(fromStream.toString(), containsString("<command>" + text + "</command>"));
+            }
+        }
     }
 
     /**
