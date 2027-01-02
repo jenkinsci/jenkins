@@ -36,7 +36,9 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.io.IOException;
 import java.io.Serializable;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import jenkins.model.Jenkins;
 import jenkins.util.SystemProperties;
@@ -328,13 +330,7 @@ public abstract class LoadStatistics {
      * @since 1.607
      */
     protected LoadStatisticsSnapshot computeSnapshot(Iterable<Queue.BuildableItem> queue) {
-        final LoadStatisticsSnapshot.Builder builder = LoadStatisticsSnapshot.builder();
-        final Iterable<Node> nodes = getNodes();
-        if (nodes != null) {
-            for (Node node : nodes) {
-                builder.with(node);
-            }
-        }
+        final LoadStatisticsSnapshot.Builder builder = builderWithNodes();
         int q = 0;
         if (queue != null) {
             for (Queue.BuildableItem item : queue) {
@@ -346,6 +342,21 @@ public abstract class LoadStatistics {
             }
         }
         return builder.withQueueLength(q).build();
+    }
+
+    LoadStatisticsSnapshot computeSnapshot(int queueLength) {
+        return builderWithNodes().withQueueLength(queueLength).build();
+    }
+
+    private LoadStatisticsSnapshot.Builder builderWithNodes() {
+        final LoadStatisticsSnapshot.Builder builder = LoadStatisticsSnapshot.builder();
+        final Iterable<Node> nodes = getNodes();
+        if (nodes != null) {
+            for (Node node : nodes) {
+                builder.with(node);
+            }
+        }
+        return builder;
     }
 
     /**
@@ -374,29 +385,43 @@ public abstract class LoadStatistics {
         protected void doRun() {
             Jenkins j = Jenkins.get();
             List<Queue.BuildableItem> bis = j.getQueue().getBuildableItems();
+            QueueLengths queueLengths = countQueueLengths(bis);
 
             // update statistics on agents
             for (Label l : j.getLabels()) {
-                l.loadStatistics.updateCounts(l.loadStatistics.computeSnapshot(bis));
+                l.loadStatistics.updateCounts(
+                        l.loadStatistics.computeSnapshot(queueLengths.byLabelName().getOrDefault(l.getName(), 0)));
             }
 
             // update statistics of the entire system
-            j.unlabeledLoad.updateCounts(j.unlabeledLoad.computeSnapshot(bis));
+            j.unlabeledLoad.updateCounts(j.unlabeledLoad.computeSnapshot(queueLengths.unlabeled()));
 
-            j.overallLoad.updateCounts(j.overallLoad.computeSnapshot(bis));
+            j.overallLoad.updateCounts(j.overallLoad.computeSnapshot(queueLengths.overall()));
         }
 
-        private int count(List<Queue.BuildableItem> bis, Label l) {
-            int q = 0;
+        // Counts every buildable subtask once, grouped by the name of its assigned label.
+        // A label's queue length has always been the number of subtasks whose assigned
+        // label name equals the label name, so grouping by name gives the same counts
+        // as rescanning the queue for every label.
+        static QueueLengths countQueueLengths(List<Queue.BuildableItem> bis) {
+            Map<String, Integer> byLabelName = new HashMap<>();
+            int unlabeled = 0;
+            int overall = 0;
             for (Queue.BuildableItem bi : bis) {
-                for (SubTask st : bi.task.getSubTasks()) {
-                    if (bi.getAssignedLabelFor(st) == l) {
-                        q++;
+                for (SubTask st : bi.getTask().getSubTasks()) {
+                    overall++;
+                    Label assigned = bi.getAssignedLabelFor(st);
+                    if (assigned == null) {
+                        unlabeled++;
+                    } else {
+                        byLabelName.merge(assigned.getName(), 1, Integer::sum);
                     }
                 }
             }
-            return q;
+            return new QueueLengths(byLabelName, unlabeled, overall);
         }
+
+        record QueueLengths(Map<String, Integer> byLabelName, int unlabeled, int overall) {}
     }
 
     /**
