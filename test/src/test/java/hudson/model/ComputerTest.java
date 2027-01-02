@@ -46,10 +46,13 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import hudson.ExtensionList;
 import hudson.Functions;
 import hudson.diagnosis.OldDataMonitor;
+import hudson.model.queue.CauseOfBlockage;
 import hudson.remoting.Channel;
 import hudson.slaves.DumbSlave;
 import hudson.slaves.OfflineCause;
+import jakarta.servlet.ServletException;
 import java.io.File;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
@@ -69,6 +72,7 @@ import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
 import org.htmlunit.html.HtmlForm;
+import org.htmlunit.html.HtmlPage;
 import org.htmlunit.util.NameValuePair;
 import org.htmlunit.xml.XmlPage;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,6 +86,7 @@ import org.jvnet.hudson.test.MemoryAssert;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockFolder;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.kohsuke.stapler.Stapler;
 
 @Tag("SmokeTest")
 @WithJenkins
@@ -109,6 +114,60 @@ class ComputerTest {
         assertFalse(logFile.getParentFile().exists(), "Slave log directory should be deleted");
 
         assertTrue(keep.toComputer().getLogFile().exists(), "Slave log should be kept");
+    }
+
+    @Test
+    void labelLinksOfTheAgentPageEncodeTheLabelName() throws Exception {
+        DumbSlave agent = j.createSlave("agent", "c# windows", null);
+
+        try (WebClient wc = j.createWebClient()) {
+            Page label = wc.goTo(agent.toComputer().getUrl()).getAnchorByText("c#").click();
+
+            assertEquals(j.contextPath + "/label/c%23/", label.getUrl().getPath());
+        }
+    }
+
+    @Test
+    void overviewTabEncodesLabelLinks() throws Exception {
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        User user = User.getById("viewer", true);
+        user.addProperty(new UserExperimentalFlagsProperty(Map.of("new-agent-page.flag", "true")));
+        DumbSlave agent = j.createSlave("agent", "c# why?", null);
+
+        try (WebClient wc = j.createWebClient().withBasicCredentials(user.getId())) {
+            wc.getOptions().setJavaScriptEnabled(false);
+            HtmlPage page = wc.goTo(agent.toComputer().getUrl());
+            assertFalse(page.getByXPath("//div[@class='app-agent-overview__labels']").isEmpty());
+            assertEquals(j.contextPath + "/label/c%23/", page.getAnchorByText("c#").getHrefAttribute());
+            assertEquals(j.contextPath + "/label/why%3F/", page.getAnchorByText("why?").getHrefAttribute());
+        }
+    }
+
+    @Test
+    void queueBlockageSummariesEncodeLabelLinks() throws Exception {
+        j.createSlave("agent", "c#", null);
+        Label assigned = j.jenkins.getLabelAtom("c#");
+        Label missing = j.jenkins.getLabelAtom("why?");
+        try (WebClient wc = j.createWebClient()) {
+            assertLabelLink(wc, new CauseOfBlockage.BecauseLabelIsBusy(assigned), assigned);
+            assertLabelLink(wc, new CauseOfBlockage.BecauseLabelIsOffline(assigned), assigned);
+            assertLabelLink(wc, new CauseOfBlockage.BecauseLabelIsOffline(missing), missing);
+        }
+    }
+
+    private void assertLabelLink(WebClient wc, CauseOfBlockage cause, Label label) throws Exception {
+        HtmlPage page = wc.eval(() -> {
+            var request = Stapler.getCurrentRequest2();
+            var response = Stapler.getCurrentResponse2();
+            response.setContentType("text/html");
+            try {
+                request.getView(cause, "summary.jelly").forward(request, response);
+            } catch (ServletException | IOException e) {
+                throw new AssertionError(e);
+            }
+        });
+        String href = page.getAnchorByText(label.getName()).getHrefAttribute();
+        assertTrue(href.endsWith("/" + label.getUrl()), href);
     }
 
     /**
