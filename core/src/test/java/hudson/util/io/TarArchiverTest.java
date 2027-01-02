@@ -50,7 +50,6 @@ import java.util.HashSet;
 import java.util.Set;
 import org.apache.tools.tar.TarEntry;
 import org.apache.tools.tar.TarInputStream;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.Issue;
@@ -152,7 +151,6 @@ class TarArchiverTest {
         }
     }
 
-    @Disabled("TODO fails to add empty directories to archive")
     @Issue("JENKINS-73837")
     @Test
     void emptyDirectory() throws Exception {
@@ -173,6 +171,37 @@ class TarArchiverTest {
             }
         }
         assertEquals(Set.of("foo/", "bar/", "bar/file.txt"), names);
+    }
+
+    @Issue("JENKINS-73837")
+    @Test
+    void directorySymlinkRoundTrip() throws Exception {
+        assumeFalse(Functions.isWindows());
+        Path root = newFolder(tmp, "src").toPath();
+        Files.createDirectory(root.resolve("real"));
+        Files.writeString(root.resolve("real/file.txt"), "content", StandardCharsets.UTF_8);
+        Util.createSymlink(root.toFile(), "real", "alias", TaskListener.NULL);
+        Path tar = File.createTempFile("test.tar", null, tmp).toPath();
+        try (OutputStream out = Files.newOutputStream(tar)) {
+            new FilePath(root.toFile()).tar(out, "**");
+        }
+        // the directory symlink is archived as a directory, like the files under it
+        Set<String> names = new HashSet<>();
+        try (InputStream is = Files.newInputStream(tar);
+                TarInputStream tis = new TarInputStream(is, StandardCharsets.UTF_8.name())) {
+            TarEntry te;
+            while ((te = tis.getNextEntry()) != null) {
+                assertFalse(te.isSymbolicLink(), te.getName());
+                names.add(te.getName());
+            }
+        }
+        assertEquals(Set.of("alias/", "alias/file.txt", "real/", "real/file.txt"), names);
+        FilePath dst = new FilePath(newFolder(tmp, "dst"));
+        try (InputStream in = Files.newInputStream(tar)) {
+            dst.untarFrom(in, FilePath.TarCompression.NONE);
+        }
+        assertEquals("content", dst.child("real/file.txt").readToString());
+        assertEquals("content", dst.child("alias/file.txt").readToString());
     }
 
     /**
