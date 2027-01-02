@@ -208,6 +208,11 @@ class CronTabTest {
         assertNull(new CronTab("0 3 H/15 * *").checkSanity());
         assertEquals(Messages.CronTab_short_cycles_in_the_day_of_month_field_w(), new CronTab("0 3 H/3 * *").checkSanity());
         assertEquals(Messages.CronTab_short_cycles_in_the_day_of_month_field_w(), new CronTab("0 3 */5 * *").checkSanity());
+        // 28 days of the month, with and without the 31st
+        assertEquals(Messages.CronTab_spread_load_evenly_by_using_rather_than_("H 0 3-30 * *", "0 0 3-30 * *"), new CronTab("0 0 3-30 * *").checkSanity());
+        assertEquals(Messages.CronTab_spread_load_evenly_by_using_rather_than_("H 0 4-31 * *", "0 0 4-31 * *"), new CronTab("0 0 4-31 * *").checkSanity());
+        // runs on the 25th, the 31st and again on the 1st
+        assertEquals(Messages.CronTab_short_cycles_in_the_day_of_month_field_w(), new CronTab("0 3 */6 * *").checkSanity());
     }
 
     /**
