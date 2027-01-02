@@ -24,6 +24,7 @@
 
 package hudson.cli;
 
+import hudson.AbortException;
 import hudson.Extension;
 import hudson.model.Run;
 import java.io.IOException;
@@ -58,15 +59,25 @@ public class DeleteBuildsCommand extends RunRangeCommand {
         job.checkPermission(Run.DELETE);
 
         final HashSet<Integer> hsBuilds = new HashSet<>();
+        int deleted = 0;
 
         for (Run<?, ?> build : builds) {
-            if (!hsBuilds.contains(build.number)) {
+            if (hsBuilds.add(build.number)) {
+                String why = build.getWhyKeepLog();
+                if (why != null) {
+                    stderr.println(hudson.model.Messages.Run_UnableToDelete(build.getFullDisplayName(), why));
+                    continue;
+                }
                 build.delete();
-                hsBuilds.add(build.number);
+                deleted++;
             }
         }
 
-        stdout.println("Deleted " + hsBuilds.size() + " builds");
+        stdout.println("Deleted " + deleted + " builds");
+
+        if (deleted < hsBuilds.size()) {
+            throw new AbortException(CLI_LISTPARAM_SUMMARY_ERROR_TEXT);
+        }
 
         return 0;
     }
