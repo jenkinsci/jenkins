@@ -333,6 +333,21 @@ public abstract class AbstractLazyLoadRunMap<R> extends AbstractMap<Integer, R> 
     }
 
     /**
+     * Finds the numbers of the builds that exist in a range, without loading any build.
+     * The cost depends on how many builds exist in the range, not on its size.
+     *
+     * @param start the smallest build number of the range, inclusive
+     * @param end the end of the range, exclusive
+     * @return the numbers, newest first; as with {@link #runExists(int)}, the corresponding records may fail to load
+     */
+    @Restricted(NoExternalUse.class)
+    public Set<Integer> existingNumbers(int start, int end) {
+        return start < end
+                ? Collections.unmodifiableSet(this.core.subMap(end, false, start, true).keySet())
+                : Collections.emptySet();
+    }
+
+    /**
      * Finds the build #M where M is nearby the given 'n'.
      *
      * @param n

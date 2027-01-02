@@ -33,15 +33,15 @@ THE SOFTWARE.
   <p:projectActionFloatingBox />
 
   <table style="margin-top: 1em; margin-left:1em;">
-    <j:forEach var="act" items="${it.prominentActions}">
-      <j:set var="icon" value="${act.iconClassName != null ? act.iconClassName : act.iconFileName}"/>
-      <t:summary icon="${icon}" href="${act.urlName}">
-        ${act.displayName}
-      </t:summary>
-    </j:forEach>
-
-    <!-- the new job page leaves artifacts to the Artifacts tab of each build -->
+    <!-- the new job page shows prominent actions as details, and leaves artifacts to the Artifacts tab of each build -->
     <j:if test="${!newJobPage}">
+      <j:forEach var="act" items="${it.prominentActions}">
+        <j:set var="icon" value="${act.iconClassName != null ? act.iconClassName : act.iconFileName}"/>
+        <t:summary icon="${icon}" href="${act.urlName}">
+          ${act.displayName}
+        </t:summary>
+      </j:forEach>
+
       <t:artifactList build="${it.lastSuccessfulBuild}" caption="${%Last Successful Artifacts}"/>
     </j:if>
   </table>

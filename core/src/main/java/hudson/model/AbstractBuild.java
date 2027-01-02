@@ -30,6 +30,7 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.AbortException;
 import hudson.EnvVars;
+import hudson.Extension;
 import hudson.FilePath;
 import hudson.Functions;
 import hudson.Launcher;
@@ -83,10 +84,17 @@ import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
+import jenkins.model.details.DependencyChangesDetail;
+import jenkins.model.details.Detail;
+import jenkins.model.details.DetailFactory;
+import jenkins.model.details.DownstreamBuildsDetail;
+import jenkins.model.details.UpstreamBuildsDetail;
 import jenkins.model.lazy.BuildReference;
 import jenkins.model.lazy.LazyBuildMixIn;
 import jenkins.scm.RunWithSCM;
 import jenkins.util.SystemProperties;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.HttpResponse;
 import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest;
@@ -1412,6 +1420,25 @@ public abstract class AbstractBuild<P extends AbstractProject<P, R>, R extends A
         else
             // nothing is building
             return HttpResponses.forwardToPreviousPage();
+    }
+
+    /**
+     * Shows the builds this build is related to through fingerprints in the details of the build.
+     */
+    @Extension
+    @Restricted(NoExternalUse.class)
+    public static final class RelatedBuildsDetailFactory extends DetailFactory<AbstractBuild> {
+
+        @Override
+        public Class<AbstractBuild> type() {
+            return AbstractBuild.class;
+        }
+
+        @NonNull
+        @Override
+        public List<? extends Detail> createFor(@NonNull AbstractBuild target) {
+            return List.of(new UpstreamBuildsDetail(target), new DownstreamBuildsDetail(target), new DependencyChangesDetail(target));
+        }
     }
 
     private static final Logger LOGGER = Logger.getLogger(AbstractBuild.class.getName());

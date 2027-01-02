@@ -446,4 +446,13 @@ class AbstractLazyLoadRunMapTest {
         assertSame(second, first);
     }
 
+    @Test
+    void existingNumbersOfARangeAreFoundWithoutLoading() {
+        assertEquals("[5, 3, 1]", a.existingNumbers(0, Integer.MAX_VALUE).toString());
+        assertEquals("[3, 1]", a.existingNumbers(1, 5).toString(), "the start is inclusive, the end is not");
+        assertEquals("[]", a.existingNumbers(3, 3).toString());
+        assertEquals("[]", a.existingNumbers(6, 100).toString());
+        assertEquals("[]", b.existingNumbers(0, 100).toString());
+        assertEquals("[]", a.getLoadedBuilds().keySet().toString());
+    }
 }
