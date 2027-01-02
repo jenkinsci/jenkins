@@ -71,12 +71,15 @@ public class ConsoleCommand extends CLICommand {
             long pos = n >= 0 ? seek(run) : 0;
 
             if (follow) {
-                AnnotatedLargeText logText;
-                do {
+                AnnotatedLargeText logText = run.getLogText();
+                pos = logText.writeLogTo(pos, w);
+                while (!logText.isComplete()) {
+                    // Poll once a second as Run.writeWholeLogTo does, rather than reopening the log
+                    // in a tight loop while the build is quiet.
+                    Thread.sleep(1000);
                     logText = run.getLogText();
                     pos = logText.writeLogTo(pos, w);
-                    // TODO should sleep as in Run.writeWholeLogTo
-                } while (!logText.isComplete());
+                }
             } else {
                 try (InputStream logInputStream = run.getLogInputStream()) {
                     IOUtils.skip(logInputStream, pos);
