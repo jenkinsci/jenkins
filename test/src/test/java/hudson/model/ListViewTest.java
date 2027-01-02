@@ -26,11 +26,13 @@ package hudson.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -50,6 +52,7 @@ import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -60,12 +63,18 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.PatternSyntaxException;
 import jenkins.model.Jenkins;
+import net.sf.json.JSONObject;
 import org.apache.commons.io.IOUtils;
 import org.htmlunit.AlertHandler;
+import org.htmlunit.HttpMethod;
+import org.htmlunit.Page;
+import org.htmlunit.WebRequest;
 import org.htmlunit.html.HtmlAnchor;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
+import org.htmlunit.util.NameValuePair;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
@@ -366,6 +375,120 @@ class ListViewTest {
         assertThat(lv.getItems(), containsInAnyOrder(p3, p4, f1, f2));
         lv.setRecurse(false);
         assertThat(lv.getItems(), containsInAnyOrder(f1, f2));
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28325")
+    @Test
+    void invalidIncludeRegexConfigSubmitPreservesView() throws Exception {
+        FreeStyleProject matched = j.createFreeStyleProject("valid-job");
+        FreeStyleProject selected = j.createFreeStyleProject("selected");
+        FreeStyleProject replacement = j.createFreeStyleProject("replacement");
+        ListView view = new ListView("view", j.jenkins);
+        view.setIncludeRegex("valid.*");
+        j.jenkins.addView(view);
+        view.add(selected);
+
+        try (WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false)) {
+            Page page = submitIncludeRegex(wc, view, "*invalid", replacement);
+            assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, page.getWebResponse().getStatusCode());
+            assertThat(page.getWebResponse().getContentAsString(), containsString("Dangling meta character"));
+        }
+        assertEquals("valid.*", view.getIncludeRegex());
+        assertEquals(Set.of("selected"), view.getJobNames());
+        assertFalse(view.isRecurse());
+        assertThat(view.getItems(), containsInAnyOrder(matched, selected));
+
+        // Saving other configuration must not persist the rejected regex or job selection.
+        j.jenkins.save();
+        j.jenkins.reload();
+        ListView reloaded = (ListView) j.jenkins.getView("view");
+        assertEquals("valid.*", reloaded.getIncludeRegex());
+        assertEquals(Set.of("selected"), reloaded.getJobNames());
+        assertFalse(reloaded.isRecurse());
+        assertThat(reloaded.getItems(), containsInAnyOrder(j.jenkins.getItem("valid-job"), j.jenkins.getItem("selected")));
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28325")
+    @Test
+    void invalidIncludeRegexApplyPreservesView() throws Exception {
+        FreeStyleProject matched = j.createFreeStyleProject("valid-job");
+        FreeStyleProject selected = j.createFreeStyleProject("selected");
+        FreeStyleProject replacement = j.createFreeStyleProject("replacement");
+        ListView view = new ListView("view", j.jenkins);
+        view.setIncludeRegex("valid.*");
+        j.jenkins.addView(view);
+        view.add(selected);
+
+        try (WebClient wc = j.createWebClient()) {
+            wc.getOptions().setJavaScriptEnabled(false);
+            Page page = submitIncludeRegex(wc, view, "*invalid", replacement, true);
+            assertEquals(HttpURLConnection.HTTP_OK, page.getWebResponse().getStatusCode());
+            String response = page.getWebResponse().getContentAsString();
+            assertThat(response, containsString("data-notification-type='ERROR'"));
+            assertThat(response, containsString("Dangling meta character"));
+        }
+
+        assertEquals("valid.*", view.getIncludeRegex());
+        assertEquals(Set.of("selected"), view.getJobNames());
+        assertFalse(view.isRecurse());
+        assertThat(view.getItems(), containsInAnyOrder(matched, selected));
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28325")
+    @Test
+    void validIncludeRegexConfigSubmitUpdatesView() throws Exception {
+        FreeStyleProject oldMatch = j.createFreeStyleProject("valid-job");
+        FreeStyleProject newMatch = j.createFreeStyleProject("new-job");
+        FreeStyleProject replacement = j.createFreeStyleProject("replacement");
+        ListView view = new ListView("view", j.jenkins);
+        view.setIncludeRegex("valid.*");
+        j.jenkins.addView(view);
+        view.add(oldMatch);
+
+        try (WebClient wc = j.createWebClient()) {
+            j.assertGoodStatus(submitIncludeRegex(wc, view, "new.*", replacement));
+        }
+        assertEquals("new.*", view.getIncludeRegex());
+        assertEquals(Set.of("replacement"), view.getJobNames());
+        assertTrue(view.isRecurse());
+        assertThat(view.getItems(), containsInAnyOrder(newMatch, replacement));
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28325")
+    @Test
+    void setIncludeRegexRejectsInvalidPatternWithoutChangingFilter() throws Exception {
+        FreeStyleProject matched = j.createFreeStyleProject("valid-job");
+        ListView view = new ListView("view", j.jenkins);
+        view.setIncludeRegex("valid.*");
+
+        assertThrows(PatternSyntaxException.class, () -> view.setIncludeRegex("*invalid"));
+        assertEquals("valid.*", view.getIncludeRegex());
+        assertEquals(List.of(matched), view.getItems());
+
+        view.setIncludeRegex("");
+        assertNull(view.getIncludeRegex());
+        assertTrue(view.getItems().isEmpty());
+    }
+
+    private static Page submitIncludeRegex(WebClient wc, ListView view, String regex, TopLevelItem selected) throws Exception {
+        return submitIncludeRegex(wc, view, regex, selected, false);
+    }
+
+    private static Page submitIncludeRegex(WebClient wc, ListView view, String regex, TopLevelItem selected, boolean apply) throws Exception {
+        JSONObject json = new JSONObject().element("name", view.getViewName()).element("recurse", true)
+                .element("useincluderegex", new JSONObject().element("includeRegex", regex));
+        WebRequest request = new WebRequest(wc.createCrumbedUrl(view.getUrl() + "configSubmit"), HttpMethod.POST);
+        List<NameValuePair> parameters = new ArrayList<>(List.of(
+                new NameValuePair("json", json.toString()),
+                new NameValuePair("name", view.getViewName()),
+                new NameValuePair("useincluderegex", "true"),
+                new NameValuePair("includeRegex", regex),
+                new NameValuePair("item_" + selected.getName(), "true")));
+        if (apply) {
+            parameters.add(new NameValuePair("core:apply", "true"));
+        }
+        request.setRequestParameters(parameters);
+        return wc.getPage(request);
     }
 
     @Test
