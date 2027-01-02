@@ -1,5 +1,5 @@
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:h="/lib/layout/header" xmlns:l="/lib/layout" xmlns:st="jelly:stapler" xmlns:x="jelly:xml">
+<j:jelly xmlns:j="jelly:core" xmlns:h="/lib/layout/header" xmlns:l="/lib/layout" xmlns:st="jelly:stapler" xmlns:x="jelly:xml" xmlns:dd="/lib/layout/dropdowns">
   <div class="jenkins-header__actions">
     <st:include page="suffix" optional="true" />
 
@@ -23,7 +23,7 @@
     <j:set var="hamburgerHasBadgeWithSeverityError" value="false" />
     <j:set var="hamburgerHasBadgeWithSeverityWarning" value="false" />
     <j:set var="hamburgerHasBadgeWithSeverityInfo" value="false" />
-    <j:set var="hamburgerEntries">
+    <j:set var="actionEntries">
       <j:forEach var="action" items="${allActions}">
         <j:set var="isCurrent" value="${h.hyperlinkMatchesCurrentPageOrChild(h.getActionUrl(app.url, action))}" />
         <j:set var="isPrimary" value="${h.showInPrimaryHeader(action)}"/>
@@ -45,6 +45,16 @@
           </j:if>
         </j:if>
       </j:forEach>
+    </j:set>
+    <j:set var="hamburgerEntries">
+      <j:out value="${actionEntries}" />
+      <j:set var="restApiUrl" value="${h.getApiUrl(request2)}" />
+      <j:if test="${restApiUrl != null}">
+        <j:if test="${actionEntries.length() gt 0}">
+          <dd:separator />
+        </j:if>
+        <dd:item icon="symbol-code-working" text="${%REST API}" href="${restApiUrl}" id="rest-api" />
+      </j:if>
     </j:set>
     <j:if test="${hamburgerEntries.length() gt 0}">
       <j:set var="hamburgerBadge">
