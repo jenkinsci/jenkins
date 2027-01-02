@@ -24,14 +24,22 @@
 
 package jenkins.install;
 
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.ExtensionList;
 import hudson.model.DownloadService;
+import hudson.model.InvisibleAction;
+import hudson.model.RootAction;
 import hudson.model.UpdateSite;
+import hudson.util.HttpResponses;
+import jakarta.inject.Provider;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
@@ -49,6 +57,8 @@ import java.util.HashSet;
 import java.util.Set;
 import jenkins.model.Jenkins;
 import jenkins.util.JSONSignatureValidator;
+import net.sf.json.JSONObject;
+import org.apache.commons.io.IOUtils;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.io.Content;
@@ -59,16 +69,23 @@ import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.util.Callback;
 import org.htmlunit.Page;
+import org.htmlunit.html.HtmlButton;
+import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlFormUtil;
 import org.htmlunit.html.HtmlPage;
+import org.htmlunit.html.HtmlTextInput;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.interceptor.RequirePOST;
 
 /**
  * Tests of {@link SetupWizard}.
@@ -162,6 +179,66 @@ class SetupWizardTest {
         wc.assertFails("setupWizard/platformPluginList", 403);
         wc.assertFails("setupWizard/createAdminUser", 403);
         wc.assertFails("setupWizard/completeInstall", 403);
+    }
+
+    @Test
+    void shouldShowStepOfExtension() throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            wizardLogin(wc);
+
+            HtmlPage page = wc.goTo("");
+            HtmlElement wizard = page.querySelector(".plugin-setup-wizard");
+            await().until(wizard::asNormalizedText, containsString("What’s your name?"));
+
+            HtmlTextInput name = wizard.querySelector(".demo-step-name");
+            HtmlButton save = wizard.querySelector(".demo-step-save");
+            save.click();
+            await().until(wizard::asNormalizedText, containsString("Enter a name"));
+
+            name.type("Alice");
+            save.click();
+            await().until(() -> wizard.querySelector(".install-recommended"), notNullValue());
+            assertThat(j.jenkins.getInstallState(), is(InstallState.NEW));
+        }
+    }
+
+    @TestExtension("shouldShowStepOfExtension")
+    public static class DemoState extends InstallState {
+        @SuppressWarnings("checkstyle:redundantmodifier")
+        public DemoState() {
+            super("DEMO", false);
+        }
+    }
+
+    @TestExtension("shouldShowStepOfExtension")
+    public static class DemoStateFilter extends InstallStateFilter {
+        @Override
+        public InstallState getNextInstallState(InstallState current, Provider<InstallState> proceed) {
+            InstallState demo = ExtensionList.lookupSingleton(DemoState.class);
+            if (demo.equals(current)) {
+                return InstallState.NEW;
+            }
+            InstallState next = proceed.get();
+            return InstallState.NEW.equals(next) ? demo : next;
+        }
+    }
+
+    @TestExtension("shouldShowStepOfExtension")
+    public static class DemoAction extends InvisibleAction implements RootAction {
+        @Override
+        public String getUrlName() {
+            return "demo-step";
+        }
+
+        @RequirePOST
+        public HttpResponse doSave(StaplerRequest2 req) throws IOException {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            if (JSONObject.fromObject(IOUtils.toString(req.getReader())).getString("name").isEmpty()) {
+                return HttpResponses.errorJSON("Enter a name");
+            }
+            InstallUtil.proceedToNextStateFrom(ExtensionList.lookupSingleton(DemoState.class));
+            return HttpResponses.okJSON();
+        }
     }
 
     private String jsonRequest(JenkinsRule.WebClient wc, String path) {
