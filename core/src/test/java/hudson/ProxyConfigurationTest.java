@@ -27,6 +27,9 @@ package hudson;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.net.Proxy;
+import java.net.URI;
+import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 
 class ProxyConfigurationTest {
@@ -40,5 +43,19 @@ class ProxyConfigurationTest {
         assertEquals(Proxy.Type.DIRECT, ProxyConfiguration.createProxy("test.test.example.com", "proxy.example.com", 8080, noProxyHost).type());
         assertEquals(Proxy.Type.DIRECT, ProxyConfiguration.createProxy("192.168.10.10", "proxy.example.com", 8080, noProxyHost).type());
         assertEquals(Proxy.Type.HTTP, ProxyConfiguration.createProxy("192.169.10.10", "proxy.example.com", 8080, noProxyHost).type());
+    }
+
+    @Test
+    void proxySelectorExclusionsTurkishLocale() {
+        ProxyConfiguration.JenkinsProxySelector selector =
+                new ProxyConfiguration.JenkinsProxySelector("proxy.example.com", 8080, "*.internal.example.com");
+        Locale defaultLocale = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            assertEquals(List.of(Proxy.NO_PROXY), selector.select(URI.create("https://API.INTERNAL.example.com/")));
+            assertEquals(Proxy.Type.HTTP, selector.select(URI.create("https://EXTERNAL.example.com/")).get(0).type());
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 }

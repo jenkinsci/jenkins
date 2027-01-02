@@ -428,11 +428,11 @@ public final class ProxyConfiguration implements Describable<ProxyConfiguration>
         return httpRequestBuilder;
     }
 
-    private static class JenkinsProxySelector extends ProxySelector {
+    /*package*/ static class JenkinsProxySelector extends ProxySelector {
         @NonNull private final Proxy proxy;
         @CheckForNull private final String exclusions;
 
-        private JenkinsProxySelector(@NonNull String hostname, int port, @CheckForNull String exclusions) {
+        /*package*/ JenkinsProxySelector(@NonNull String hostname, int port, @CheckForNull String exclusions) {
             this.proxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(hostname, port));
             this.exclusions = exclusions;
         }
