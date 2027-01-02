@@ -166,3 +166,155 @@ describe("split buttons", () => {
     expect(item._tippy).toBeUndefined();
   });
 });
+
+/**
+ * Builds the children of a dropdown container, mirroring the template that
+ * lib/layout/dropdowns/submenu.jelly renders.
+ */
+function submenuTemplates(attributes = "") {
+  const container = document.createElement("div");
+  container.innerHTML = `
+    <template data-dropdown-type="SUBMENU"
+              data-dropdown-text="History"
+              ${attributes}>
+      <template data-dropdown-type="CUSTOM"><b class="custom">Custom</b></template>
+      <template data-dropdown-type="ITEM"
+                data-dropdown-text="Latest"
+                data-dropdown-href="/history/latest"></template>
+    </template>
+  `;
+  return container.children;
+}
+
+function stubDrillDown(matches) {
+  window.matchMedia = () => ({ matches });
+}
+
+describe("submenus", () => {
+  const HREF = `data-dropdown-href="/history"`;
+
+  it("links the item and shows its badge next to the submenu", () => {
+    stubDrillDown(false);
+    const items = Utils.convertHtmlToItems(
+      submenuTemplates(HREF + BADGE_ATTRIBUTES),
+    );
+    const item = Utils.generateDropdownItems(items).firstElementChild;
+
+    expect(item.tagName).toBe("A");
+    expect(item.getAttribute("href")).toBe("/history");
+    expect(
+      item.querySelector(".jenkins-dropdown__item__badge").textContent,
+    ).toBe("1");
+    expect(
+      item.querySelector(".jenkins-dropdown__item__chevron"),
+    ).not.toBeNull();
+
+    const subMenu = item._tippy.props.content;
+    expect(subMenu.querySelector(".custom")).not.toBeNull();
+    expect(subMenu.querySelector("a").getAttribute("href")).toBe(
+      "/history/latest",
+    );
+  });
+
+  it("stays a button without a badge when neither is given", () => {
+    stubDrillDown(false);
+    const items = Utils.convertHtmlToItems(submenuTemplates());
+    const item = Utils.generateDropdownItems(items).firstElementChild;
+
+    expect(item.tagName).toBe("BUTTON");
+    expect(item.querySelector(".jenkins-dropdown__item__badge")).toBeNull();
+    expect(item._tippy).toBeDefined();
+  });
+
+  /**
+   * Opens a dropdown and returns a function that drills down into its submenu
+   */
+  function openDropdown(attributes, { matches = true, pointerType } = {}) {
+    stubDrillDown(matches);
+    const button = document.createElement("button");
+    document.body.replaceChildren(button);
+    const items = Utils.convertHtmlToItems(submenuTemplates(attributes));
+    Utils.generateDropdown(
+      button,
+      (instance) => instance.setContent(Utils.generateDropdownItems(items)),
+      true,
+    );
+    const item = button._tippy.props.content.firstElementChild;
+
+    return () => {
+      document
+        .querySelectorAll("[data-tippy-root]")
+        .forEach((root) => root.remove());
+      button._tippy.show();
+      const click = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(click, "pointerType", { value: pointerType });
+      item.dispatchEvent(click);
+      const back = document.querySelector(".jenkins-dropdown__item__back");
+      return { click, subMenu: back?.closest(".jenkins-dropdown") };
+    };
+  }
+
+  it("offers the link inside the submenu when drilling down", () => {
+    const { click, subMenu } = openDropdown(HREF)();
+
+    expect(click.defaultPrevented).toBe(true);
+    expect(
+      Array.from(subMenu.querySelectorAll("a")).map((a) =>
+        a.getAttribute("href"),
+      ),
+    ).toEqual(["/history", "/history/latest"]);
+  });
+
+  it("does not add a link when drilling down without one", () => {
+    const { subMenu } = openDropdown()();
+
+    expect(subMenu.querySelectorAll("a")).toHaveLength(1);
+  });
+
+  it("drills down on touch even if the device can hover", () => {
+    const { click, subMenu } = openDropdown(HREF, {
+      matches: false,
+      pointerType: "touch",
+    })();
+
+    expect(click.defaultPrevented).toBe(true);
+    expect(subMenu.querySelectorAll("a")).toHaveLength(2);
+  });
+
+  it("follows the link on a mouse click", () => {
+    const { click, subMenu } = openDropdown(HREF, {
+      matches: false,
+      pointerType: "mouse",
+    })();
+
+    expect(click.defaultPrevented).toBe(false);
+    expect(subMenu).toBeUndefined();
+  });
+
+  it("ignores elements that are not dropdown items", () => {
+    stubDrillDown(false);
+    const children = submenuTemplates(HREF);
+    children[0].content.append(
+      document.createElement("script"),
+      document.createElement("a"),
+    );
+
+    const items = Utils.convertHtmlToItems(children);
+
+    expect(items[0].subMenu.items.map((item) => item.type)).toEqual([
+      "CUSTOM",
+      "ITEM",
+    ]);
+    expect(Utils.generateDropdownItems(items).children).toHaveLength(1);
+  });
+
+  it("keeps custom contents when drilling down again", () => {
+    const drillDown = openDropdown(HREF);
+
+    expect(drillDown().subMenu.querySelector(".custom")).not.toBeNull();
+    expect(drillDown().subMenu.querySelector(".custom")).not.toBeNull();
+  });
+});

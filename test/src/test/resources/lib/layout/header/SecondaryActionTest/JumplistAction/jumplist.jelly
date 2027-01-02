@@ -1,0 +1,8 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:dd="/lib/layout/dropdowns">
+  <dd:custom>
+    <span class="custom-entry">Custom entry</span>
+  </dd:custom>
+  <dd:separator />
+  <dd:item icon="symbol-search" text="First entry" href="${rootURL}/with-jumplist/first" />
+</j:jelly>
