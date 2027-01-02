@@ -38,7 +38,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import hudson.ExtensionList;
 import hudson.Util;
 import hudson.model.User;
 import hudson.model.UserProperty;
@@ -57,7 +56,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
-import java.util.logging.Logger;
 import jenkins.security.ApiTokenProperty;
 import net.sf.json.JSONObject;
 import org.htmlunit.FailingHttpStatusCodeException;
@@ -179,331 +177,197 @@ class ApiTokenStatsTest {
     }
 
     @Test
-    void nonCanonicalUserLoadDoesNotRetireCanonicalStats() throws Exception {
+    void nonCanonicalUserLoadAndScanAllHandover() throws Exception {
         User canonical = User.getById("foo", true);
         canonical.save();
-        File userFolder = canonical.getUserFolder();
-        ApiTokenStats canonicalStats = canonical.getProperty(ApiTokenProperty.class).getTokenStats();
-        canonicalStats.updateUsageForId("token");
-        canonicalStats.save();
-        canonicalStats.updateUsageForId("token");
-
+        ApiTokenStats cs = canonical.getProperty(ApiTokenProperty.class).getTokenStats();
+        cs.updateUsageForId("token");
+        cs.save();
+        cs.updateUsageForId("token");
         User nonCanonical = mock(User.class);
-        when(nonCanonical.getId()).thenReturn(canonical.getId());
-        when(nonCanonical.getUserFolder()).thenReturn(userFolder);
+        when(nonCanonical.getId()).thenReturn("foo");
+        when(nonCanonical.getUserFolder()).thenReturn(canonical.getUserFolder());
+        ApiTokenStats ncs = ApiTokenStats.load(nonCanonical);
+        ncs.updateUsageForId("other");
+        ncs.save();
+        // Raw XML read before canonical save so non-canonical write is directly observable.
+        assertEquals(1, diskUses(canonical, "token"));
+        assertEquals(0, diskUses(canonical, "other"));
+        cs.updateUsageForId("token");
+        cs.save();
+        assertEquals(3, diskUses(canonical, "token"));
+        assertEquals(0, diskUses(canonical, "other"));
 
-        ApiTokenStats nonCanonicalStats = ApiTokenStats.load(nonCanonical);
-        nonCanonicalStats.updateUsageForId("other");
-        nonCanonicalStats.save();
-
-        // Verify disk state directly before canonicalStats saves again so neither flush/retirement nor non-canonical writes occurred.
-        ApiTokenStats onDiskBeforeCanonicalSave =
-                (ApiTokenStats) ApiTokenStats.getConfigFile(userFolder).read();
-        assertEquals(1, onDiskBeforeCanonicalSave.findTokenStatsById("token").getUseCounter());
-        assertEquals(0, onDiskBeforeCanonicalSave.findTokenStatsById("other").getUseCounter());
-
-        canonicalStats.updateUsageForId("token");
-        canonicalStats.save();
-        ApiTokenStats onDiskAfterCanonicalSave =
-                (ApiTokenStats) ApiTokenStats.getConfigFile(userFolder).read();
-        assertEquals(3, onDiskAfterCanonicalSave.findTokenStatsById("token").getUseCounter());
-        assertEquals(0, onDiskAfterCanonicalSave.findTokenStatsById("other").getUseCounter());
-    }
-
-    @Test
-    void scanAllWithAlreadyCachedUserPreservesAndHandsOverApiTokenStats() throws Exception {
-        String persistedId = "scan-cached-persisted";
-        User initial = User.getById(persistedId, true);
-        assertNotNull(initial);
-        initial.save();
-        ApiTokenProperty initialProperty = initial.getProperty(ApiTokenProperty.class);
-        TokenUuidAndPlainValue token = initialProperty.generateNewToken("persisted-token");
-        assertTrue(initialProperty.matchesPassword(token.plainValue));
-        assertTrue(initialProperty.matchesPassword(token.plainValue));
-        ApiTokenStats initialStats = initialProperty.getTokenStats();
-        initialStats.save();
-
+        // scanAll() on cached persisted & failed-flush pending user preserves and hands over stats
+        User pUser = User.getById("scan-cached-persisted", true);
+        pUser.save();
+        ApiTokenProperty p1 = pUser.getProperty(ApiTokenProperty.class);
+        TokenUuidAndPlainValue t1 = p1.generateNewToken("p");
+        assertTrue(p1.matchesPassword(t1.plainValue) && p1.matchesPassword(t1.plainValue));
+        p1.getTokenStats().save();
         User.AllUsers.scanAll();
-        User scanned = User.getById(persistedId, false);
-        assertNotNull(scanned);
-        ApiTokenProperty scannedProperty = scanned.getProperty(ApiTokenProperty.class);
-        assertEquals(2, scannedProperty.getTokenStats().findTokenStatsById(token.tokenUuid).getUseCounter());
+        ApiTokenProperty sp1 = User.getById("scan-cached-persisted", false).getProperty(ApiTokenProperty.class);
+        assertEquals(2, sp1.getTokenStats().findTokenStatsById(t1.tokenUuid).getUseCounter());
+        assertTrue(sp1.matchesPassword(t1.plainValue));
+        sp1.getTokenStats().save();
+        p1.getTokenStats().updateUsageForId(t1.tokenUuid);
+        p1.getTokenStats().save();
+        assertEquals(3, diskUses(pUser, t1.tokenUuid));
 
-        assertTrue(scannedProperty.matchesPassword(token.plainValue));
-        scannedProperty.getTokenStats().save();
-
-        // Stale reference must no longer overwrite the scanned canonical user's statistics.
-        initialStats.updateUsageForId(token.tokenUuid);
-        initialStats.save();
-        ApiTokenStats onDisk = (ApiTokenStats) ApiTokenStats.getConfigFile(initial.getUserFolder()).read();
-        assertEquals(3, onDisk.findTokenStatsById(token.tokenUuid).getUseCounter());
-
-        String pendingId = "scan-cached-pending";
-        User pendingInitial = User.getById(pendingId, true);
-        assertNotNull(pendingInitial);
-        pendingInitial.save();
-        File pendingFolder = pendingInitial.getUserFolder();
-        Path pendingStatsPath = ApiTokenStats.getConfigFile(pendingFolder).getFile().toPath();
-        ApiTokenProperty pendingProperty = pendingInitial.getProperty(ApiTokenProperty.class);
-        TokenUuidAndPlainValue pendingToken = pendingProperty.generateNewToken("pending-token");
-        Files.createDirectories(pendingStatsPath.resolve("blocker"));
+        User fUser = User.getById("scan-cached-pending", true);
+        fUser.save();
+        Path blocker = blockStats(fUser);
         try {
-            assertTrue(pendingProperty.matchesPassword(pendingToken.plainValue));
-            pendingProperty.getTokenStats().save();
-
+            ApiTokenProperty p2 = fUser.getProperty(ApiTokenProperty.class);
+            TokenUuidAndPlainValue t2 = p2.generateNewToken("pending");
+            assertTrue(p2.matchesPassword(t2.plainValue));
+            p2.getTokenStats().save();
             User.AllUsers.scanAll();
-            User pendingScanned = User.getById(pendingId, false);
-            assertNotNull(pendingScanned);
-
-            Util.deleteRecursive(pendingStatsPath.toFile());
-            ApiTokenProperty pendingScannedProperty = pendingScanned.getProperty(ApiTokenProperty.class);
-            assertTrue(pendingScannedProperty.matchesPassword(pendingToken.plainValue));
-            pendingScannedProperty.getTokenStats().save();
-
-            ApiTokenStats recoveredDisk = (ApiTokenStats) ApiTokenStats.getConfigFile(pendingFolder).read();
-            assertEquals(2, recoveredDisk.findTokenStatsById(pendingToken.tokenUuid).getUseCounter());
+            Util.deleteRecursive(blocker.toFile());
+            ApiTokenProperty sp2 = User.getById("scan-cached-pending", false).getProperty(ApiTokenProperty.class);
+            assertTrue(sp2.matchesPassword(t2.plainValue));
+            sp2.getTokenStats().save();
+            assertEquals(2, diskUses(fUser, t2.tokenUuid));
         } finally {
-            Util.deleteRecursive(pendingStatsPath.toFile());
+            Util.deleteRecursive(blocker.toFile());
         }
     }
 
     @Test
-    void concurrentReloadAndGetByIdAfterFailedFlushPreservesActiveStats() throws Exception {
-        String targetId = "reload-create-failed-flush";
-        User initial = User.getById(targetId, true);
-        assertNotNull(initial);
-        initial.save();
-        File userFolder = initial.getUserFolder();
-        Path statsPath = ApiTokenStats.getConfigFile(userFolder).getFile().toPath();
-        ApiTokenProperty initialProperty = initial.getProperty(ApiTokenProperty.class);
-        TokenUuidAndPlainValue token = initialProperty.generateNewToken("reload-token");
-
-        Files.createDirectories(statsPath.resolve("blocker"));
-        AtomicInteger calls = new AtomicInteger();
-        CountDownLatch reloadPaused = new CountDownLatch(1);
-        CountDownLatch allowReloadResume = new CountDownLatch(1);
-        UserPropertyDescriptor pauseProperty = new UserPropertyDescriptor(PauseOnSetUserProperty.class) {
-            @Override
-            public UserProperty newInstance(User user) {
-                return targetId.equals(user.getId()) ? new PauseOnSetUserProperty() : null;
-            }
-        };
-        PauseOnSetUserProperty.hook = user -> {
-            if (targetId.equals(user.getId()) && calls.getAndIncrement() == 0) {
-                pauseAt(reloadPaused, allowReloadResume);
-            }
-        };
-
-        ExtensionList<UserPropertyDescriptor> descriptors = UserProperty.all();
-        descriptors.size();
-        descriptors.add(pauseProperty);
-        ExecutorService executor = Executors.newSingleThreadExecutor(new DaemonThreadFactory());
-        try {
-            assertTrue(initialProperty.matchesPassword(token.plainValue));
-            initialProperty.getTokenStats().save();
-
-            final Future<Void> reloadFuture = executor.submit(() -> {
-                User.reload();
-                return null;
-            });
-            assertTrue(reloadPaused.await(10, TimeUnit.SECONDS));
-
-            User concurrentCreator = User.getById(targetId, true);
-            assertNotNull(concurrentCreator);
-
-            allowReloadResume.countDown();
-            reloadFuture.get(10, TimeUnit.SECONDS);
-
-            Util.deleteRecursive(statsPath.toFile());
-            User canonical = User.getById(targetId, false);
-            assertNotNull(canonical);
-            ApiTokenProperty canonicalProperty = canonical.getProperty(ApiTokenProperty.class);
-            assertTrue(canonicalProperty.matchesPassword(token.plainValue));
-            canonicalProperty.getTokenStats().save();
-
-            ApiTokenStats onDisk = (ApiTokenStats) ApiTokenStats.getConfigFile(userFolder).read();
-            assertEquals(2, onDisk.findTokenStatsById(token.tokenUuid).getUseCounter());
-        } finally {
-            PauseOnSetUserProperty.hook = null;
-            allowReloadResume.countDown();
-            executor.shutdownNow();
-            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
-                Logger.getLogger(ApiTokenStatsTest.class.getName())
-                        .warning("Timed out waiting for reload worker to terminate");
-            }
-            descriptors.remove(pauseProperty);
-            Util.deleteRecursive(statsPath.toFile());
-        }
-    }
-
-    @Test
-    void discardedCandidateAfterFailedFlushDoesNotScheduleRetryOverWinner() throws Exception {
-        String targetId = "loser-retry-after-failed-flush";
-        int previousDelay = ApiTokenStats.SAVE_DELAY_SECONDS;
+    void concurrentReloadDeleteAndRetryRacesPreserveAndRetireStats() throws Exception {
+        String xId = "loser-retry-flush", dId = "delete-during-load";
+        int prevDelay = ApiTokenStats.SAVE_DELAY_SECONDS;
         ApiTokenStats.SAVE_DELAY_SECONDS = 1;
-
-        User initial = User.getById(targetId, true);
-        assertNotNull(initial);
-        initial.save();
-        File userFolder = initial.getUserFolder();
-        Path statsPath = ApiTokenStats.getConfigFile(userFolder).getFile().toPath();
-        ApiTokenProperty initialProperty = initial.getProperty(ApiTokenProperty.class);
-        TokenUuidAndPlainValue tokenA = initialProperty.generateNewToken("token-a");
-
-        Files.createDirectories(statsPath.resolve("blocker"));
-        AtomicInteger calls = new AtomicInteger();
-        CountDownLatch reloadPaused = new CountDownLatch(1);
-        CountDownLatch allowReloadResume = new CountDownLatch(1);
-        CountDownLatch loserPaused = new CountDownLatch(1);
-        CountDownLatch allowLoserResume = new CountDownLatch(1);
-
-        UserPropertyDescriptor pauseProperty = new UserPropertyDescriptor(PauseOnSetUserProperty.class) {
-            @Override
-            public UserProperty newInstance(User user) {
-                return targetId.equals(user.getId()) ? new PauseOnSetUserProperty() : null;
-            }
-        };
-        PauseOnSetUserProperty.hook = user -> {
-            if (!targetId.equals(user.getId())) {
-                return;
-            }
-            int call = calls.getAndIncrement();
-            if (call == 0) {
-                pauseAt(reloadPaused, allowReloadResume);
-            } else if (call == 1) {
-                pauseAt(loserPaused, allowLoserResume);
-            }
-        };
-
-        ExtensionList<UserPropertyDescriptor> descriptors = UserProperty.all();
-        descriptors.size();
-        descriptors.add(pauseProperty);
-        ExecutorService executor = Executors.newFixedThreadPool(2, new DaemonThreadFactory());
+        ExecutorService exec = Executors.newFixedThreadPool(2, new DaemonThreadFactory());
+        CountDownLatch pReload = new CountDownLatch(1), gReload = new CountDownLatch(1), pLoser = new CountDownLatch(1), gLoser = new CountDownLatch(1);
         try {
-            assertTrue(initialProperty.matchesPassword(tokenA.plainValue));
-            initialProperty.getTokenStats().save();
-
-            final Future<Void> reloadFuture = executor.submit(() -> {
-                User.reload();
-                return null;
-            });
-            assertTrue(reloadPaused.await(10, TimeUnit.SECONDS));
-
-            Future<User> loserFuture = executor.submit(() -> User.getById(targetId, true));
-            assertTrue(loserPaused.await(10, TimeUnit.SECONDS));
-
-            User winner = User.getById(targetId, true);
-            assertNotNull(winner);
-
-            Util.deleteRecursive(statsPath.toFile());
-            ApiTokenProperty winnerProperty = winner.getProperty(ApiTokenProperty.class);
-            TokenUuidAndPlainValue tokenB = winnerProperty.generateNewToken("token-b");
-            winner.save();
-            assertTrue(winnerProperty.matchesPassword(tokenB.plainValue));
-            winnerProperty.getTokenStats().save();
-
-            allowLoserResume.countDown();
-            assertSame(winner, loserFuture.get(10, TimeUnit.SECONDS));
-
-            allowReloadResume.countDown();
-            reloadFuture.get(10, TimeUnit.SECONDS);
-
-            // Wait past SAVE_DELAY_SECONDS so any stray retry scheduled by the discarded candidate would run.
-            Thread.sleep(1500);
-            ApiTokenStats onDisk = (ApiTokenStats) ApiTokenStats.getConfigFile(userFolder).read();
-            assertEquals(1, onDisk.findTokenStatsById(tokenA.tokenUuid).getUseCounter());
-            assertEquals(1, onDisk.findTokenStatsById(tokenB.tokenUuid).getUseCounter());
-        } finally {
-            PauseOnSetUserProperty.hook = null;
-            allowLoserResume.countDown();
-            allowReloadResume.countDown();
-            executor.shutdownNow();
-            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
-                Logger.getLogger(ApiTokenStatsTest.class.getName())
-                        .warning("Timed out waiting for concurrent retry test workers to terminate");
+            User u2 = User.getById(xId, true);
+            u2.save();
+            Path s2 = blockStats(u2);
+            ApiTokenProperty p2 = u2.getProperty(ApiTokenProperty.class);
+            TokenUuidAndPlainValue ta = p2.generateNewToken("ta");
+            AtomicInteger xc = new AtomicInteger();
+            try (var ignored = withPauseHook(xId, u -> {
+                int c = xc.getAndIncrement();
+                if (c == 0) {
+                    pauseAt(pReload, gReload);
+                } else if (c == 1) {
+                    pauseAt(pLoser, gLoser);
+                }
+            })) {
+                assertTrue(p2.matchesPassword(ta.plainValue));
+                p2.getTokenStats().save();
+                Future<Void> fr = exec.submit(() -> {
+                    User.reload();
+                    return null;
+                });
+                assertTrue(pReload.await(10, TimeUnit.SECONDS));
+                Future<User> fl = exec.submit(() -> User.getById(xId, true));
+                assertTrue(pLoser.await(10, TimeUnit.SECONDS));
+                User winner = User.getById(xId, true);
+                Util.deleteRecursive(s2.toFile());
+                ApiTokenProperty wp = winner.getProperty(ApiTokenProperty.class);
+                TokenUuidAndPlainValue tb = wp.generateNewToken("tb");
+                winner.save();
+                assertTrue(wp.matchesPassword(tb.plainValue));
+                wp.getTokenStats().save();
+                gLoser.countDown();
+                assertSame(winner, fl.get(10, TimeUnit.SECONDS));
+                gReload.countDown();
+                fr.get(10, TimeUnit.SECONDS);
+                Thread.sleep(1500);
+                assertEquals(1, diskUses(u2, ta.tokenUuid));
+                assertEquals(1, diskUses(u2, tb.tokenUuid));
+                ApiTokenProperty postReload = User.getById(xId, false).getProperty(ApiTokenProperty.class);
+                assertTrue(postReload.matchesPassword(ta.plainValue));
+                postReload.getTokenStats().save();
+                assertEquals(2, diskUses(u2, ta.tokenUuid));
+            } finally {
+                Util.deleteRecursive(s2.toFile());
             }
-            descriptors.remove(pauseProperty);
-            ApiTokenStats.SAVE_DELAY_SECONDS = previousDelay;
-            Util.deleteRecursive(statsPath.toFile());
+
+            User u3 = User.getById(dId, true);
+            u3.save();
+            Path s3 = blockStats(u3);
+            ApiTokenProperty p3 = u3.getProperty(ApiTokenProperty.class);
+            TokenUuidAndPlainValue t3 = p3.generateNewToken("td");
+            ApiTokenStats prev3 = p3.getTokenStats();
+            CountDownLatch lPaused = new CountDownLatch(1), lGo = new CountDownLatch(1);
+            AtomicInteger dc = new AtomicInteger();
+            try (var ignored = withPauseHook(dId, u -> {
+                if (dc.getAndIncrement() == 0) {
+                    pauseAt(lPaused, lGo);
+                }
+            })) {
+                assertTrue(p3.matchesPassword(t3.plainValue));
+                prev3.save();
+                assertTrue(prev3.hasPendingSaves());
+                Future<Void> fd = exec.submit(() -> {
+                    u3.load();
+                    return null;
+                });
+                assertTrue(lPaused.await(10, TimeUnit.SECONDS));
+                u3.delete();
+                assertFalse(prev3.hasPendingSaves());
+                User recreated = User.getById(dId, true);
+                recreated.save();
+                lGo.countDown();
+                fd.get(10, TimeUnit.SECONDS);
+                prev3.updateUsageForId(t3.tokenUuid);
+                prev3.save();
+                recreated.getProperty(ApiTokenProperty.class).getTokenStats().save();
+                assertEquals(0, diskUses(recreated, t3.tokenUuid));
+            } finally {
+                lGo.countDown();
+                Util.deleteRecursive(s3.toFile());
+            }
+        } finally {
+            gLoser.countDown();
+            gReload.countDown();
+            ApiTokenStats.SAVE_DELAY_SECONDS = prevDelay;
+            exec.shutdownNow();
+            try {
+                exec.awaitTermination(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
-    @Test
-    void deleteDuringConcurrentLoadRetiresPendingStats() throws Exception {
-        String targetId = "delete-during-load";
-        User initial = User.getById(targetId, true);
-        assertNotNull(initial);
-        initial.save();
-        Path statsPath = ApiTokenStats.getConfigFile(initial.getUserFolder()).getFile().toPath();
-        ApiTokenProperty initialProperty = initial.getProperty(ApiTokenProperty.class);
-        TokenUuidAndPlainValue token = initialProperty.generateNewToken("delete-token");
-        ApiTokenStats previousStats = initialProperty.getTokenStats();
-
-        Files.createDirectories(statsPath.resolve("blocker"));
-        AtomicInteger calls = new AtomicInteger();
-        CountDownLatch loadPaused = new CountDownLatch(1);
-        CountDownLatch allowLoadResume = new CountDownLatch(1);
-        UserPropertyDescriptor pauseProperty = new UserPropertyDescriptor(PauseOnSetUserProperty.class) {
-            @Override
-            public UserProperty newInstance(User user) {
-                return targetId.equals(user.getId()) ? new PauseOnSetUserProperty() : null;
-            }
-        };
-        PauseOnSetUserProperty.hook = user -> {
-            if (targetId.equals(user.getId()) && calls.getAndIncrement() == 0) {
-                pauseAt(loadPaused, allowLoadResume);
-            }
-        };
-
-        ExtensionList<UserPropertyDescriptor> descriptors = UserProperty.all();
-        descriptors.size();
-        descriptors.add(pauseProperty);
-        ExecutorService executor = Executors.newSingleThreadExecutor(new DaemonThreadFactory());
-        try {
-            assertTrue(initialProperty.matchesPassword(token.plainValue));
-            previousStats.save();
-            assertTrue(previousStats.hasPendingSaves());
-
-            Future<Void> loadFuture = executor.submit(() -> {
-                initial.load();
-                return null;
-            });
-            assertTrue(loadPaused.await(10, TimeUnit.SECONDS));
-
-            initial.delete();
-            assertFalse(previousStats.hasPendingSaves());
-
-            User recreated = User.getById(targetId, true);
-            assertNotNull(recreated);
-            recreated.save();
-
-            allowLoadResume.countDown();
-            loadFuture.get(10, TimeUnit.SECONDS);
-
-            previousStats.updateUsageForId(token.tokenUuid);
-            previousStats.save();
-            ApiTokenStats recreatedStats = recreated.getProperty(ApiTokenProperty.class).getTokenStats();
-            recreatedStats.save();
-
-            ApiTokenStats onDisk = (ApiTokenStats) ApiTokenStats.getConfigFile(recreated.getUserFolder()).read();
-            assertEquals(0, onDisk.findTokenStatsById(token.tokenUuid).getUseCounter());
-        } finally {
-            PauseOnSetUserProperty.hook = null;
-            allowLoadResume.countDown();
-            executor.shutdownNow();
-            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
-                Logger.getLogger(ApiTokenStatsTest.class.getName())
-                        .warning("Timed out waiting for concurrent load/delete worker to terminate");
-            }
-            descriptors.remove(pauseProperty);
-            Util.deleteRecursive(statsPath.toFile());
-        }
+    private static Path blockStats(User u) throws Exception {
+        Path p = ApiTokenStats.getConfigFile(u.getUserFolder()).getFile().toPath();
+        Files.createDirectories(p.resolve("blocker"));
+        return p;
     }
 
-    private static void pauseAt(CountDownLatch paused, CountDownLatch resume) {
-        paused.countDown();
+    private static int diskUses(User u, String uuid) throws Exception {
+        return ((ApiTokenStats) ApiTokenStats.getConfigFile(u.getUserFolder()).read()).findTokenStatsById(uuid).getUseCounter();
+    }
+
+    private static AutoCloseable withPauseHook(String targetId, Consumer<User> hook) {
+        UserPropertyDescriptor d = new UserPropertyDescriptor(PauseOnSetUserProperty.class) {
+            @Override
+            public UserProperty newInstance(User u) {
+                return targetId.equals(u.getId()) ? new PauseOnSetUserProperty() : null;
+            }
+        };
+        PauseOnSetUserProperty.hook = u -> {
+            if (targetId.equals(u.getId())) {
+                hook.accept(u);
+            }
+        };
+        UserProperty.all().size();
+        UserProperty.all().add(d);
+        return () -> {
+            PauseOnSetUserProperty.hook = null;
+            UserProperty.all().remove(d);
+        };
+    }
+
+    private static void pauseAt(CountDownLatch p, CountDownLatch r) {
+        p.countDown();
         try {
-            assertTrue(resume.await(10, TimeUnit.SECONDS));
+            assertTrue(r.await(10, TimeUnit.SECONDS));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new AssertionError(e);

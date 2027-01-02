@@ -52,6 +52,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -203,72 +204,49 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
     private User(String id, String fullName) {
         this.id = id;
         this.fullName = fullName;
-        load(id, false);
+        load(id);
     }
 
     @Override
     public void load() {
-        ApiTokenStats previousStats = getTokenStats();
-        load(id, false);
-        if (id == null || !AllUsers.isAvailable()) {
-            initializeCanonicalTokenStats();
-            if (previousStats != null) {
-                previousStats.retire();
-            }
-            return;
-        }
-        AllUsers.withPublicationLock(id, () -> {
-            User canonical = AllUsers.get(id);
-            if (canonical == this) {
-                initializeCanonicalTokenStats();
-                if (previousStats != null) {
-                    previousStats.retire();
+        ApiTokenProperty prop = getProperty(ApiTokenProperty.class);
+        ApiTokenStats prev = prop == null ? null : prop.getTokenStats();
+        load(id);
+        if (prev != null && id != null && Jenkins.getInstanceOrNull() != null && !ExtensionList.lookup(AllUsers.class).isEmpty()) {
+            AllUsers.withPublicationLock(id, () -> {
+                User canonical = AllUsers.get(id);
+                if (canonical == this || canonical != null || !prev.hasPendingSaves()) {
+                    prev.retire();
                 }
-            } else if (previousStats != null && (canonical != null || !previousStats.hasPendingSaves())) {
-                previousStats.retire();
-            }
-            return null;
-        });
+                return null;
+            });
+        } else if (prev != null) {
+            prev.retire();
+        }
     }
 
-    private void load(String userId, boolean activateTokenStats) {
+    private void load(String userId) {
         clearExistingProperties();
         loadFromUserConfigFile(userId);
-        fixUpAfterLoad(activateTokenStats);
+        fixUpAfterLoad();
     }
 
-    private void fixUpAfterLoad(boolean activateTokenStats) {
+    private void fixUpAfterLoad() {
         removeNullsThatFailedToLoad();
         allocateDefaultPropertyInstancesAsNeeded();
-        setUserToProperties(activateTokenStats);
+        setUserToProperties();
     }
 
-    private void setUserToProperties(boolean activateTokenStats) {
+    private void setUserToProperties() {
         for (UserProperty p : properties) {
-            if (!activateTokenStats && p instanceof ApiTokenProperty apiTokenProperty) {
-                apiTokenProperty.setUserWithoutTokenStats(this);
-            } else {
-                p.setUser(this);
-            }
-        }
-    }
-
-    private @CheckForNull ApiTokenStats getTokenStats() {
-        ApiTokenProperty apiTokenProperty = getProperty(ApiTokenProperty.class);
-        return apiTokenProperty == null ? null : apiTokenProperty.getTokenStats();
-    }
-
-    private void initializeCanonicalTokenStats() {
-        ApiTokenProperty apiTokenProperty = getProperty(ApiTokenProperty.class);
-        if (apiTokenProperty != null) {
-            apiTokenProperty.initializeCanonicalTokenStats();
+            p.setUser(this);
         }
     }
 
     private void retireTokenStats() {
-        ApiTokenStats apiTokenStats = getTokenStats();
-        if (apiTokenStats != null) {
-            apiTokenStats.retire();
+        ApiTokenProperty p = getProperty(ApiTokenProperty.class);
+        if (p != null && p.getTokenStats() != null) {
+            p.getTokenStats().retire();
         }
     }
 
@@ -635,7 +613,7 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
         User u = AllUsers.get(id);
         if (u == null && create) {
             u = new User(id, fullName);
-            User existing = AllUsers.publishIfAbsent(id, u);
+            User existing = AllUsers.publish(id, u, false);
             if (existing != null) {
                 return existing;
             }
@@ -1170,8 +1148,7 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
         private final ConcurrentMap<String, User> byName = new ConcurrentHashMap<>();
         private final ConcurrentMap<String, KeyLock> publicationLocks = new ConcurrentHashMap<>();
 
-        private static final class KeyLock {
-            private final ReentrantLock lock = new ReentrantLock();
+        private static final class KeyLock extends ReentrantLock {
             private int waiters;
         }
 
@@ -1224,8 +1201,8 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
                     LOGGER.warning(() -> "ignoring " + xml + " with <id> " + user.id + " expected to be in " + expectedFolderName);
                     continue;
                 }
-                user.fixUpAfterLoad(false);
-                var old = publishScanned(user);
+                user.fixUpAfterLoad();
+                var old = publish(user.id, user, true);
                 if (old != null) {
                     LOGGER.warning(() -> "entry for " + user.id + " in " + dir + " duplicates one seen earlier for " + old.id);
                 } else {
@@ -1246,23 +1223,23 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
         }
 
         private static void reload() throws IOException {
-            var previousUsers = new ArrayList<>(getInstance().byName.values());
+            var prev = new ArrayList<>(getInstance().byName.values());
             getInstance().byName.clear();
             UserDetailsCache.get().invalidateAll();
             try {
                 scanAll();
             } finally {
-                for (User previous : previousUsers) {
-                    if (previous.id == null || get(previous.id) != previous) {
-                        previous.retireTokenStats();
-                        if (previous.id != null) {
-                            withPublicationLock(previous.id, () -> {
-                                if (get(previous.id) == null) {
-                                    ApiTokenStats.retirePending(getUserFolderFor(previous.id));
-                                }
-                                return null;
-                            });
-                        }
+                for (User p : prev) {
+                    if (p.id == null || get(p.id) != p) {
+                        p.retireTokenStats();
+                    }
+                    if (p.id != null) {
+                        withPublicationLock(p.id, () -> {
+                            if (get(p.id) == null) {
+                                ApiTokenStats.retirePending(getUserFolderFor(p.id));
+                            }
+                            return null;
+                        });
                     }
                 }
             }
@@ -1272,44 +1249,21 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
             getInstance().byName.clear();
         }
 
-        private static boolean isAvailable() {
-            return Jenkins.getInstanceOrNull() != null && !ExtensionList.lookup(AllUsers.class).isEmpty();
-        }
-
-        private KeyLock acquirePublicationLock(String key) {
-            KeyLock entry = publicationLocks.compute(key, (k, existing) -> {
-                KeyLock lock = existing != null ? existing : new KeyLock();
-                lock.waiters++;
-                return lock;
-            });
-            entry.lock.lock();
-            return entry;
-        }
-
-        private void releasePublicationLock(String key, KeyLock entry) {
-            entry.lock.unlock();
-            publicationLocks.computeIfPresent(key, (k, existing) -> {
-                if (existing != entry) {
-                    return existing;
-                }
-                existing.waiters--;
-                return existing.waiters == 0 ? null : existing;
-            });
-        }
-
-        /**
-         * Serializes operations affecting canonical {@link User} publication and {@link ApiTokenStats} ownership
-         * for a single normalized user ID without holding locks across unrelated IDs or property creation.
-         */
         @Restricted(NoExternalUse.class)
         public static <T> T withPublicationLock(@NonNull String id, @NonNull Supplier<T> action) {
-            var instance = getInstance();
+            var locks = getInstance().publicationLocks;
             String key = idStrategy().keyFor(id);
-            KeyLock entry = instance.acquirePublicationLock(key);
+            KeyLock entry = locks.compute(key, (k, l) -> {
+                KeyLock r = l != null ? l : new KeyLock();
+                r.waiters++;
+                return r;
+            });
+            entry.lock();
             try {
                 return action.get();
             } finally {
-                instance.releasePublicationLock(key, entry);
+                entry.unlock();
+                locks.computeIfPresent(key, (k, l) -> l == entry && --l.waiters == 0 ? null : l);
             }
         }
 
@@ -1317,54 +1271,45 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
             return getInstance().byName.get(idStrategy().keyFor(id));
         }
 
-        private static @CheckForNull User publishIfAbsent(@NonNull String id, @NonNull User candidate) {
+        private static @CheckForNull User publish(@NonNull String id, @NonNull User user, boolean replace) {
             return withPublicationLock(id, () -> {
-                var byName = getInstance().byName;
                 String key = idStrategy().keyFor(id);
-                User existing = byName.get(key);
-                if (existing != null) {
-                    candidate.retireTokenStats();
+                User existing = getInstance().byName.get(key);
+                if (!replace && existing != null) {
                     return existing;
                 }
-                candidate.initializeCanonicalTokenStats();
-                existing = byName.putIfAbsent(key, candidate);
-                if (existing != null) {
-                    candidate.retireTokenStats();
-                    return existing;
+                ApiTokenProperty p = user.getProperty(ApiTokenProperty.class);
+                if (p != null) {
+                    p.initializeCanonicalTokenStats();
                 }
-                return null;
-            });
-        }
-
-        private static @CheckForNull User publishScanned(@NonNull User user) {
-            return withPublicationLock(user.id, () -> {
-                String key = idStrategy().keyFor(user.id);
-                var byName = getInstance().byName;
-                User old = byName.get(key);
-                user.initializeCanonicalTokenStats();
-                if (old != null && old != user) {
-                    old.retireTokenStats();
+                getInstance().byName.put(key, user);
+                if (replace && existing != null && existing != user) {
+                    existing.retireTokenStats();
                 }
-                byName.put(key, user);
-                return old;
+                return existing;
             });
         }
 
         private static void delete(@NonNull User user) throws IOException {
-            var instance = getInstance();
-            String idKey = idStrategy().keyFor(user.id);
-            KeyLock entry = instance.acquirePublicationLock(idKey);
             try {
-                User removed = instance.byName.remove(idKey);
-                if (removed != null && removed != user) {
-                    removed.retireTokenStats();
-                }
-                user.retireTokenStats();
-                ApiTokenStats.retirePending(getUserFolderFor(user.id));
-                Util.deleteRecursive(getUserFolderFor(user.id));
-                UserDetailsCache.get().invalidate(idKey);
-            } finally {
-                instance.releasePublicationLock(idKey, entry);
+                withPublicationLock(user.id, () -> {
+                    String idKey = idStrategy().keyFor(user.id);
+                    User removed = getInstance().byName.remove(idKey);
+                    if (removed != null && removed != user) {
+                        removed.retireTokenStats();
+                    }
+                    user.retireTokenStats();
+                    ApiTokenStats.retirePending(getUserFolderFor(user.id));
+                    try {
+                        Util.deleteRecursive(getUserFolderFor(user.id));
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                    UserDetailsCache.get().invalidate(idKey);
+                    return null;
+                });
+            } catch (UncheckedIOException e) {
+                throw e.getCause();
             }
         }
 

@@ -51,7 +51,6 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -127,31 +126,22 @@ public class ApiTokenProperty extends UserProperty {
 
     @Override
     protected void setUser(User u) {
-        setUser(u, ApiTokenStats::load);
-    }
-
-    @Restricted(NoExternalUse.class)
-    public void setUserWithoutTokenStats(User u) {
-        setUser(u, ApiTokenStats::createRetired);
-    }
-
-    @Restricted(NoExternalUse.class)
-    public void initializeCanonicalTokenStats() {
-        this.tokenStats = ApiTokenStats.loadCanonical(user);
-    }
-
-    private void setUser(User u, Function<User, ApiTokenStats> statsLoader) {
         super.setUser(u);
 
         if (this.tokenStore == null) {
             this.tokenStore = new ApiTokenStore();
         }
         if (this.tokenStats == null) {
-            this.tokenStats = statsLoader.apply(user);
+            this.tokenStats = ApiTokenStats.load(user);
         }
         if (this.apiToken != null) {
             this.tokenStore.regenerateTokenFromLegacyIfRequired(this.apiToken);
         }
+    }
+
+    @Restricted(NoExternalUse.class)
+    public void initializeCanonicalTokenStats() {
+        this.tokenStats = ApiTokenStats.load(user, true);
     }
 
     /**
