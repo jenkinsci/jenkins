@@ -44,6 +44,20 @@ jobs:
     runs-on: ubuntu-latest
     if: github.repository_owner == 'jenkinsci'
     steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: jenkins
+          persist-credentials: false
+      - name: Check out changelog generator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jenkinsci/core-changelog-generator
+          # Current master commit (v2.2.2 is 11 commits behind); pin to avoid running unpinned master code
+          ref: a89c14551f436745c50a08effd28915abf182c84
+          path: core-changelog-generator
+          persist-credentials: false
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: generate-token
         with:
@@ -51,11 +65,10 @@ jobs:
           private-key: ${{ secrets.JENKINS_CHANGELOG_UPDATER_PRIVATE_KEY }}
           owner: jenkins-infra
           repositories: jenkins.io
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
+          permission-contents: write
+          permission-pull-requests: write
       - name: Publish jenkins.io changelog draft
+        working-directory: jenkins
         env:
           GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
           GITHUB_AUTH: "nobody:${{ steps.generate-token.outputs.token }}"
@@ -64,9 +77,8 @@ jobs:
           GIT_COMMITTER_NAME: jenkins-infra-changelog-generator
           GIT_COMMITTER_EMAIL: <86592549+jenkins-infra-changelog-generator[bot]@users.noreply.github.com>
         run: |
-          wget --quiet https://raw.githubusercontent.com/jenkinsci/core-changelog-generator/master/generate-weekly-changelog.sh
           # Create a Python virtual environment for pip install
           # See https://github.com/jenkinsci/core-changelog-generator/issues/37
           python3 -m venv venv
           source venv/bin/activate
-          bash generate-weekly-changelog.sh
+          bash ../core-changelog-generator/generate-weekly-changelog.sh
