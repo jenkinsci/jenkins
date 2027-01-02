@@ -4043,10 +4043,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"hotkeys-js@npm:3.13.15":
-  version: 3.13.15
-  resolution: "hotkeys-js@npm:3.13.15"
-  checksum: 10c0/230715080fef0ae1f0b7069adfaf9df7cdfaa9e1130b7a576c24a8f20c83c0b66565bae4547657139c65552f74628c7fc575736fbcf3cc26cdc007ccec2ad098
+"hotkeys-js@npm:4.1.9":
+  version: 4.1.9
+  resolution: "hotkeys-js@npm:4.1.9"
+  checksum: 10c0/4748a1be08ea0829ed033f31f4014b3f1e5a1cf3e6902ec24420496c2f160a10391e19a982efb8d3a37e2bf77186f46c3ae7d6358e20991b7dcda7481d199cf3
   languageName: node
   linkType: hard
 
@@ -4264,7 +4264,7 @@ __metadata:
     globals: "npm:17.15.1"
     handlebars: "npm:4.7.10"
     handlebars-loader: "npm:1.7.3"
-    hotkeys-js: "npm:3.13.15"
+    hotkeys-js: "npm:4.1.9"
     jquery: "npm:4.1.0"
     jsdom: "npm:31.3.0"
     lodash: "npm:4.18.1"
