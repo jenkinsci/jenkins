@@ -177,6 +177,63 @@ describe("queue overview", () => {
     expect(document.getElementById("queue-error").hidden).toBe(true);
   });
 
+  it("restores a search beyond the queue limit before polling", async () => {
+    window.history.replaceState(null, "", "/?q=p4&queue=waiting");
+    document.getElementById("queue-search").value = "p4";
+    const { fetch, calls } = controlledFetch();
+    overview = initQueueOverview(document.getElementById("queue-overview"), {
+      fetch,
+      interval: 60_000,
+    });
+    calls[0].resolve(
+      response(data(["p0", "p1"], { queued: 5, matched: 5 }), '"a"'),
+    );
+    await flush();
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1].url).toBe(
+      "/jenkins/computer/queue/data?q=p4&queue=waiting",
+    );
+    expect(calls[1].init.headers["If-None-Match"]).toBeUndefined();
+    const result = data(["p4"], { queued: 5, matched: 1, waiting: 1 });
+    result.queue[0].state = "waiting";
+    calls[1].resolve(response(result, '"b"'));
+    await overview.ready;
+    expect(names()).toEqual(["p4"]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("does not reuse the first ETag before rendering its data", async () => {
+    const search = document.getElementById("queue-search");
+    search.value = "p4";
+    const { fetch, calls } = controlledFetch();
+    overview = initQueueOverview(document.getElementById("queue-overview"), {
+      fetch,
+      interval: 60_000,
+    });
+    calls[0].resolve(response(data(["p0", "p1"], { queued: 5 }), '"a"'));
+    await flush();
+    expect(calls[1].url).toContain("?q=p4");
+
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls[2].url).toBe(calls[0].url);
+    const validator = calls[2].init.headers["If-None-Match"];
+    calls[2].resolve(
+      validator === '"a"'
+        ? { status: 304 }
+        : response(data(["p0", "p1"], { queued: 5 }), '"a"'),
+    );
+    await flush();
+    calls[1].resolve(response(data(["p4"], { queued: 5 }), '"b"'));
+    await overview.ready;
+    expect(names()).toEqual(["p0", "p1"]);
+    expect(validator).toBeUndefined();
+    overview.refresh();
+    expect(calls[3].init.headers["If-None-Match"]).toBe('"a"');
+  });
+
   it("filters on the server when the queue is cut short", async () => {
     const { fetch, calls } = controlledFetch();
     overview = initQueueOverview(document.getElementById("queue-overview"), {
