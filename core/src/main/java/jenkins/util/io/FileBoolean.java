@@ -1,10 +1,14 @@
 package jenkins.util.io;
 
+import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Util;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
@@ -24,12 +28,15 @@ public class FileBoolean {
     private final File file;
     private volatile Boolean state;
 
-    public FileBoolean(File file) {
+    public FileBoolean(@NonNull File file) {
         this.file = file;
     }
 
-    public FileBoolean(Class owner, String name) {
-        this(new File(Jenkins.get().getRootDir(), owner.getName().replace('$', '.') + '/' + name));
+    @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "Low risk: rarely used API.")
+    public FileBoolean(@NonNull Class owner, @NonNull String name) {
+        this(new File(Jenkins.get().getRootDir(),
+                      Path.of(owner.getName().replace('$', '.'),
+                              Objects.toString(Path.of(name).getFileName(), "")).toString()));
     }
 
     /**
@@ -37,6 +44,11 @@ public class FileBoolean {
      */
     public boolean get() {
         return state = file.exists();
+    }
+
+    /* Package protected for test */
+    String getAbsolutePath() {
+        return file.getAbsolutePath();
     }
 
     /**
