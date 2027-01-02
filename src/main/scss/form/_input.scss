@@ -37,6 +37,10 @@
   }
 }
 
+.jenkins-input--error {
+  border-color: var(--error-color);
+}
+
 input,
 textarea,
 select {

@@ -46,7 +46,8 @@ export const errorPanel = {
    */
   fill(container, { reason, details = "" }) {
     keepOnly(container, "reason", [reason]);
-    container.querySelector(".error-details").textContent = ` ${details}`;
+    container.querySelector(".app-setup-wizard__error-details").textContent =
+      ` ${details}`;
   },
 };
 

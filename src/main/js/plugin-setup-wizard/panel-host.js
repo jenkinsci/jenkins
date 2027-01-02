@@ -54,7 +54,7 @@ export default function createPanelHost(container) {
     const fading = next !== undefined;
     next = undefined;
     if (panel === currentPanel) {
-      const body = container.querySelector(".modal-body");
+      const body = container.querySelector(".app-setup-wizard__body");
       const animations = body?.getAnimations?.() || [];
       animations.forEach((animation) => animation.cancel());
       if (panel.update) {
@@ -74,7 +74,7 @@ export default function createPanelHost(container) {
 
   /** Fades out the current panel, if it has anything to fade. */
   function fadeOut() {
-    const body = container.querySelector(".modal-body");
+    const body = container.querySelector(".app-setup-wizard__body");
     if (!body?.animate) {
       return Promise.resolve();
     }

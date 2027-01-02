@@ -22,7 +22,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 -->
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define">
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout">
   <st:documentation>
     A step of the setup wizard, as a template that its scripts show.
     <st:attribute name="id" use="required">ID of the template.</st:attribute>
@@ -30,12 +30,14 @@ THE SOFTWARE.
     <st:attribute name="closeable">Whether the header has a button to close the wizard.</st:attribute>
   </st:documentation>
   <template id="${attrs.id}">
-    <div class="modal-header">
+    <header class="app-setup-wizard__header">
+      <h1>${attrs.title}</h1>
       <j:if test="${attrs.closeable == 'true'}">
-        <button type="button" class="close" aria-label="${%Close}"><span aria-hidden="true">&#215;</span></button>
+        <button type="button" class="jenkins-button jenkins-button--tertiary close" aria-label="${%Close}">
+          <l:icon src="symbol-close" />
+        </button>
       </j:if>
-      <h4 class="modal-title">${attrs.title}</h4>
-    </div>
+    </header>
     <d:invokeBody />
   </template>
 </j:jelly>

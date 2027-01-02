@@ -34,7 +34,7 @@ const selectionPanel = {
   template: "setup-wizard-selection",
 
   fill(container, { categories, plugins }) {
-    const links = container.querySelector(".categories .nav");
+    const links = container.querySelector(".categories");
     const list = container.querySelector(".plugin-list");
     categories.forEach(({ category, plugins: listed }, index) => {
       const link = cloneElement("setup-wizard-category-link");
@@ -44,7 +44,6 @@ const selectionPanel = {
 
       const heading = document.createElement("h2");
       heading.id = categoryId(index);
-      heading.className = "expanded";
       const group = document.createElement("div");
       group.className = "plugins-for-category";
       listed.forEach((plugin) => group.append(createRow(plugin, plugins)));
@@ -67,6 +66,9 @@ const selectionPanel = {
       row.classList.toggle("selected", selected);
       row.querySelector("input").checked = selected;
       row.classList.toggle("show-dependencies", expanded.has(name));
+      row
+        .querySelector(".toggle-dependency-list")
+        ?.setAttribute("aria-expanded", expanded.has(name));
     });
   },
 };
@@ -86,7 +88,10 @@ function createRow({ name, title, website, excerpt }, plugins) {
   const checkbox = row.querySelector("input");
   checkbox.id = `chk-${name}`;
   checkbox.name = name;
-  row.querySelector(".plugin-title").textContent = title;
+  row.querySelectorAll("label").forEach((label) => {
+    label.htmlFor = checkbox.id;
+  });
+  row.querySelector(".title").textContent = title;
   // the update center provides HTML
   row.querySelector(".description").innerHTML = excerpt || "";
 
@@ -103,6 +108,7 @@ function createRow({ name, title, website, excerpt }, plugins) {
     return row;
   }
   toggle.title = `${title} ${toggle.title}`;
+  toggle.setAttribute("aria-label", `${toggle.title} (${dependencies.length})`);
   toggle.querySelector("span").textContent = dependencies.length;
   dependencies
     .map(plugins.get)
@@ -219,10 +225,9 @@ export default function createSelection({
 
   function highlightCategory(id) {
     wizard.querySelectorAll(".select-category").forEach((link) => {
-      link.parentElement.classList.toggle(
-        "active",
-        link.getAttribute("href") === "#" + id,
-      );
+      const current = link.getAttribute("href") === "#" + id;
+      link.classList.toggle("task-link--active", current);
+      link.setAttribute("aria-current", current);
     });
   }
 
@@ -298,7 +303,6 @@ export default function createSelection({
         select(pluginManager.recommendedPluginNames()),
       ".plugin-show-selected": () =>
         setSearch(searchBox().value === SHOW_SELECTED ? "" : SHOW_SELECTED),
-      ".clear-search": () => setSearch(""),
       ".select-category": selectCategory,
     },
   };

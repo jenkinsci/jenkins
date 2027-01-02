@@ -49,7 +49,9 @@ export default function createPluginSetupWizard(parent) {
   const wizard = cloneElement("setup-wizard");
   parent.append(wizard);
 
-  const panels = createPanelHost(wizard.querySelector(".modal-content"));
+  const panels = createPanelHost(
+    wizard.querySelector(".app-setup-wizard__dialog"),
+  );
   const plugins = createPlugins();
 
   function showError(error) {
