@@ -54,7 +54,7 @@ describe("dialog.nextPage", () => {
     expect(title()).toBe("Second");
     expect(isHidden("form[action='/first']")).toBe(true);
     expect(isHidden(".jenkins-dialog__title__actions")).toBe(true);
-    expect(find(".jenkins-dialog__back-button")).not.toBeNull();
+    expect(find(".jenkins-dialog__title__back-button")).not.toBeNull();
     expect(document.activeElement.name).toBe("second");
   });
 
@@ -63,7 +63,7 @@ describe("dialog.nextPage", () => {
     page.innerHTML = `<div class="jenkins-dialog"><div class="jenkins-dialog__title"><span>Sample</span></div><div class="jenkins-dialog__contents">${form("sample")}</div></div>`;
     document.body.prepend(page);
 
-    find(".jenkins-dialog__back-button").click();
+    find(".jenkins-dialog__title__back-button").click();
     await window.dialog.nextPage("/second");
 
     expect(title()).toBe("Second");
@@ -71,16 +71,38 @@ describe("dialog.nextPage", () => {
     expect(page.querySelector("span").textContent).toBe("Sample");
   });
 
+  it("keeps to its own dialog when one is opened from another", async () => {
+    const outer = document.querySelector("dialog");
+    window.dialog.wizard("/inner", {});
+    const inner = document.querySelector("dialog:last-of-type");
+    await vi.waitFor(() =>
+      expect(inner.querySelectorAll("form")).toHaveLength(1),
+    );
+
+    expect(outer.querySelectorAll("form")).toHaveLength(2);
+
+    await window.dialog.nextPage("/second");
+
+    expect(inner.querySelectorAll("form")).toHaveLength(2);
+    expect(outer.querySelectorAll("form")).toHaveLength(2);
+
+    inner.remove();
+    find(".jenkins-dialog__title__back-button").click();
+
+    expect(title()).toBe("First");
+    expect(outer.querySelectorAll("form")).toHaveLength(1);
+  });
+
   it("goes back to the previous page", () => {
-    find(".jenkins-dialog__back-button").click();
+    find(".jenkins-dialog__title__back-button").click();
 
     expect(title()).toBe("First");
     expect(find("form[action='/second']")).toBeNull();
     expect(isHidden("form[action='/first']")).toBe(false);
     expect(isHidden(".jenkins-dialog__title__actions")).toBe(false);
     expect(
-      find(".jenkins-dialog__back-button").classList.contains(
-        "jenkins-dialog__back-button--hidden",
+      find(".jenkins-dialog__title__back-button").classList.contains(
+        "jenkins-dialog__title__back-button--hidden",
       ),
     ).toBe(true);
     expect(document.activeElement).toBe(

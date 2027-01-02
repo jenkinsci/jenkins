@@ -51,7 +51,7 @@ Dialog.prototype.init = function () {
     `<div class='jenkins-dialog__title'><span></span></div>`,
   );
   this.dialog.appendChild(title);
-  title.querySelector("span").innerText = this.options.title;
+  title.querySelector("span").textContent = this.options.title ?? "";
 
   const content = createElementFromHtml(
     `<div class='jenkins-dialog__contents'/>`,
@@ -366,11 +366,11 @@ function init() {
     wizard: function (initialUrl, options) {
       dialog.modal(document.createElement("template"), options);
 
-      navigateToNextPage(initialUrl, "");
+      navigateToNextPage(getNewestDialog(), initialUrl);
     },
 
     nextPage: function (url) {
-      return navigateToNextPage(url);
+      return navigateToNextPage(getNewestDialog(), url);
     },
   };
 
@@ -407,14 +407,17 @@ function init() {
   }
 }
 
-function updateWizardTitle(titleText) {
+function getNewestDialog() {
+  const dialogs = document.querySelectorAll("body > .jenkins-dialog");
+  return dialogs[dialogs.length - 1];
+}
+
+function updateWizardTitle(dialogElement, titleText) {
   if (titleText == null) {
     return;
   }
 
-  const title = document.querySelector(
-    "body > .jenkins-dialog .jenkins-dialog__title > span",
-  );
+  const title = dialogElement.querySelector(".jenkins-dialog__title > span");
   if (title != null) {
     title.textContent = titleText;
   }
@@ -451,7 +454,7 @@ function navigateToPreviousPage(dialogElement) {
 
   forms[forms.length - 1].remove();
   previousForm.classList.remove("jenkins-hidden");
-  updateWizardTitle(previousForm.dataset.dialogTitle);
+  updateWizardTitle(dialogElement, previousForm.dataset.dialogTitle);
   updateWizardNavigation(dialogElement);
   dialogElement
     .querySelector(".jenkins-dialog__title__actions .jenkins-button")
@@ -473,7 +476,9 @@ function resolveWizardFormAction(form, baseUrl) {
   }
 }
 
+// TODO - Validate this
 function submitWizardForm(form) {
+  const dialogElement = form.closest(".jenkins-dialog");
   const jsonInputName = "json";
   let jsonInput = form.elements.namedItem(jsonInputName);
 
@@ -507,10 +512,11 @@ function submitWizardForm(form) {
 
     rsp.text().then((responseText) => {
       const replacementForm = renderWizardForm({
+        dialogElement,
         responseText,
         requestUrl: rsp.url,
         titleText: rsp.headers.get("X-Dialog-Title"),
-        replaceExistingForm: form,
+        submittedForm: form,
       });
 
       if (replacementForm == null) {
@@ -533,14 +539,14 @@ function configureWizardForm(form) {
 }
 
 function renderWizardForm({
+  dialogElement,
   responseText,
   requestUrl,
   titleText,
-  replaceExistingForm = null,
-  hideExistingForms = false,
+  submittedForm = null,
 }) {
-  const dialogContents = document.querySelector(
-    "body > .jenkins-dialog .jenkins-dialog__contents",
+  const dialogContents = dialogElement.querySelector(
+    ".jenkins-dialog__contents",
   );
   const newDialog = document.createElement("div");
   newDialog.innerHTML = responseText;
@@ -550,9 +556,14 @@ function renderWizardForm({
     return null;
   }
 
-  if (hideExistingForms) {
-    const dialogTitle = document.querySelector(
-      "body > .jenkins-dialog .jenkins-dialog__title > span",
+  resolveWizardFormAction(form, requestUrl);
+
+  const isSameStep =
+    submittedForm?.getAttribute("action") === form.getAttribute("action");
+
+  if (!isSameStep) {
+    const dialogTitle = dialogElement.querySelector(
+      ".jenkins-dialog__title > span",
     ).textContent;
     getWizardForms(dialogContents)
       .filter((element) => !element.classList.contains("jenkins-hidden"))
@@ -562,21 +573,20 @@ function renderWizardForm({
       });
   }
 
-  resolveWizardFormAction(form, requestUrl);
-  updateWizardTitle(titleText);
+  updateWizardTitle(dialogElement, titleText);
   configureWizardForm(form);
 
   // Recreate script tags while the form is still detached, so each script
   // executes exactly once, at the moment the form is inserted into the dialog.
   recreateScripts(form);
 
-  if (replaceExistingForm != null) {
-    replaceExistingForm.replaceWith(form);
+  if (isSameStep) {
+    submittedForm.replaceWith(form);
   } else {
     dialogContents.appendChild(form);
   }
 
-  updateWizardNavigation(dialogContents.closest(".jenkins-dialog"));
+  updateWizardNavigation(dialogElement);
   focusAutofocusField(form);
   wireCancelButton(form);
 
@@ -603,7 +613,7 @@ function wireCancelButton(form) {
   return cancelButton;
 }
 
-function navigateToNextPage(url) {
+function navigateToNextPage(dialogElement, url) {
   return fetch(url, {
     method: "GET",
     headers: crumb.wrap({}),
@@ -611,10 +621,10 @@ function navigateToNextPage(url) {
     if (rsp.ok) {
       return rsp.text().then((responseText) => {
         const form = renderWizardForm({
+          dialogElement,
           responseText,
           requestUrl: rsp.url,
           titleText: rsp.headers.get("X-Dialog-Title"),
-          hideExistingForms: true,
         });
 
         if (form == null) {

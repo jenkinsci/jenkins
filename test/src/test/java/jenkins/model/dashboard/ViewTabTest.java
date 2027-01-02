@@ -276,7 +276,7 @@ class ViewTabTest {
             assertThat(pinnedForm.getAttribute("class"), containsString("jenkins-hidden"));
 
             // Back to the views, and to a new view again
-            ((HtmlElement) page.querySelector("dialog .jenkins-dialog__back-button")).click();
+            ((HtmlElement) page.querySelector("dialog .jenkins-dialog__title__back-button")).click();
             assertThat(pinnedForm.getAttribute("class"), not(containsString("jenkins-hidden")));
             assertThat(page.querySelector("dialog .app-dashboard-pin-views__create"), nullValue());
             create = openNewView(wc, page);
