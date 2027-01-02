@@ -39,6 +39,7 @@ import java.io.ObjectStreamException;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.jcip.annotations.GuardedBy;
@@ -58,11 +59,8 @@ public class SimpleScheduledRetentionStrategy extends RetentionStrategy<SlaveCom
 
     private final String startTimeSpec;
     private transient CronTabList tabs;
-    private transient Calendar lastChecked;
-    private transient long nextStop = Long.MIN_VALUE;
-    private transient long nextStart = Long.MIN_VALUE;
-    private transient long lastStop = Long.MAX_VALUE;
-    private transient long lastStart = Long.MAX_VALUE;
+    private transient long lastCheckedMinute = Long.MIN_VALUE;
+    private transient long onlineUntilMinute = Long.MIN_VALUE;
     private final int upTimeMins;
     private final boolean keepUpWhenActive;
 
@@ -75,9 +73,7 @@ public class SimpleScheduledRetentionStrategy extends RetentionStrategy<SlaveCom
         this.startTimeSpec = startTimeSpec;
         this.keepUpWhenActive = keepUpWhenActive;
         this.tabs = CronTabList.create(startTimeSpec);
-        this.lastChecked = new GregorianCalendar();
         this.upTimeMins = Math.max(1, upTimeMins);
-        this.lastChecked.add(Calendar.MINUTE, -1);
     }
 
     public int getUpTimeMins() {
@@ -92,70 +88,11 @@ public class SimpleScheduledRetentionStrategy extends RetentionStrategy<SlaveCom
         return startTimeSpec;
     }
 
-    private synchronized void updateStartStopWindow() {
-        if (lastStart == Long.MAX_VALUE && lastStop == Long.MAX_VALUE) {
-            // we need to initialize
-
-            // get some useful default values for the lastStart and lastStop... they should be in the past and at least
-            // less than any useful real last start/stop
-            // so default lastStart = now - upTime * 3, and lastStop = now - upTime * 2
-            Calendar time = new GregorianCalendar();
-            time.add(Calendar.MINUTE, -upTimeMins);
-            time.add(Calendar.MINUTE, -upTimeMins);
-            time.add(Calendar.MINUTE, -upTimeMins);
-            lastStart = time.getTimeInMillis();
-            time.add(Calendar.MINUTE, upTimeMins);
-            lastStop = time.getTimeInMillis();
-
-            // we're only interested in the last start if it is less than the upTimeMins ago
-            // any older and last Start is not relevant as the node should be stopped
-            time = new GregorianCalendar();
-            time.add(Calendar.MINUTE, -upTimeMins);
-            time.add(Calendar.MINUTE, -1);
-
-            while (System.currentTimeMillis() + 1000 > time.getTimeInMillis()) {
-                if (tabs.check(time)) {
-                    lastStart = time.getTimeInMillis();
-                    time.add(Calendar.MINUTE, upTimeMins);
-                    lastStop = time.getTimeInMillis();
-                    break;
-                }
-                time.add(Calendar.MINUTE, 1);
-            }
-            nextStart = lastStart;
-            nextStop = lastStop;
-        }
-        if (nextStop < System.currentTimeMillis()) {
-            // next stop is in the past
-            lastStart = nextStart;
-            lastStop = nextStop;
-
-            // we don't want to look too far into the future
-            Calendar time = new GregorianCalendar();
-            time.add(Calendar.MINUTE, Math.min(15, upTimeMins));
-            long stopLooking = time.getTimeInMillis();
-            time.setTimeInMillis(nextStop);
-            while (stopLooking > time.getTimeInMillis()) {
-                if (tabs.check(time)) {
-                    nextStart = time.getTimeInMillis();
-                    time.add(Calendar.MINUTE, upTimeMins);
-                    nextStop = time.getTimeInMillis();
-                    break;
-                }
-                time.add(Calendar.MINUTE, 1);
-            }
-        }
-    }
-
     protected synchronized Object readResolve() throws ObjectStreamException {
         try {
             tabs = CronTabList.create(startTimeSpec);
-            lastChecked = new GregorianCalendar();
-            this.lastChecked.add(Calendar.MINUTE, -1);
-            nextStop = Long.MIN_VALUE;
-            nextStart = Long.MIN_VALUE;
-            lastStop = Long.MAX_VALUE;
-            lastStart = Long.MAX_VALUE;
+            lastCheckedMinute = Long.MIN_VALUE;
+            onlineUntilMinute = Long.MIN_VALUE;
         } catch (IllegalArgumentException e) {
             InvalidObjectException x = new InvalidObjectException(e.getMessage());
             x.initCause(e);
@@ -240,9 +177,31 @@ public class SimpleScheduledRetentionStrategy extends RetentionStrategy<SlaveCom
     }
 
     private synchronized boolean isOnlineScheduled() {
-        updateStartStopWindow();
-        long now = System.currentTimeMillis();
-        return (lastStart < now && lastStop > now) || (nextStart < now && nextStop > now);
+        return isOnlineScheduled(System.currentTimeMillis());
+    }
+
+    synchronized boolean isOnlineScheduled(long now) {
+        long minute = Math.floorDiv(now, TimeUnit.MINUTES.toMillis(1));
+        if (minute != lastCheckedMinute) {
+            long firstMinute = minute - upTimeMins + 1;
+            if (minute > lastCheckedMinute) {
+                firstMinute = Math.max(firstMinute, lastCheckedMinute + 1);
+            } else {
+                onlineUntilMinute = Long.MIN_VALUE;
+            }
+
+            // The latest start also ends latest, so it alone determines whether a window is open.
+            Calendar time = new GregorianCalendar();
+            for (long candidate = minute; candidate >= firstMinute; candidate--) {
+                time.setTimeInMillis(TimeUnit.MINUTES.toMillis(candidate));
+                if (tabs.check(time)) {
+                    onlineUntilMinute = candidate + upTimeMins;
+                    break;
+                }
+            }
+            lastCheckedMinute = minute;
+        }
+        return minute < onlineUntilMinute;
     }
 
     public static class ScheduledOfflineCause extends OfflineCause.SimpleOfflineCause {
