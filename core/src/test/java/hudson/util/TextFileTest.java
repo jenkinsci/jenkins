@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,19 @@ class TextFileTest {
 
         TextFile t = new TextFile(f);
         assertEquals("hello", t.head(35));
+    }
+
+    @Test
+    void headUtf8() throws Exception {
+        File f = File.createTempFile("junit", null, tmp);
+        String content = "Héllo wörld 🚀 日本語";
+        Files.writeString(f.toPath(), content, StandardCharsets.UTF_8);
+
+        TextFile t = new TextFile(f);
+        assertEquals("", t.head(0));
+        assertEquals(content, t.head(content.length()));
+        assertEquals("Héllo", t.head(5));
+        assertEquals("Héllo wörld 🚀", t.head(14));
     }
 
     @Test
