@@ -25,11 +25,18 @@
 package hudson.cli;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.emptyArray;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -53,6 +60,30 @@ class InstallPluginCommandTest {
                 invokeWithArgs("-deploy", "="),
             CLICommandInvoker.Matcher.succeeded());
         assertNotNull(r.jenkins.getPluginManager().getPlugin("token-macro"));
+    }
+
+    @Issue("JENKINS-32705")
+    @Test
+    void invalidPluginFromStdinLeavesNoTemporaryFile() {
+        assertThat(new CLICommandInvoker(r, "install-plugin").
+                withStdin(new ByteArrayInputStream("not a plugin".getBytes(StandardCharsets.UTF_8))).
+                invokeWithArgs("="),
+            not(CLICommandInvoker.Matcher.succeeded()));
+        assertThat(temporaryFiles(), emptyArray());
+    }
+
+    @Issue("JENKINS-32705")
+    @Test
+    void invalidPluginFromUrlLeavesNoTemporaryFile(@TempDir Path tmp) throws Exception {
+        Path notAPlugin = Files.writeString(tmp.resolve("not-a-plugin.jpi"), "not a plugin");
+        assertThat(new CLICommandInvoker(r, "install-plugin").
+                invokeWithArgs(notAPlugin.toUri().toURL().toString()),
+            not(CLICommandInvoker.Matcher.succeeded()));
+        assertThat(temporaryFiles(), emptyArray());
+    }
+
+    private String[] temporaryFiles() {
+        return r.jenkins.getPluginManager().rootDir.list((dir, name) -> name.endsWith(".jpi.tmp"));
     }
 
 }

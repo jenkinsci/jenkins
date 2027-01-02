@@ -44,6 +44,7 @@ import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 import jenkins.model.Jenkins;
 import org.apache.commons.io.FileUtils;
+import org.apache.commons.io.function.IOConsumer;
 import org.kohsuke.args4j.Argument;
 import org.kohsuke.args4j.Option;
 
@@ -93,9 +94,7 @@ public class InstallPluginCommand extends CLICommand {
         for (String source : sources) {
             if (source.equals("=")) {
                 stdout.println(Messages.InstallPluginCommand_InstallingPluginFromStdin());
-                File f = getTmpFile();
-                FileUtils.copyInputStreamToFile(stdin, f);
-                f = moveToFinalLocation(f);
+                File f = downloadToFinalLocation(tmpFile -> FileUtils.copyInputStreamToFile(stdin, tmpFile));
                 if (dynamicLoad) {
                     pm.dynamicLoad(f);
                 }
@@ -106,9 +105,7 @@ public class InstallPluginCommand extends CLICommand {
             try {
                 URL u = new URL(source);
                 stdout.println(Messages.InstallPluginCommand_InstallingPluginFromUrl(u));
-                File f = getTmpFile();
-                FileUtils.copyURLToFile(u, f); // TODO JENKINS-58248 proxy
-                f = moveToFinalLocation(f);
+                File f = downloadToFinalLocation(tmpFile -> FileUtils.copyURLToFile(u, tmpFile)); // TODO JENKINS-58248 proxy
                 if (dynamicLoad) {
                     pm.dynamicLoad(f);
                 }
@@ -170,6 +167,17 @@ public class InstallPluginCommand extends CLICommand {
 
     private static File getTmpFile() throws Exception {
         return File.createTempFile("download", ".jpi.tmp", Jenkins.get().getPluginManager().rootDir);
+    }
+
+    private static File downloadToFinalLocation(IOConsumer<File> download) throws Exception {
+        File tmpFile = getTmpFile();
+        try {
+            download.accept(tmpFile);
+            return moveToFinalLocation(tmpFile);
+        } finally {
+            // Already moved away on success; otherwise do not leave a broken file in the plugins directory.
+            Files.deleteIfExists(tmpFile.toPath());
+        }
     }
 
     private static File moveToFinalLocation(File tmpFile) throws Exception {
