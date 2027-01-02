@@ -44,6 +44,7 @@ import hudson.model.Result;
 import hudson.model.Run;
 import hudson.model.queue.QueueTaskFuture;
 import hudson.tasks.ArtifactArchiverTest.CreateArtifact;
+import hudson.util.XStream2;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -271,6 +272,85 @@ public class LogRotatorTest {
         assertThat("run3 is last stable build", p.getLastStableBuild(), is(run3));
         assertThat("run3 is last successful build", p.getLastSuccessfulBuild(), is(run3));
         assertThat("we have artifacts in run3", run3.getHasArtifacts(), is(true));
+    }
+
+    @Test
+    void negativeValuesOtherThanMinusOneAreIgnored() {
+        LogRotator invalid = new LogRotator(-2, -3, -5, -4);
+        assertEquals(-1, invalid.getDaysToKeep());
+        assertEquals(-1, invalid.getNumToKeep());
+        assertEquals(-1, invalid.getArtifactDaysToKeep());
+        assertEquals(-1, invalid.getArtifactNumToKeep());
+
+        LogRotator disabled = new LogRotator(-1, -1, -1, -1);
+        assertEquals(-1, disabled.getDaysToKeep());
+        assertEquals(-1, disabled.getNumToKeep());
+        assertEquals(-1, disabled.getArtifactDaysToKeep());
+        assertEquals(-1, disabled.getArtifactNumToKeep());
+
+        LogRotator zero = new LogRotator(0, 0, 0, 0);
+        assertEquals(0, zero.getDaysToKeep());
+        assertEquals(0, zero.getNumToKeep());
+        assertEquals(0, zero.getArtifactDaysToKeep());
+        assertEquals(0, zero.getArtifactNumToKeep());
+
+        LogRotator valid = new LogRotator(7, 10, 3, 5);
+        assertEquals(7, valid.getDaysToKeep());
+        assertEquals(10, valid.getNumToKeep());
+        assertEquals(3, valid.getArtifactDaysToKeep());
+        assertEquals(5, valid.getArtifactNumToKeep());
+    }
+
+    @Test
+    void negativeStringValuesOtherThanMinusOneAreIgnored() {
+        LogRotator rotator = new LogRotator("-2", "-3", "-5", "-4");
+        assertEquals(-1, rotator.getDaysToKeep());
+        assertEquals(-1, rotator.getNumToKeep());
+        assertEquals(-1, rotator.getArtifactDaysToKeep());
+        assertEquals(-1, rotator.getArtifactNumToKeep());
+
+        LogRotator valid = new LogRotator("7", "10", "3", "5");
+        assertEquals(7, valid.getDaysToKeep());
+        assertEquals(10, valid.getNumToKeep());
+        assertEquals(3, valid.getArtifactDaysToKeep());
+        assertEquals(5, valid.getArtifactNumToKeep());
+    }
+
+    @Test
+    void negativeValuesInOldConfigAreIgnored() {
+        String xml = """
+            <hudson.tasks.LogRotator>
+              <daysToKeep>-2</daysToKeep>
+              <numToKeep>-3</numToKeep>
+              <artifactDaysToKeep>-5</artifactDaysToKeep>
+              <artifactNumToKeep>-4</artifactNumToKeep>
+              <removeLastBuild>true</removeLastBuild>
+            </hudson.tasks.LogRotator>
+            """;
+        LogRotator rotator = (LogRotator) new XStream2().fromXML(xml);
+        assertEquals(-1, rotator.getDaysToKeep());
+        assertEquals(-1, rotator.getNumToKeep());
+        assertEquals(-1, rotator.getArtifactDaysToKeep());
+        assertEquals(-1, rotator.getArtifactNumToKeep());
+        assertTrue(rotator.isRemoveLastBuild());
+    }
+
+    @Test
+    void validValuesInOldConfigAreKept() {
+        String xml = """
+            <hudson.tasks.LogRotator>
+              <daysToKeep>0</daysToKeep>
+              <numToKeep>0</numToKeep>
+              <artifactDaysToKeep>3</artifactDaysToKeep>
+              <artifactNumToKeep>5</artifactNumToKeep>
+            </hudson.tasks.LogRotator>
+            """;
+        LogRotator rotator = (LogRotator) new XStream2().fromXML(xml);
+        assertEquals(0, rotator.getDaysToKeep());
+        assertEquals(0, rotator.getNumToKeep());
+        assertEquals(3, rotator.getArtifactDaysToKeep());
+        assertEquals(5, rotator.getArtifactNumToKeep());
+        assertFalse(rotator.isRemoveLastBuild());
     }
 
     private static int numberOf(Run<?, ?> run) {
