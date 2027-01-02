@@ -35,8 +35,8 @@ describe("progressive-text", () => {
     requests = [];
     globalThis.fetch = vi.fn(
       (url, options) =>
-        new Promise((resolve) => {
-          requests.push({ url, options, resolve });
+        new Promise((resolve, reject) => {
+          requests.push({ url, options, resolve, reject });
         }),
     );
 
@@ -116,5 +116,50 @@ describe("progressive-text", () => {
     expect(sentStart(requests[3])).toBe("12");
     expect(sentAnnotator(requests[3])).toBe("state-2");
     expect(document.getElementById("out").textContent).toBe("line1\nline2\n");
+  });
+
+  it("retries from the same position after a network error", async () => {
+    await respondWith(requests[0], "line1\n", {
+      completed: false,
+      start: 0,
+      end: 6,
+      consoleAnnotator: "state-1",
+    });
+
+    // fetch rejects, rather than resolving with a status, if the connection drops
+    requests[1].reject(new TypeError("Failed to fetch"));
+    await vi.advanceTimersByTimeAsync(999);
+    expect(requests).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(requests).toHaveLength(3);
+    expect(sentStart(requests[2])).toBe("6");
+    expect(sentAnnotator(requests[2])).toBe("state-1");
+
+    await respondWith(requests[2], "line2\n", {
+      completed: true,
+      start: 6,
+      end: 12,
+    });
+    expect(document.getElementById("out").textContent).toBe("line1\nline2\n");
+    expect(requests).toHaveLength(3);
+  });
+
+  it("retries if the connection drops while the response is read", async () => {
+    requests[0].resolve({
+      status: 200,
+      headers: { get: () => "multipart/form-data;boundary=b" },
+      formData: () => Promise.reject(new TypeError("Failed to fetch")),
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(requests).toHaveLength(2);
+    expect(sentStart(requests[1])).toBe("0");
+    await respondWith(requests[1], "line1\n", {
+      completed: true,
+      start: 0,
+      end: 6,
+    });
+    expect(document.getElementById("out").textContent).toBe("line1\n");
   });
 });

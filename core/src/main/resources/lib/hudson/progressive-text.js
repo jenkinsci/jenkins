@@ -22,6 +22,11 @@ Behaviour.specify(
   */
     function fetchNext(e, href, onFinishEvent) {
       const start = e.fetchedBytes;
+      function fetchAgain() {
+        setTimeout(function () {
+          fetchNext(e, href, onFinishEvent);
+        }, 1000);
+      }
       var headers = crumb.wrap({
         "Content-Type": "application/x-www-form-urlencoded",
         Accept: "multipart/form-data, */*",
@@ -37,10 +42,8 @@ Behaviour.specify(
           start,
         }),
       }).then((rsp) => {
-        if (rsp.status >= 500 || rsp.status === 0) {
-          setTimeout(function () {
-            fetchNext(e, href, onFinishEvent);
-          }, 1000);
+        if (rsp.status >= 500) {
+          fetchAgain();
           return;
         }
         if (rsp.status === 403) {
@@ -97,9 +100,7 @@ Behaviour.specify(
             }
           }
           if (!completed) {
-            setTimeout(function () {
-              fetchNext(e, href, onFinishEvent);
-            }, 1000);
+            fetchAgain();
           } else {
             if (spinner !== "") {
               document.getElementById(spinner).style.display = "none";
@@ -108,8 +109,8 @@ Behaviour.specify(
               window.dispatchEvent(new Event(onFinishEvent));
             }
           }
-        });
-      });
+        }, fetchAgain); // the connection dropped while reading the response
+      }, fetchAgain); // fetch rejects if the connection fails
     }
     document.getElementById(idref).fetchedBytes =
       startOffset !== "" ? Number(startOffset) : 0;
