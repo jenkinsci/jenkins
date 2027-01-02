@@ -113,7 +113,7 @@ public class ClassicPluginStrategy implements PluginStrategy {
         return PluginWrapper.computeShortName(manifest, archive.getName());
     }
 
-    private static boolean isLinked(File archive) {
+    static boolean isLinked(File archive) {
         return archive.getName().endsWith(".hpl") || archive.getName().endsWith(".jpl");
     }
 
@@ -176,10 +176,7 @@ public class ClassicPluginStrategy implements PluginStrategy {
             } catch (InvalidPathException e) {
                 throw new IOException(e);
             }
-            String canonicalName = manifest.getMainAttributes().getValue("Short-Name") + ".jpi";
-            if (!archive.getName().equals(canonicalName)) {
-                LOGGER.warning(() -> "encountered " + archive + " under a nonstandard name; expected " + canonicalName);
-            }
+            checkArchiveName(archive, manifest);
         }
 
         final Attributes atts = manifest.getMainAttributes();
@@ -207,15 +204,34 @@ public class ClassicPluginStrategy implements PluginStrategy {
             baseResourceURL = expandDir.toPath().toUri().toURL();
 
         }
+        return createPluginWrapper(archive, manifest, baseResourceURL, paths.isEmpty(),
+                (name, parent) -> createClassLoader(name, paths, parent, atts));
+    }
+
+    static void checkArchiveName(File archive, Manifest manifest) {
+        String canonicalName = manifest.getMainAttributes().getValue("Short-Name") + ".jpi";
+        if (!archive.getName().equals(canonicalName)) {
+            LOGGER.warning(() -> "encountered " + archive + " under a nonstandard name; expected " + canonicalName);
+        }
+    }
+
+    @FunctionalInterface
+    interface ClassLoaderFactory {
+        ClassLoader create(String name, ClassLoader parent) throws IOException;
+    }
+
+    final PluginWrapper createPluginWrapper(File archive, Manifest manifest, URL baseResourceURL,
+                                            boolean emptyClasspath, ClassLoaderFactory classLoaderFactory) throws IOException {
         File disableFile = new File(archive.getPath() + ".disabled");
         if (disableFile.exists()) {
             LOGGER.info("Plugin " + archive.getName() + " is disabled");
         }
-        if (paths.isEmpty()) {
+        if (emptyClasspath) {
             LOGGER.info("No classpaths found for plugin " + archive.getName());
         }
 
         // compute dependencies
+        Attributes atts = manifest.getMainAttributes();
         List<PluginWrapper.Dependency> dependencies = new ArrayList<>();
         List<PluginWrapper.Dependency> optionalDependencies = new ArrayList<>();
         String v = atts.getValue("Plugin-Dependencies");
@@ -237,7 +253,7 @@ public class ClassicPluginStrategy implements PluginStrategy {
         dependencyLoader = getBaseClassLoader(atts, dependencyLoader);
 
         return new PluginWrapper(pluginManager, archive, manifest, baseResourceURL,
-                createClassLoader(computeClassLoaderName(manifest, archive), paths, dependencyLoader, atts), disableFile, dependencies, optionalDependencies);
+                classLoaderFactory.create(computeClassLoaderName(manifest, archive), dependencyLoader), disableFile, dependencies, optionalDependencies);
     }
 
     private static String computeClassLoaderName(Manifest mf, File archive) {
@@ -296,10 +312,7 @@ public class ClassicPluginStrategy implements PluginStrategy {
 
         List<URL> urls = new ArrayList<>();
         for (File path : paths) {
-            if (path.getName().startsWith("jenkins-test-harness")) {
-                throw new IllegalStateException("Refusing to load the Jenkins test harness in production (via "
-                        + atts.getValue("Short-Name") + ")");
-            }
+            checkClassPathEntry(path.getName(), atts);
             urls.add(path.toURI().toURL());
         }
         URLClassLoader2 classLoader;
@@ -309,6 +322,13 @@ public class ClassicPluginStrategy implements PluginStrategy {
             classLoader = new URLClassLoader2(name, urls.toArray(new URL[0]), parent);
         }
         return classLoader;
+    }
+
+    static void checkClassPathEntry(String name, Attributes atts) {
+        if (name.startsWith("jenkins-test-harness")) {
+            throw new IllegalStateException("Refusing to load the Jenkins test harness in production (via "
+                    + atts.getValue("Short-Name") + ")");
+        }
     }
 
     /**
