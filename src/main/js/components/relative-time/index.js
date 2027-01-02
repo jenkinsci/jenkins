@@ -103,6 +103,15 @@ export function createTimeSpanFormatter(patterns) {
       return value;
     });
 
+    // Match Util.getTimeSpanString at the end of a 365-day year.
+    const [years, months] = values;
+    if (months === 12) {
+      return formats[0](years + 1);
+    }
+    if (years > 0 && months === 0) {
+      return formats[0](years);
+    }
+
     const index = values.findIndex((value) => value > 0);
     if (index === -1 || index === last) {
       return formats[last](values[last]);
