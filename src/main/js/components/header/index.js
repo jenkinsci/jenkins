@@ -2,16 +2,30 @@ import updateActionsForTouch from "@/components/header/actions-touch";
 import computeBreadcrumbs from "@/components/header/breadcrumbs-overflow";
 
 function init() {
-  // Recompute what actions and breadcrumbs should be visible when the viewport size is changed
   computeOverflow();
   updateActionsForTouch();
-  let lastWidth = window.innerWidth;
-  window.addEventListener("resize", () => {
-    if (window.innerWidth !== lastWidth) {
-      lastWidth = window.innerWidth;
-      computeOverflow();
-    }
-  });
+
+  // Page content can introduce a scrollbar without resizing the window.
+  const breadcrumbBar = document.querySelector("#breadcrumbBar");
+  if (breadcrumbBar && typeof ResizeObserver === "function") {
+    let lastWidth = breadcrumbBar.getBoundingClientRect().width;
+    new ResizeObserver(() => {
+      const width = breadcrumbBar.getBoundingClientRect().width;
+      if (width !== lastWidth) {
+        lastWidth = width;
+        computeOverflow();
+      }
+    }).observe(breadcrumbBar);
+  } else if (breadcrumbBar) {
+    // HtmlUnit and browsers without ResizeObserver still handle viewport resizes.
+    let lastWidth = window.innerWidth;
+    window.addEventListener("resize", () => {
+      if (window.innerWidth !== lastWidth) {
+        lastWidth = window.innerWidth;
+        computeOverflow();
+      }
+    });
+  }
 
   window.addEventListener("computeHeaderOverflow", () => {
     computeOverflow();
