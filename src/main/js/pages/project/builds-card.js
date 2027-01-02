@@ -23,9 +23,9 @@ const updateBuildsRefreshInterval = 5000;
 
 /**
  * Refresh the 'Builds' card
- * @param {QueryParameters}  options
+ * @param {QueryParameters & {resetPagination?: boolean}} options
  */
-function load(options = {}) {
+function load({ resetPagination, ...options } = {}) {
   /** @type {QueryParameters} */
   cancelRefreshTimeout();
   const params = Object.assign({}, options, { search: pageSearchInput.value });
@@ -46,7 +46,8 @@ function load(options = {}) {
 
   // When we're not on the first page and this is not a load due to pagination
   // we need to set the correct value for older-than so we fetch the same set of runs
-  if (!paginationOrFirst) {
+  // A new search starts from the newest matching builds instead.
+  if (!resetPagination && !paginationOrFirst) {
     params["older-than"] = (
       BigInt(buildHistoryPage.dataset.pageEntryNewest) + 1n
     ).toString();
@@ -141,15 +142,15 @@ function cancelRefreshTimeout() {
   }
 }
 
-const debouncedLoad = debounce(() => {
-  load();
+const debouncedSearch = debounce(() => {
+  load({ resetPagination: true });
 }, 150);
 
 document.addEventListener("DOMContentLoaded", function () {
   pageSearchInput.addEventListener("input", function () {
     container.classList.add("app-builds-container--loading");
     pageSearch.classList.add("jenkins-search--loading");
-    debouncedLoad();
+    debouncedSearch();
   });
 
   behaviorShim.specify(
