@@ -114,4 +114,30 @@ class DisplayNameTest {
         assertEquals("My Job", j2.getDisplayName());
     }
 
+    @Test
+    void copyJobWithDisplayNameDirectlyToDifferentFolder() throws Exception {
+        MockFolder d1 = j.createFolder("d1");
+        FreeStyleProject job = d1.createProject(FreeStyleProject.class, "job");
+        job.setDisplayName("My Job");
+        MockFolder d2 = j.createFolder("d2");
+
+        FreeStyleProject copied = d2.copy(job, "newJob");
+        assertEquals("newJob", copied.getName());
+        assertEquals("newJob", copied.getDisplayName());
+    }
+
+    @Issue("JENKINS-18074")
+    @Test
+    void copyFolderWithDisplayName() throws Exception {
+        MockFolder d1 = j.createFolder("d1");
+        d1.setDisplayName("My Folder");
+        FreeStyleProject job = d1.createProject(FreeStyleProject.class, "job");
+        job.setDisplayName("My Job");
+        MockFolder d2 = j.jenkins.copy(d1, "d2");
+        assertEquals("d2", d2.getDisplayName());
+        FreeStyleProject j2 = (FreeStyleProject) d2.getItem("job");
+        assertNotNull(j2);
+        assertEquals("My Job", j2.getDisplayName());
+    }
+
 }

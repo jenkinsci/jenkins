@@ -49,8 +49,10 @@ public class DisplayNameListener extends ItemListener {
      */
     @Override
     public void onCopied(Item src, Item item) {
-        // bug 5056825 - Display name field should be cleared when you copy a job within the same folder.
-        if (item instanceof AbstractItem dest && src.getParent() == item.getParent()) {
+        // bug 5056825 - Display name field should be cleared when you copy a job.
+        // Items copied as part of copying their parent (e.g. children of a copied folder)
+        // keep their display name (JENKINS-18074).
+        if (item instanceof AbstractItem dest && !ItemGroupMixIn.isCopyingChildren()) {
             try {
                 dest.setDisplayName(null);
             } catch (IOException ioe) {
