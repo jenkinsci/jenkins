@@ -26,6 +26,8 @@ package hudson.model;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
@@ -33,20 +35,31 @@ import static org.hamcrest.io.FileMatchers.aReadableFile;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
+import hudson.Functions;
 import hudson.Util;
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
 import jenkins.fingerprints.FileFingerprintStorage;
 import jenkins.fingerprints.FingerprintStorage;
 import jenkins.fingerprints.FingerprintStorageDescriptor;
@@ -54,7 +67,11 @@ import jenkins.fingerprints.GlobalFingerprintConfiguration;
 import jenkins.model.FingerprintFacet;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 @WithJenkins
@@ -197,6 +214,94 @@ public class FingerprintCleanupThreadTest {
 
         assertThat(Fingerprint.load(localFingerprintId), is(not(nullValue())));
         assertThat(Fingerprint.load(externalFingerprintId), is(not(nullValue())));
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28243")
+    @ParameterizedTest
+    @CsvSource({"aa/11, bb/11, cc/11, 1", "aa/11, aa/22, aa/33, 2"})
+    void continuesPastDirectoryDeletedDuringCleanup(String first, String second, String third, int depth) throws IOException {
+        List<Path> files = createFingerprintFiles(first, second, third);
+        Path fingerprintsPath = tempDirectory.resolve(FileFingerprintStorage.FINGERPRINTS_DIR_NAME);
+        List<File> loaded = new ArrayList<>();
+        FileFingerprintStorage storage = new TestFileFingerprintStorage(new TestFingerprint(false)) {
+            @Override
+            protected Fingerprint loadFingerprint(File fingerprintFile) {
+                if (loaded.isEmpty()) {
+                    Path other = files.stream().filter(f -> !f.equals(fingerprintFile.toPath())).findFirst().orElseThrow();
+                    try {
+                        Util.deleteRecursive(fingerprintsPath.resolve(fingerprintsPath.relativize(other).subpath(0, depth)).toFile());
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
+                loaded.add(fingerprintFile);
+                return super.loadFingerprint(fingerprintFile);
+            }
+        };
+        TestTaskListener testTaskListener = new TestTaskListener();
+        storage.iterateAndCleanupFingerprints(testTaskListener);
+
+        String logOutput = testTaskListener.outputStream.toString(Charset.defaultCharset());
+        assertThat(logOutput, not(containsString("ERROR")));
+        assertThat(logOutput, containsString("Cleaned up 2 records"));
+        assertThat(loaded, hasSize(2));
+        for (Path file : files) {
+            assertFalse(Files.exists(file), file + " should have been cleaned up");
+        }
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins/issues/28243")
+    @ParameterizedTest
+    @CsvSource({"'', 0", "aa, 1", "aa/11, 2"})
+    void reportsDirectoryThatCannotBeListed(String dir, int cleanedUp) throws IOException {
+        List<Path> files = createFingerprintFiles("aa/11", "aa/22", "bb/11");
+        Path unlistable = tempDirectory.resolve(FileFingerprintStorage.FINGERPRINTS_DIR_NAME).resolve(dir);
+        FileFingerprintStorage storage = new TestFileFingerprintStorage(new TestFingerprint(false));
+        TestTaskListener testTaskListener = new TestTaskListener();
+        try (LogRecorder logging = new LogRecorder().record(FileFingerprintStorage.class, Level.WARNING).capture(10);
+                Closeable ignored = denyListing(unlistable)) {
+            assumeTrue(unlistable.toFile().list() == null, "Permissions don't apply to this user");
+            storage.iterateAndCleanupFingerprints(testTaskListener);
+            assertThat(logging.getRecords(), is(empty()));
+        }
+
+        String logOutput = testTaskListener.outputStream.toString(Charset.defaultCharset());
+        assertThat(logOutput, containsString("ERROR: Failed to list " + unlistable + System.lineSeparator()));
+        assertThat(logOutput, containsString("Cleaned up " + cleanedUp + " records"));
+        for (Path file : files) {
+            assertEquals(file.startsWith(unlistable), Files.exists(file), file.toString());
+        }
+    }
+
+    /**
+     * Makes a directory unlistable until the result is closed.
+     */
+    private static Closeable denyListing(Path dir) throws IOException {
+        if (!Functions.isWindows()) {
+            assertTrue(dir.toFile().setReadable(false));
+            return () -> assertTrue(dir.toFile().setReadable(true));
+        }
+        AclFileAttributeView view = Files.getFileAttributeView(dir, AclFileAttributeView.class);
+        List<AclEntry> original = view.getAcl();
+        List<AclEntry> acl = new ArrayList<>(original);
+        acl.add(0, AclEntry.newBuilder()
+                .setType(AclEntryType.DENY)
+                .setPrincipal(view.getOwner())
+                .setPermissions(AclEntryPermission.LIST_DIRECTORY)
+                .build());
+        view.setAcl(acl);
+        return () -> view.setAcl(original);
+    }
+
+    private List<Path> createFingerprintFiles(String... dirs) throws IOException {
+        createTestDir();
+        Path fingerprintsPath = tempDirectory.resolve(FileFingerprintStorage.FINGERPRINTS_DIR_NAME);
+        List<Path> files = new ArrayList<>();
+        for (String dir : dirs) {
+            Path file = Files.createDirectories(fingerprintsPath.resolve(dir)).resolve("0123456789012345678901234567.xml");
+            files.add(Files.createFile(file));
+        }
+        return files;
     }
 
     private void configureLocalTestStorage(Fingerprint fingerprint) {
