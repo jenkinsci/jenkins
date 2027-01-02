@@ -61,7 +61,8 @@ public class ManageJenkinsAction implements RootAction, StaplerFallback, SearchS
 
     @Override
     public String getIconFileName() {
-        if (Jenkins.get().hasAnyPermission(Jenkins.MANAGE, Jenkins.SYSTEM_READ))
+        var newUiEnabled = new NewManageJenkinsUserExperimentalFlag().getFlagValue();
+        if (Jenkins.get().hasAnyPermission(Jenkins.MANAGE, Jenkins.SYSTEM_READ) || newUiEnabled)
             return "symbol-settings";
         else
             return null;
@@ -117,7 +118,11 @@ public class ManageJenkinsAction implements RootAction, StaplerFallback, SearchS
             var newUiEnabled = new NewManageJenkinsUserExperimentalFlag().getFlagValue();
 
             if (newUiEnabled) {
-                return new HttpRedirect("configure");
+                if (Jenkins.get().hasAnyPermission(Jenkins.MANAGE, Jenkins.SYSTEM_READ)) {
+                    return new HttpRedirect("configure");
+                } else {
+                    return new HttpRedirect("computer");
+                }
             }
 
             req.getView(this, "index.jelly").forward(req, rsp);
