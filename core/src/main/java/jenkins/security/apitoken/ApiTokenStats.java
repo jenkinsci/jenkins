@@ -29,6 +29,7 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.BulkChange;
+import hudson.ExtensionList;
 import hudson.Util;
 import hudson.XmlFile;
 import hudson.init.Terminator;
@@ -351,6 +352,16 @@ public class ApiTokenStats implements Saveable {
         return unwritten;
     }
 
+    @Restricted(NoExternalUse.class)
+    public static void retirePending(@NonNull File userFolder) {
+        PENDING_SAVES.stream().filter(s -> Objects.equals(s.getUserFolder(), userFolder)).forEach(ApiTokenStats::retire);
+    }
+
+    @Restricted(NoExternalUse.class)
+    public boolean hasPendingSaves() {
+        return PENDING_SAVES.contains(this);
+    }
+
     /**
      * Writes the token uses of all users that are not on disk yet, and the uses that follow as they happen.
      */
@@ -485,22 +496,26 @@ public class ApiTokenStats implements Saveable {
      * If the folder does not exist yet, a fresh new instance is created.
      */
     public static @NonNull ApiTokenStats load(@NonNull User user) {
-        // even if we are not using statistics, we load the existing one in case the configuration
-        // is enabled afterwards to avoid erasing data
-
-        ApiTokenStats apiTokenStats = null;
-
-        File userFolder = user.getUserFolder();
-        if (userFolder != null) {
-            apiTokenStats = internalLoad(userFolder);
+        if (Jenkins.getInstanceOrNull() != null && !ExtensionList.lookup(User.AllUsers.class).isEmpty()) {
+            String id = user.getId();
+            return id == null ? load(user, false) : User.AllUsers.withPublicationLock(id, () ->
+                    load(user, User.getById(id, false) == user));
         }
+        return load(user, true);
+    }
 
+    @Restricted(NoExternalUse.class)
+    public static @NonNull ApiTokenStats load(@NonNull User user, boolean canonical) {
+        // even if statistics are disabled, load existing canonical data so enabling later does not erase it
+        File userFolder = canonical ? user.getUserFolder() : null;
+        ApiTokenStats apiTokenStats = userFolder != null ? internalLoad(userFolder) : null;
         if (apiTokenStats == null) {
             apiTokenStats = new ApiTokenStats();
         }
-
         apiTokenStats.user = user;
-
+        if (!canonical) {
+            apiTokenStats.retire();
+        }
         return apiTokenStats;
     }
 

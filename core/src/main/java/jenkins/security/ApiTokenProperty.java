@@ -118,7 +118,7 @@ public class ApiTokenProperty extends UserProperty {
      * The save operation can be toggled by using {@link ApiTokenPropertyConfiguration#setUsageStatisticsEnabled(boolean)}
      * The information are stored in a separate file to avoid problem with some configuration synchronization tools
      */
-    private transient ApiTokenStats tokenStats;
+    private transient volatile ApiTokenStats tokenStats;
 
     @DataBoundConstructor
     public ApiTokenProperty() {
@@ -137,6 +137,11 @@ public class ApiTokenProperty extends UserProperty {
         if (this.apiToken != null) {
             this.tokenStore.regenerateTokenFromLegacyIfRequired(this.apiToken);
         }
+    }
+
+    @Restricted(NoExternalUse.class)
+    public void initializeCanonicalTokenStats() {
+        this.tokenStats = ApiTokenStats.load(user, true);
     }
 
     /**

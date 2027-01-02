@@ -52,6 +52,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -67,7 +68,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -206,7 +209,20 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
 
     @Override
     public void load() {
+        ApiTokenProperty prop = getProperty(ApiTokenProperty.class);
+        ApiTokenStats prev = prop == null ? null : prop.getTokenStats();
         load(id);
+        if (prev != null && id != null && Jenkins.getInstanceOrNull() != null && !ExtensionList.lookup(AllUsers.class).isEmpty()) {
+            AllUsers.withPublicationLock(id, () -> {
+                User canonical = AllUsers.get(id);
+                if (canonical == this || canonical != null || !prev.hasPendingSaves()) {
+                    prev.retire();
+                }
+                return null;
+            });
+        } else if (prev != null) {
+            prev.retire();
+        }
     }
 
     private void load(String userId) {
@@ -224,6 +240,13 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
     private void setUserToProperties() {
         for (UserProperty p : properties) {
             p.setUser(this);
+        }
+    }
+
+    private void retireTokenStats() {
+        ApiTokenProperty p = getProperty(ApiTokenProperty.class);
+        if (p != null && p.getTokenStats() != null) {
+            p.getTokenStats().retire();
         }
     }
 
@@ -590,7 +613,10 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
         User u = AllUsers.get(id);
         if (u == null && create) {
             u = new User(id, fullName);
-            AllUsers.put(id, u);
+            User existing = AllUsers.publish(id, u, false);
+            if (existing != null) {
+                return existing;
+            }
             if (!id.equals(fullName)) {
                 try {
                     u.save();
@@ -926,16 +952,7 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
      * @throws IOException if we fail to delete.
      */
     public void delete() throws IOException {
-        String idKey = idStrategy().keyFor(id);
-        AllUsers.remove(id);
-        ApiTokenProperty apiTokenProperty = getProperty(ApiTokenProperty.class);
-        ApiTokenStats apiTokenStats = apiTokenProperty == null ? null : apiTokenProperty.getTokenStats();
-        if (apiTokenStats != null) {
-            // so that token uses, now or still to come, do not create the folder again
-            apiTokenStats.retire();
-        }
-        Util.deleteRecursive(getUserFolderFor(id));
-        UserDetailsCache.get().invalidate(idKey);
+        AllUsers.delete(this);
     }
 
     /**
@@ -1129,6 +1146,11 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
 
         private boolean migratedUserIdMapper;
         private final ConcurrentMap<String, User> byName = new ConcurrentHashMap<>();
+        private final ConcurrentMap<String, KeyLock> publicationLocks = new ConcurrentHashMap<>();
+
+        private static final class KeyLock extends ReentrantLock {
+            private int waiters;
+        }
 
         @SuppressWarnings("deprecation")
         synchronized void migrateUserIdMapper() {
@@ -1152,7 +1174,6 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
                 return;
             }
             var byName = instance.byName;
-            var idStrategy = idStrategy();
             for (var dir : subdirectories) {
                 var dirName = dir.getName();
                 if (!HASHED_DIRNAMES.matcher(dirName).matches()) {
@@ -1181,7 +1202,7 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
                     continue;
                 }
                 user.fixUpAfterLoad();
-                var old = byName.put(idStrategy.keyFor(user.id), user);
+                var old = publish(user.id, user, true);
                 if (old != null) {
                     LOGGER.warning(() -> "entry for " + user.id + " in " + dir + " duplicates one seen earlier for " + old.id);
                 } else {
@@ -1202,25 +1223,94 @@ public class User extends AbstractModelObject implements AccessControlled, Descr
         }
 
         private static void reload() throws IOException {
+            var prev = new ArrayList<>(getInstance().byName.values());
             getInstance().byName.clear();
             UserDetailsCache.get().invalidateAll();
-            scanAll();
+            try {
+                scanAll();
+            } finally {
+                for (User p : prev) {
+                    if (p.id == null || get(p.id) != p) {
+                        p.retireTokenStats();
+                    }
+                    if (p.id != null) {
+                        withPublicationLock(p.id, () -> {
+                            if (get(p.id) == null) {
+                                ApiTokenStats.retirePending(getUserFolderFor(p.id));
+                            }
+                            return null;
+                        });
+                    }
+                }
+            }
         }
 
         private static void clear() {
             getInstance().byName.clear();
         }
 
-        private static void remove(String id) {
-            getInstance().byName.remove(idStrategy().keyFor(id));
+        @Restricted(NoExternalUse.class)
+        public static <T> T withPublicationLock(@NonNull String id, @NonNull Supplier<T> action) {
+            var locks = getInstance().publicationLocks;
+            String key = idStrategy().keyFor(id);
+            KeyLock entry = locks.compute(key, (k, l) -> {
+                KeyLock r = l != null ? l : new KeyLock();
+                r.waiters++;
+                return r;
+            });
+            entry.lock();
+            try {
+                return action.get();
+            } finally {
+                entry.unlock();
+                locks.computeIfPresent(key, (k, l) -> l == entry && --l.waiters == 0 ? null : l);
+            }
         }
 
         private static User get(String id) {
             return getInstance().byName.get(idStrategy().keyFor(id));
         }
 
-        private static void put(String id, User user) {
-            getInstance().byName.putIfAbsent(idStrategy().keyFor(id), user);
+        private static @CheckForNull User publish(@NonNull String id, @NonNull User user, boolean replace) {
+            return withPublicationLock(id, () -> {
+                String key = idStrategy().keyFor(id);
+                User existing = getInstance().byName.get(key);
+                if (!replace && existing != null) {
+                    return existing;
+                }
+                ApiTokenProperty p = user.getProperty(ApiTokenProperty.class);
+                if (p != null) {
+                    p.initializeCanonicalTokenStats();
+                }
+                getInstance().byName.put(key, user);
+                if (replace && existing != null && existing != user) {
+                    existing.retireTokenStats();
+                }
+                return existing;
+            });
+        }
+
+        private static void delete(@NonNull User user) throws IOException {
+            try {
+                withPublicationLock(user.id, () -> {
+                    String idKey = idStrategy().keyFor(user.id);
+                    User removed = getInstance().byName.remove(idKey);
+                    if (removed != null && removed != user) {
+                        removed.retireTokenStats();
+                    }
+                    user.retireTokenStats();
+                    ApiTokenStats.retirePending(getUserFolderFor(user.id));
+                    try {
+                        Util.deleteRecursive(getUserFolderFor(user.id));
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                    UserDetailsCache.get().invalidate(idKey);
+                    return null;
+                });
+            } catch (UncheckedIOException e) {
+                throw e.getCause();
+            }
         }
 
         private static Collection<User> values() {
