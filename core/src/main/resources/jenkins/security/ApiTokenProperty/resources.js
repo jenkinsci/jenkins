@@ -21,6 +21,15 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  * THE SOFTWARE.
  */
+// like classList.toggle(className, on), whose force argument HtmlUnit does not apply
+function setClass(element, className, on) {
+  if (on) {
+    element.classList.add(className);
+  } else {
+    element.classList.remove(className);
+  }
+}
+
 Behaviour.specify(
   ".api-token-property-token-revoke",
   "api-token-property-token-revoke",
@@ -115,6 +124,12 @@ function appendTokenToTable(data) {
 
   apiTokenRow.id = data.tokenUuid;
   apiTokenRow.querySelector(".token-name").innerText = data.tokenName;
+  const scopeBadge = apiTokenRow.querySelector(".token-scope-badge");
+  scopeBadge.innerText = data.scope;
+  scopeBadge.dataset.scope = data.scopeJson;
+  scopeBadge.dataset.created = data.creationDate;
+  setClass(scopeBadge, "token-scope-badge--full", data.fullControl);
+  setClass(scopeBadge, "jenkins-!-warning-color", data.fullControl);
   tokenShowButton.dataset.tokenValue = data.tokenValue;
   tokenShowButton.dataset.title = data.tokenName;
   tokenShowButton.dataset.expirationDate = data.expirationDate;
@@ -163,6 +178,186 @@ function addFormChangesHandling(form) {
   });
 }
 
+// filters the permissions by name, description and group as the user types; hidden boxes keep their state
+function addScopeSearch(form) {
+  const search = form.querySelector(".token-scope-search__input");
+  search.classList.add("jenkins-search__input");
+  const noMatch = form.querySelector(".token-scope-no-match");
+  const groups = Array.from(form.querySelectorAll(".token-scope-group"));
+  const normalize = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+  groups.forEach((group) => {
+    const groupTitle = group.querySelector(".token-scope-group__title");
+    group.querySelectorAll(".token-scope-permission").forEach((permission) => {
+      const label = permission.querySelector("label").cloneNode(true);
+      label
+        .querySelectorAll(".token-scope-permission__required")
+        .forEach((required) => required.remove());
+      const description = permission.querySelector(
+        ".jenkins-checkbox__description",
+      );
+      permission.dataset.search = normalize(
+        [
+          groupTitle.textContent,
+          label.textContent,
+          description ? description.textContent : "",
+        ].join(" "),
+      );
+    });
+  });
+
+  function filter() {
+    const terms = normalize(search.value)
+      .split(" ")
+      .filter((term) => term);
+    let anyMatch = false;
+    groups.forEach((group) => {
+      let groupMatches = false;
+      group
+        .querySelectorAll(".token-scope-permission")
+        .forEach((permission) => {
+          const matches = terms.every((term) =>
+            permission.dataset.search.includes(term),
+          );
+          setClass(permission, "jenkins-hidden", !matches);
+          if (matches) {
+            groupMatches = true;
+          }
+        });
+      setClass(group, "jenkins-hidden", !groupMatches);
+      if (groupMatches) {
+        anyMatch = true;
+      }
+    });
+    setClass(noMatch, "jenkins-hidden", anyMatch);
+  }
+
+  search.addEventListener("input", filter);
+  search.addEventListener("keydown", (e) => {
+    // Enter would generate the token and Escape would close the dialog
+    if (e.key === "Enter" || (e.key === "Escape" && search.value !== "")) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        search.value = "";
+        filter();
+      }
+    }
+  });
+}
+
+function addScopeHandling(form) {
+  const choices = form.querySelectorAll(".token-scope-choice");
+  const error = form.querySelector(".token-scope-error");
+  const boxes = Array.from(
+    form.querySelectorAll(".token-scope-permission__input"),
+  );
+  // ticks and locks the permissions the ticked ones need to be of use,
+  // and shows under each ticked permission what else it covers
+  function updateRequired() {
+    const required = new Set();
+    boxes
+      .filter((box) => box.checked)
+      .forEach((box) => {
+        (box.dataset.required || "")
+          .split(" ")
+          .filter((id) => id)
+          .forEach((id) => required.add(id));
+      });
+    boxes.forEach((box) => {
+      const isRequired = required.has(box.dataset.permissionId);
+      if (isRequired) {
+        box.checked = true;
+      }
+      box.disabled = isRequired;
+      setClass(
+        box.parentElement.querySelector(".token-scope-permission__required"),
+        "jenkins-hidden",
+        !isRequired,
+      );
+      const covers = box
+        .closest(".token-scope-permission")
+        .querySelector(".token-scope-permission__covers");
+      if (covers) {
+        setClass(covers, "jenkins-hidden", !box.checked);
+      }
+    });
+  }
+
+  function updateError() {
+    if (isScopeValid(form)) {
+      error.classList.add("jenkins-hidden");
+    }
+  }
+
+  boxes.forEach((box) => {
+    box.addEventListener("change", () => {
+      updateRequired();
+      updateError();
+    });
+  });
+
+  form.querySelectorAll(".token-scope-shortcut").forEach((shortcut) => {
+    // Enter activates the button; the dialog would otherwise take it as Generate
+    shortcut.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.stopPropagation();
+      }
+    });
+    shortcut.addEventListener("click", () => {
+      const ids = new Set(
+        shortcut.dataset.permissions.split(" ").filter((id) => id),
+      );
+      boxes.forEach((box) => {
+        box.checked = ids.has(box.dataset.permissionId);
+      });
+      updateRequired();
+      updateError();
+    });
+  });
+
+  choices.forEach((choice) => {
+    choice.addEventListener("change", updateError);
+  });
+}
+
+function selectedScope(form) {
+  const choice = form.querySelector(".token-scope-choice:checked");
+  return choice ? choice.value : null;
+}
+
+function selectedPermissions(form) {
+  return Array.from(
+    form.querySelectorAll(".token-scope-permission__input:checked"),
+  ).map((box) => box.dataset.permissionId);
+}
+
+function isScopeValid(form) {
+  const scope = selectedScope(form);
+  return (
+    scope === "full" ||
+    (scope === "selected" && selectedPermissions(form).length > 0)
+  );
+}
+
+// blocks the dialog's button while no scope is chosen, before the dialog's own click handler runs
+function addScopeValidation(form) {
+  const dialogElement = form.closest("dialog");
+  dialogElement.addEventListener(
+    "click",
+    (e) => {
+      if (e.target.dataset.id === "ok" && !isScopeValid(form)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const error = form.querySelector(".token-scope-error");
+        error.classList.remove("jenkins-hidden");
+        error.scrollIntoView({ block: "nearest" });
+      }
+    },
+    true,
+  );
+}
+
 function addToken(button) {
   const targetUrl = button.dataset.targetUrl;
   const promptMessage = button.dataset.promptMessage;
@@ -181,51 +376,60 @@ function addToken(button) {
   dateInput.value = presetDate.toISOString().split("T")[0];
   form.appendChild(formTemplate);
   addFormChangesHandling(form);
-  dialog
-    .form(form, {
-      title: promptMessage,
-      okText: button.dataset.generate,
-      cancelText: button.dataset.cancel,
-      submitButton: false,
-      maxWidth: "550px",
-      minWidth: "550px",
-    })
-    .then(
-      (formData) => {
-        fetch(targetUrl, {
-          body: new URLSearchParams({
-            newTokenName: formData.get("tokenName"),
-            tokenExpiration: formData.get("tokenExpiration"),
-            expirationDuration: formData.get("expirationDuration"),
-          }),
-          method: "post",
-          headers: crumb.wrap({
-            "Content-Type": "application/x-www-form-urlencoded",
-          }),
-        }).then((rsp) => {
-          if (rsp.ok) {
-            rsp.json().then((json) => {
-              if (json.status === "error") {
-                dialog.alert(button.dataset.notAdded, {
-                  message: json.message,
-                  type: "destructive",
-                });
-              } else {
-                appendTokenToTable(json.data);
-                showToken(
-                  json.data.tokenName,
-                  json.data.tokenValue,
-                  json.data.expirationDate,
-                  json.data.aboutToExpire,
-                  button.dataset.buttonDone,
-                );
-              }
-            });
-          }
-        });
-      },
-      () => {},
-    );
+  addScopeHandling(form);
+  addScopeSearch(form);
+  const tokenDialog = dialog.form(form, {
+    title: promptMessage,
+    okText: button.dataset.generate,
+    cancelText: button.dataset.cancel,
+    submitButton: false,
+    maxWidth: "550px",
+    minWidth: "550px",
+  });
+  addScopeValidation(form);
+  tokenDialog.then(
+    (formData) => {
+      const body = new URLSearchParams({
+        newTokenName: formData.get("tokenName"),
+        tokenExpiration: formData.get("tokenExpiration"),
+        expirationDuration: formData.get("expirationDuration"),
+        scope: selectedScope(form),
+      });
+      if (selectedScope(form) === "selected") {
+        selectedPermissions(form).forEach((id) =>
+          body.append("permission", id),
+        );
+      }
+      fetch(targetUrl, {
+        body: body,
+        method: "post",
+        headers: crumb.wrap({
+          "Content-Type": "application/x-www-form-urlencoded",
+        }),
+      }).then((rsp) => {
+        if (rsp.ok) {
+          rsp.json().then((json) => {
+            if (json.status === "error") {
+              dialog.alert(button.dataset.notAdded, {
+                message: json.message,
+                type: "destructive",
+              });
+            } else {
+              appendTokenToTable(json.data);
+              showToken(
+                json.data.tokenName,
+                json.data.tokenValue,
+                json.data.expirationDate,
+                json.data.aboutToExpire,
+                button.dataset.buttonDone,
+              );
+            }
+          });
+        }
+      });
+    },
+    () => {},
+  );
 }
 
 function showToken(
@@ -360,3 +564,71 @@ Behaviour.specify(
     };
   },
 );
+
+Behaviour.specify(
+  ".token-scope-badge",
+  "api-token-property-token-scope",
+  0,
+  function (button) {
+    button.onclick = function () {
+      showTokenDetails(button);
+    };
+  },
+);
+
+// shows the dates and permissions of a token, built with textContent from the JSON of ApiTokenScope#toJson
+function showTokenDetails(button) {
+  const scope = JSON.parse(button.dataset.scope);
+  const details = document
+    .getElementById("api-token-details-template")
+    .firstElementChild.cloneNode(true);
+  details.querySelector(".token-details__created").textContent =
+    button.dataset.created;
+  details.querySelector(".token-details__last-used").textContent =
+    button.dataset.lastUsed;
+  setClass(
+    details.querySelector(".token-details__full"),
+    "jenkins-hidden",
+    !scope.full,
+  );
+  setClass(
+    details.querySelector(".token-details__scoped"),
+    "jenkins-hidden",
+    scope.full,
+  );
+
+  const groups = details.querySelector(".token-details__groups");
+  (scope.groups || []).forEach((group) => {
+    const section = document.createElement("section");
+    section.className = "token-details__group";
+    const title = document.createElement("h3");
+    title.className = "token-details__group-title";
+    title.textContent = group.title;
+    const list = document.createElement("ul");
+    list.className = "token-details__permissions";
+    group.permissions.forEach((permission) => {
+      const item = document.createElement("li");
+      const name = document.createElement("div");
+      name.className = "token-details__permission-name";
+      name.textContent = permission.name;
+      item.appendChild(name);
+      if (permission.description) {
+        const description = document.createElement("div");
+        description.className = "token-details__permission-description";
+        description.textContent = permission.description;
+        item.appendChild(description);
+      }
+      list.appendChild(item);
+    });
+    section.appendChild(title);
+    section.appendChild(list);
+    groups.appendChild(section);
+  });
+
+  dialog.modal(details, {
+    title: button.closest(".token-card").querySelector(".token-name")
+      .textContent,
+    maxWidth: "550px",
+    minWidth: "450px",
+  });
+}

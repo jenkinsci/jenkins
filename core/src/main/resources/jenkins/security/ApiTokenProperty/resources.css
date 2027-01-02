@@ -168,3 +168,142 @@
 .token-use-counter {
   display: none;
 }
+
+.token-scope .jenkins-radio {
+  margin-bottom: 0.5rem;
+}
+
+/* the description sits between the label and the children, so match any later sibling */
+.token-scope .jenkins-radio__input:not(:checked) ~ .jenkins-radio__children {
+  display: none;
+}
+
+.token-scope .jenkins-radio__children {
+  margin-top: 0.5rem;
+}
+
+.token-scope-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+  font-size: var(--font-size-sm);
+}
+
+.token-scope-shortcuts .jenkins-button {
+  min-height: 1.75rem;
+  padding: 0.25rem 0.6rem;
+  font-size: var(--font-size-sm);
+}
+
+.token-scope-permissions {
+  max-height: min(22rem, 40vh);
+  overflow-y: auto;
+  padding: 0.25rem 0.75rem 0.75rem;
+  border: var(--jenkins-border);
+  border-radius: var(--form-input-border-radius);
+}
+
+.token-scope-group__title {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0.5rem 0 0.25rem;
+  background: var(--background);
+  font-weight: var(--font-bold-weight);
+  color: var(--text-color-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.token-scope-permission {
+  margin: 0.35rem 0;
+}
+
+.token-scope-permission .jenkins-checkbox__description {
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+.token-scope-permission .token-scope-permission__covers {
+  font-style: italic;
+}
+
+.token-scope-permission__required {
+  margin-left: 0.35rem;
+  font-weight: normal;
+  color: var(--text-color-secondary);
+}
+
+.token-scope-error {
+  margin-top: 0.5rem;
+}
+
+.token-scope-search {
+  margin-bottom: 0.5rem;
+}
+
+.token-scope-no-match {
+  padding: 0.75rem 0 0.5rem;
+  font-size: var(--font-size-sm);
+}
+
+button.token-scope-badge {
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text-color);
+}
+
+.token-details__dates {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0 0 1rem;
+  font-size: var(--font-size-sm);
+}
+
+.token-details__dates dt {
+  color: var(--text-color-secondary);
+}
+
+.token-details__dates dd {
+  margin: 0;
+}
+
+.token-details__full p {
+  margin: 0.35rem 0 0;
+}
+
+.token-details__scoped > p {
+  margin: 0 0 0.75rem;
+  font-size: var(--font-size-sm);
+}
+
+.token-details__groups {
+  max-height: min(24rem, 50vh);
+  overflow-y: auto;
+}
+
+.token-details__group-title {
+  margin: 0.75rem 0 0.25rem;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-bold-weight);
+  color: var(--text-color-secondary);
+}
+
+.token-details__permissions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.token-details__permissions li {
+  margin: 0.35rem 0;
+}
+
+.token-details__permission-description {
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  color: var(--text-color-secondary);
+}

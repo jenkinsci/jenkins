@@ -13,6 +13,35 @@
       compromised you can revoke its token individually.
     </li>
     <li>
+      Limit each token to the permissions its application needs. Rather than
+      full control, choose selected permissions and tick only those. A token
+      never gets a permission you do not have. As elsewhere in Jenkins, a
+      permission also covers the ones it implies: Job/Configure covers
+      Job/ExtendedRead, for example. Click the permissions badge of a token to
+      see what it can do.
+    </li>
+    <li>
+      The
+      <em>Read only</em>
+      selection ticks the read permissions for which Jenkins leaves secrets out
+      of what it shows: system configuration (Overall/SystemRead), job
+      configuration (Job/ExtendedRead) and agent configuration
+      (Agent/ExtendedRead), where those permissions are enabled. It leaves out
+      Job/Workspace, because files in workspaces can hold secrets written by
+      builds, and permissions of plugins, such as Credentials/View. Tick those
+      yourself if an application needs them.
+    </li>
+    <li>
+      Some plugins decide by user name or group rather than by permission, for
+      example who may approve a Pipeline input. They treat a token with selected
+      permissions as you, with all your rights.
+    </li>
+    <li>
+      Job/Configure or Job/Create lets a token run any code a build can run,
+      even without Job/Build: it can add a trigger, such as a timer, that starts
+      builds.
+    </li>
+    <li>
       Regenerate the tokens every 6 months (depending on your context). We
       display an indicator concerning the age of the token.
     </li>
