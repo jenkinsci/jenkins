@@ -390,34 +390,36 @@ public class Iterators {
     public static <T> Iterator<T> limit(final Iterator<? extends T> base, final CountingPredicate<? super T> filter) {
         return new Iterator<>() {
             private T next;
+            private boolean fetched;
             private boolean end;
             private int index = 0;
+
             @Override
             public boolean hasNext() {
-                fetch();
-                return next != null;
+                if (fetched || end) {
+                    return fetched;
+                }
+                if (base.hasNext()) {
+                    T candidate = base.next();
+                    if (filter.apply(index++, candidate)) {
+                        next = candidate;
+                        fetched = true;
+                        return true;
+                    }
+                }
+                end = true;
+                return false;
             }
 
             @Override
             public T next() {
-                fetch();
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
                 T r = next;
                 next = null;
+                fetched = false;
                 return r;
-            }
-
-            private void fetch() {
-                if (next == null && !end) {
-                    if (base.hasNext()) {
-                        next = base.next();
-                        if (!filter.apply(index++, next)) {
-                            next = null;
-                            end = true;
-                        }
-                    } else {
-                        end = true;
-                    }
-                }
             }
 
             @Override
