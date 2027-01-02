@@ -27,6 +27,7 @@ THE SOFTWARE.
   <l:layout title="">
     <l:main-panel>
       <l:task href="post" title="POST" post="true"/>
+      <l:task href="#" title="CALLBACK" data-callback="taskTestCallback"/>
     </l:main-panel>
   </l:layout>
 </j:jelly>
