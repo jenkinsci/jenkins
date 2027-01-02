@@ -28,7 +28,7 @@ You can read a description of the [building and debugging process here](https://
 
 ### Building the WAR file
 
-If you want simply to build the `jenkins.war` file as fast as possible without tests, run:
+If you simply want to build the `jenkins.war` file as fast as possible without tests, run:
 
 ```sh
 mvn -am -pl war,bom -Pquick-build clean install
@@ -51,8 +51,8 @@ from an earlier build, `-Dskip.frontend=true` skips the node installation, `yarn
 
 After that, you can start Jenkins using Java CLI ([guide](https://www.jenkins.io/doc/book/installing/war-file/#run-the-war-file)).
 If you want to debug the WAR file without using Maven plugins,
-You can run the executable with [Remote Debug Flags](https://stackoverflow.com/questions/975271/remote-debugging-a-java-application)
-and then attach IDE Debugger to it.
+you can run the executable with [Remote Debug Flags](https://stackoverflow.com/questions/975271/remote-debugging-a-java-application)
+and then attach an IDE debugger to it.
 
 ### Launching a development instance
 
@@ -183,7 +183,7 @@ To submit a pull request:
 
 Once your Pull Request is ready to be merged,
 the repository maintainers will integrate it, prepare changelogs, and
-ensure it gets released in one of upcoming Weekly releases.
+ensure it gets released in one of the upcoming Weekly releases.
 There is no additional action required from pull request authors at this point.
 
 ### Pull request management
@@ -235,7 +235,7 @@ The setting can be found in Settings -> Editor -> General -> On Save -> Remove t
 This will help minimize the diff, which makes reviewing PRs easier.
 
 We also do not recommend `*` imports in the production code.
-Please disable them in Settings > Editor > Codestyle > Java by setting _Class count to use import with '\*'_ and Names count to use import with '\*'\_ to a high value, e.g. 100.
+Please disable them in Settings > Editor > Codestyle > Java by setting `Class count to use import with '*'` and `Names count to use import with '*'` to a high value, e.g. 100.
 
 The addition of `@{jenkins.addOpens}` to `argLine` exposes a bug in IntelliJ IDEA.
 A patch has been proposed in [JetBrains/intellij-community#1976](https://github.com/JetBrains/intellij-community/pull/1976).

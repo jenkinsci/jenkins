@@ -36,12 +36,20 @@ import jenkins.model.HistoricalBuild;
  * {@code /hudson/widgets/HistoryWidget/entry-new.jelly}.
  *
  * <p>Implementations may define an {@code entry.jelly} view. That view is rendered with {@link EntryContext}
- * as {@code it}.
+ * as {@code it}, and the build as {@code build}. Read the build from {@code build}, or from the entry of
+ * {@link EntryContext}, rather than from other variables of the job's page, as the view is also rendered
+ * elsewhere.
  *
  * <p>Each decorator is rendered in its own column, sized to fit its widest entry. When there isn't room for
  * every column, later ones are hidden. Like a flex item, a decorator's content can't shrink below its natural
  * width by default; to let its column shrink rather than be hidden, give the view's root element an explicit
  * CSS {@code min-width}, and the column will be shrunk down to that first.
+ *
+ * <p>The experimental dashboard shows the same columns on its rows of recent builds, which come from many jobs.
+ * Scripts in {@code entry.jelly} run for the rows the page first loads with, but not for the rows a refresh adds
+ * by script. A decorator whose entries need a script should load it from an optional {@code entryResources.jelly}
+ * view instead, rendered with the decorator as {@code it}, which the dashboard includes once on its page, so that
+ * the script is loaded once and also applies to the rows added later.
  *
  * @since 2.589
  */

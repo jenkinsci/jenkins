@@ -26,6 +26,7 @@ package jenkins.model.dashboard;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import jenkins.model.Tab;
@@ -34,8 +35,9 @@ import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
- * Contributes the built-in {@link Dashboard} tabs, {@link RecentTab} then {@link AllTab}. The highest
- * ordinal puts them before tabs from plugins, and makes {@link RecentTab} the default tab.
+ * Contributes the built-in {@link Dashboard} tabs, {@link RecentTab}, {@link AllTab}, then a {@link ViewTab} for
+ * each view the current user pinned. The highest ordinal puts them before tabs from plugins, and makes
+ * {@link RecentTab} the default tab.
  */
 @Extension(ordinal = Integer.MAX_VALUE)
 @Restricted(NoExternalUse.class)
@@ -48,6 +50,8 @@ public final class BuiltInDashboardTabs extends TransientActionFactory<Dashboard
     @NonNull
     @Override
     public Collection<? extends Tab> createFor(@NonNull Dashboard target) {
-        return List.of(new RecentTab(target), new AllTab(target));
+        List<Tab> tabs = new ArrayList<>(List.of(new RecentTab(target), new AllTab(target)));
+        tabs.addAll(ViewTab.pinnedFor(target));
+        return tabs;
     }
 }

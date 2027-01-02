@@ -25,6 +25,8 @@ THE SOFTWARE.
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:st="jelly:stapler">
   <l:dashboard-subpage>
+    <!-- Lets a subclass show something above the list -->
+    <st:include page="header.jelly" optional="true" />
     <j:set var="page" value="${it.getPage(0, null, null)}" />
     <j:choose>
       <j:when test="${empty(page.items())}">
