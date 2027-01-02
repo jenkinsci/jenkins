@@ -30,12 +30,14 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 
+import hudson.Util;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.ListView;
@@ -45,8 +47,12 @@ import hudson.model.User;
 import hudson.model.View;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
 import org.htmlunit.HttpMethod;
@@ -112,22 +118,23 @@ class ViewTabTest {
             assertThat(((DomElement) teamA.querySelector(".app-dashboard-items")).getAttribute("data-items-url"),
                     is(j.contextPath + "/view-Team%20A/items"));
             assertThat(rowLabels((HtmlPage) wc.goTo("view-Team%20A/items?start=0", null)), contains("api", "web"));
-            assertThat(((DomElement) teamA.querySelector(".app-dashboard-view-header a")).getAttribute("href"),
-                    is(j.contextPath + "/view/Team%20A/configure?from=dashboard"));
+            assertThat(editViewLink(teamA), is(j.contextPath + "/view/Team%20A/configure"));
 
             HtmlPage mine = wc.goTo("my-view-mine/");
             assertThat(currentTab(mine), is("mine"));
             assertThat(rowLabels(mine), contains("api"));
         }
-        // Only the user who pinned the views sees them
+        // Only the user who pinned the views has them as tabs; others see a view's tab only while it is open
         try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
             assertThat(tabLinks(wc.goTo("")), contains(j.contextPath + "/", j.contextPath + "/all/"));
-            wc.assertFails("view-team-b/", 404);
+            assertThat(tabLinks(wc.goTo("view-team-b/")), contains(j.contextPath + "/", j.contextPath + "/all/",
+                    j.contextPath + "/view-team-b/"));
+            wc.assertFails("my-view-mine/", 404);
         }
         // Users who cannot configure a view are not offered to
         pin("bob", "Team A");
         try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
-            assertThat(wc.goTo("view-Team%20A/").querySelector(".app-dashboard-view-header"), nullValue());
+            assertThat(editViewLink(wc.goTo("view-Team%20A/")), nullValue());
         }
     }
 
@@ -308,9 +315,9 @@ class ViewTabTest {
             assertThat(User.getById("alice", false).getProperty(MyViewsProperty.class).getView("Mine too"), notNullValue());
             assertThat(pinned("alice"), contains("Operations", "Mine three", "my-views/Mine too"));
 
-            // Configuring a view without coming from the dashboard goes back to the view, as before
+            // Configuring a view without coming from the dashboard goes back to the view, which opens as its tab
             HtmlPage viewPage = j.submit(wc.goTo("view/Operations/configure").getFormByName("viewConfig"));
-            assertThat(viewPage.getUrl().getPath(), is(j.contextPath + "/view/Operations/"));
+            assertThat(viewPage.getUrl().getPath(), is(j.contextPath + "/view-Operations/"));
         }
         try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
             // Bob cannot create views for everyone, only for himself
@@ -384,8 +391,7 @@ class ViewTabTest {
         pin("alice", "Team A");
         try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
             HtmlPage page = wc.goTo("view-Team%20A/");
-            assertThat(((DomElement) page.querySelector(".app-dashboard-view-header a")).getAttribute("href"),
-                    is(j.contextPath + "/view/Team%20A/configure?from=dashboard"));
+            assertThat(editViewLink(page), is(j.contextPath + "/view/Team%20A/configure"));
             ((HtmlElement) page.querySelector("#dashboard-pin-views")).click();
             wc.waitForBackgroundJavaScript(2_000);
             assertThat(((DomElement) page.querySelector("dialog .app-dashboard-pin-views__edit")).getAttribute("href"),
@@ -431,6 +437,225 @@ class ViewTabTest {
         }
     }
 
+    @Test
+    void viewPagesShowTheTabsOfTheDashboard() throws Exception {
+        j.jenkins.addView(new PluginView("Monitor"));
+        pin("alice", "Team A", "Monitor");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            // A pinned view is selected among the tabs
+            HtmlPage page = wc.goTo("view/Monitor/");
+            assertThat(tabNames(page), contains("Recent", "All", "Team A", "Monitor"));
+            assertThat(currentTab(page), is("Monitor"));
+
+            // One the user has not pinned is added after them while it is open
+            pin("alice", "Team A");
+            page = wc.goTo("view/Monitor/");
+            assertThat(tabNames(page), contains("Recent", "All", "Team A", "Monitor"));
+            assertThat(currentTab(page), is("Monitor"));
+            assertThat(tabNames(wc.goTo("")), contains("Recent", "All", "Team A"));
+
+            // Its menu has the views, as the dashboard's has
+            assertThat(wc.goTo("view/Monitor/contextMenu", "application/json").getWebResponse().getContentAsString(),
+                    containsString("\"displayName\":\"Views\""));
+        }
+    }
+
+    @Test
+    void viewPagesThatIncludeTheTabsOfViewsShowTabsOnce() throws Exception {
+        j.jenkins.addView(new PluginView("Monitor"));
+        MyViewsProperty myViews = User.getById("alice", false).getProperty(MyViewsProperty.class);
+        myViews.addView(new PluginView("my-monitor", myViews));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            for (String url : List.of("view/Monitor/", "user/alice/my-views/view/my-monitor/")) {
+                HtmlPage page = wc.goTo(url);
+                assertThat(url, page.querySelector(".plugin-view-content"), notNullValue());
+                assertThat(url, page.querySelectorAll(".jenkins-tabs, .tabBar"), hasSize(1));
+                assertThat(url, page.querySelector("[data-testid=dashboard-tabs]"), notNullValue());
+            }
+        }
+        // Without the dashboard, the page still shows the tabs of views itself
+        User.getById("alice", false).addProperty(new UserExperimentalFlagsProperty(Map.of("new-dashboard-page.flag", "false")));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("view/Monitor/");
+            assertThat(page.querySelectorAll(".tabBar"), hasSize(1));
+            assertThat(page.querySelector("[data-testid=dashboard-tabs]"), nullValue());
+        }
+    }
+
+    @Test
+    void listedViewsOpenAsTheirTab() throws Exception {
+        pin("alice", "Team A");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            // A pinned view
+            HtmlPage page = wc.goTo("view/Team%20A/");
+            assertThat(page.getUrl().getPath(), is(j.contextPath + "/view-Team%20A/"));
+            assertThat(currentTab(page), is("Team A"));
+
+            // One the user has not pinned, which is added to the tabs while it is open
+            page = wc.goTo("view/team-b/");
+            assertThat(page.getUrl().getPath(), is(j.contextPath + "/view-team-b/"));
+            assertThat(tabNames(page), contains("Recent", "All", "Team A", "team-b"));
+            assertThat(currentTab(page), is("team-b"));
+            assertThat(rowLabels(page), contains("web"));
+
+            // The user's own view
+            page = wc.goTo("user/alice/my-views/view/mine/");
+            assertThat(page.getUrl().getPath(), is(j.contextPath + "/my-view-mine/"));
+            assertThat(currentTab(page), is("mine"));
+            assertThat(rowLabels(page), contains("api"));
+
+            // An "All" view
+            page = wc.goTo("view/all/");
+            assertThat(page.getUrl().getPath(), is(j.contextPath + "/all/"));
+            assertThat(currentTab(page), is("All"));
+
+            // The query is kept
+            page = wc.goTo("view/team-b/?page=2");
+            assertThat(page.getUrl().getPath() + '?' + page.getUrl().getQuery(), is(j.contextPath + "/view-team-b/?page=2"));
+        }
+    }
+
+    @Test
+    void viewsWithAnyNameOpenAsTheirTab() throws Exception {
+        for (String name : List.of("with space", "ünïcödé", "100%", "a+b")) {
+            ListView view = new ListView(name);
+            j.jenkins.addView(view);
+            view.add(j.jenkins.getItemByFullName("api", FreeStyleProject.class));
+        }
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            for (String name : List.of("with space", "ünïcödé", "100%", "a+b")) {
+                HtmlPage page = wc.goTo(j.jenkins.getView(name).getViewUrl());
+                assertThat(name, page.getUrl().getPath(), is(j.contextPath + "/view-" + Util.rawEncode(name) + "/"));
+                assertThat(name, currentTab(page), is(name));
+                assertThat(name, rowLabels(page), contains("api"));
+            }
+        }
+    }
+
+    @Test
+    void viewsOfFoldersOpenAsTheirTabOnTheFolderDashboard() throws Exception {
+        MockFolder folder = j.createFolder("folder");
+        folder.createProject(FreeStyleProject.class, "inside");
+        ListView inFolder = new ListView("folder-view", folder);
+        folder.addView(inFolder);
+        inFolder.setIncludeRegex(".*");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("job/folder/view/folder-view/");
+            assertThat(page.getUrl().getPath(), is(j.contextPath + "/job/folder/view-folder-view/"));
+            assertThat(currentTab(page), is("folder-view"));
+            assertThat(rowLabels(page), contains("inside"));
+        }
+    }
+
+    @Test
+    void viewTabsAreOnlyForViewsTheUserCanSee() throws Exception {
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.READ, Item.READ, View.READ).everywhere().to("alice", "bob")
+                .grant(Jenkins.READ).everywhere().to("carol"));
+        User.getById("carol", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-dashboard-page.flag", "true")));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            wc.assertFails("view-missing/", 404);
+            wc.assertFails("my-view-missing/", 404);
+            // "All" views are the All tab
+            wc.assertFails("view-all/", 404);
+        }
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("bob")) {
+            // Not the views of another user
+            wc.assertFails("my-view-mine/", 404);
+        }
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("carol")) {
+            // Not a view the user cannot see
+            wc.assertFails("view-team-b/", 404);
+            // whose page still shows, as without the dashboard, rather than sending the user to the missing tab
+            HtmlPage page = wc.goTo("view/team-b/");
+            assertThat(page.getUrl().getPath(), is(j.contextPath + "/view/team-b/"));
+        }
+    }
+
+    @Test
+    void theUsersAllViewKeepsItsPage() throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            // The page where the user keeps their own views, with tabs for them
+            HtmlPage page = wc.goTo("me/my-views/");
+            assertThat(page.getUrl().getPath(), is(j.contextPath + "/me/my-views/view/all/"));
+            assertThat(page.querySelector("[data-testid=dashboard-tabs]"), nullValue());
+            assertThat(page.getAnchorByText("mine").getHrefAttribute(), endsWith("/my-views/view/mine/"));
+        }
+    }
+
+    @Test
+    void withoutTheDashboardViewPagesAreUnchanged() throws Exception {
+        MockFolder folder = j.createFolder("folder");
+        folder.addView(new ListView("folder-view", folder));
+        User.getById("alice", false).addProperty(new UserExperimentalFlagsProperty(Map.of("new-dashboard-page.flag", "false")));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            for (String url : List.of("view/team-b/", "job/folder/view/folder-view/", "user/alice/my-views/view/mine/")) {
+                HtmlPage page = wc.goTo(url);
+                assertThat(page.getUrl().getPath(), is(j.contextPath + "/" + url));
+                assertThat(url, page.querySelector("[data-testid=dashboard-tabs]"), nullValue());
+            }
+        }
+    }
+
+    @Test
+    void configuringAViewFromTheDashboardGoesBackToItsTab() throws Exception {
+        MockFolder folder = j.createFolder("folder");
+        folder.addView(new ListView("folder-view", folder));
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            // One the user has not pinned
+            HtmlPage back = j.submit(wc.goTo("view/team-b/configure?from=dashboard").getFormByName("viewConfig"));
+            assertThat(back.getUrl().getPath(), is(j.contextPath + "/view-team-b/"));
+            assertThat(currentTab(back), is("team-b"));
+
+            // A view of a folder
+            back = j.submit(wc.goTo("job/folder/view/folder-view/configure?from=dashboard").getFormByName("viewConfig"));
+            assertThat(back.getUrl().getPath(), is(j.contextPath + "/job/folder/view-folder-view/"));
+            assertThat(currentTab(back), is("folder-view"));
+
+            // The user's own view
+            back = j.submit(wc.goTo("user/alice/my-views/view/mine/configure?from=dashboard").getFormByName("viewConfig"));
+            assertThat(back.getUrl().getPath(), is(j.contextPath + "/my-view-mine/"));
+        }
+    }
+
+    @Test
+    void pinningViewsGoesBackToThePageTheyWerePinnedFrom() throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage page = wc.goTo("view-team-b/");
+            ((HtmlElement) page.querySelector("#dashboard-pin-views")).click();
+            wc.waitForBackgroundJavaScript(2_000);
+            HtmlForm form = (HtmlForm) page.querySelector("dialog .app-dashboard-pin-views__pinned");
+            ((HtmlCheckBoxInput) form.querySelector("input[value='Team A']")).setChecked(true);
+            HtmlPage after = ((HtmlElement) form.querySelector("button[type=submit]")).click();
+            assertThat(after.getUrl().getPath(), is(j.contextPath + "/view-team-b/"));
+            assertThat(tabNames(after), contains("Recent", "All", "Team A", "team-b"));
+
+            // Only to a page of Jenkins
+            for (String from : List.of("https://example.com/", "//example.com/", "/\\example.com/", "view-team-b/")) {
+                WebResponse response = post(wc, "view=Team+A&from=" + URLEncoder.encode(from, StandardCharsets.UTF_8));
+                assertThat(from, response.getWebRequest().getUrl().getPath(), is(j.contextPath + "/"));
+            }
+        }
+        assertThat(pinned("alice"), contains("Team A"));
+    }
+
+    /**
+     * A view whose page includes the tabs of views, like those of the Dashboard View and Categorized Jobs View
+     * plugins.
+     */
+    public static class PluginView extends ListView {
+        PluginView(String name) {
+            super(name);
+        }
+
+        PluginView(String name, hudson.model.ViewGroup owner) {
+            super(name, owner);
+        }
+
+        @TestExtension({"viewPagesShowTheTabsOfTheDashboard", "viewPagesThatIncludeTheTabsOfViewsShowTabsOnce"})
+        public static class DescriptorImpl extends ListView.DescriptorImpl {}
+    }
+
     /**
      * A view with a page of its own, like those of plugins.
      */
@@ -458,8 +683,8 @@ class ViewTabTest {
         return User.getById(user, false).getProperty(DashboardUserProperty.class).getPinnedViews();
     }
 
-    private void post(JenkinsRule.WebClient wc, String body) throws Exception {
-        post(wc, "pinViews", body);
+    private WebResponse post(JenkinsRule.WebClient wc, String body) throws Exception {
+        return post(wc, "pinViews", body);
     }
 
     private WebResponse post(JenkinsRule.WebClient wc, String endpoint, String body) throws Exception {
@@ -470,8 +695,24 @@ class ViewTabTest {
         return wc.getPage(request).getWebResponse();
     }
 
+    /**
+     * The link of the app bar's Edit View action, or {@code null} if there is none. The app bar is drawn by a script
+     * from the actions in the page.
+     */
+    private static String editViewLink(HtmlPage page) {
+        Matcher m = Pattern.compile("\"baseUrl\":\"([^\"]*)\"[^{}]*\"displayName\":\"Edit View\",\"event\":\\{[^}]*\"url\":\"([^\"]*)\"")
+                .matcher(page.getWebResponse().getContentAsString());
+        return m.find() ? m.group(1) + m.group(2) : null;
+    }
+
     private static String currentTab(HtmlPage page) {
         return ((DomElement) page.querySelector("[data-testid=dashboard-tabs] a[aria-current=page]")).getTextContent().trim();
+    }
+
+    private static List<String> tabNames(HtmlPage page) {
+        return page.querySelectorAll("[data-testid=dashboard-tabs] a").stream()
+                .map(n -> n.getTextContent().trim())
+                .toList();
     }
 
     private static List<String> tabLinks(HtmlPage page) {

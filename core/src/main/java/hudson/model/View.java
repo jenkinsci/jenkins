@@ -632,7 +632,10 @@ public abstract class View extends AbstractModelObject implements AccessControll
             throw HttpResponses.notFound();
         }
 
-        return new ModelObjectWithContextMenu.ContextMenu().addAppBarActions(getAppBarActions(), request);
+        // With a menu of the views next to it, when its page shows the tabs of a dashboard
+        Dashboard dashboard = Dashboard.forView(this);
+        List<Action> actions = dashboard != null ? dashboard.getAppBarActionsOf(this) : getAppBarActions();
+        return new ModelObjectWithContextMenu.ContextMenu().addAppBarActions(actions, request);
     }
 
     /**
@@ -788,7 +791,7 @@ public abstract class View extends AbstractModelObject implements AccessControll
         save();
 
         String target = "dashboard".equals(req.getParameter("from"))
-                ? req.getContextPath() + '/' + ViewTab.dashboardUrlOf(this)
+                ? req.getContextPath() + '/' + Objects.requireNonNullElse(Dashboard.tabUrlOf(this), getViewUrl())
                 : "../" + Util.rawEncode(name);
         FormApply.success(target).generateResponse(req, rsp, this);
     }

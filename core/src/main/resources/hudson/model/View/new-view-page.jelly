@@ -26,10 +26,16 @@ THE SOFTWARE.
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler"
          xmlns:l="/lib/layout" xmlns:t="/lib/hudson">
   <l:layout title="${(it.class.name=='hudson.model.AllView' and it.ownerItemGroup == app) ? '%Dashboard' : it.displayName}${not empty it.ownerItemGroup.fullDisplayName ? ' - ' + it.ownerItemGroup.fullDisplayName : ''}">
+    <j:invokeStatic var="dashboard" className="jenkins.model.dashboard.Dashboard" method="forView">
+      <j:arg type="hudson.model.View" value="${it}" />
+    </j:invokeStatic>
     <l:header>
       <!-- for screen resolution detection -->
       <script id="screenResolution-script" data-use-secure-cookie="${request2.secure}"/>
       <st:adjunct includes="hudson.model.View.screen-resolution"/>
+      <j:if test="${dashboard != null}">
+        <script src="${resURL}/jsbundles/pages/dashboard/home.js" type="text/javascript" defer="true" />
+      </j:if>
     </l:header>
 
     <j:set var="view" value="${it}"/> <!-- expose view to the scripts we include from owner -->
@@ -59,6 +65,10 @@ THE SOFTWARE.
 
         <div class="app-build-bar__tabs">
           <j:choose>
+            <!-- The same tabs as the dashboard, so that they stay the same when going from one to the other -->
+            <j:when test="${dashboard != null}">
+              <l:dashboard-tabs dashboard="${dashboard}" current="${dashboard.getTabOf(it)}" />
+            </j:when>
             <j:when test="${view.isMyViewsProperty()}">
               <st:include page="viewTabs" it="${view.owner.viewsTabBar}" />
             </j:when>
@@ -67,9 +77,14 @@ THE SOFTWARE.
             </j:otherwise>
           </j:choose>
         </div>
+        <!-- Views whose page includes the tab bar of views, as those of some plugins do, leave it out. Only the
+             tab bars of core know this; another plugin's tab bar still shows, as hiding it could hide what else
+             its page shows. -->
+        <j:set var="viewTabsShown" value="${true}" />
 
         <div class="app-build-bar__controls">
-          <l:actions it="${it}" url="${rootURL}/${it.viewUrl}" />
+          <l:actions it="${it}" url="${rootURL}/${it.viewUrl}"
+                     actions="${dashboard != null ? dashboard.getAppBarActionsOf(it) : null}" />
         </div>
       </div>
 

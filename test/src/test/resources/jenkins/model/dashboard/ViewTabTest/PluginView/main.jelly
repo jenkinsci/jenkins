@@ -1,0 +1,15 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler">
+  <!-- Like the Dashboard View and Categorized Jobs View plugins, which show the tabs of views themselves -->
+  <j:set var="views" value="${it.owner.views}" />
+  <j:set var="currentView" value="${it}" />
+  <j:choose>
+    <j:when test="${it.owner.class.name == 'hudson.model.MyViewsProperty'}">
+      <st:include page="myViewTabs.jelly" it="${it.owner.myViewsTabBar}" />
+    </j:when>
+    <j:otherwise>
+      <st:include page="viewTabs.jelly" it="${it.owner.viewsTabBar}" />
+    </j:otherwise>
+  </j:choose>
+  <div class="plugin-view-content" />
+</j:jelly>

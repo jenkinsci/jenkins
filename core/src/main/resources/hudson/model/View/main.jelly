@@ -55,24 +55,5 @@
     </d:tag>
   </d:taglib>
 
-  <j:choose>
-    <j:when test="${newDashboardPage}">
-      <div class="jenkins-inline-page">
-        <div class="jenkins-inline-page__side-panel">
-          <j:if test="${h.hasPermission(app.READ)}">
-            <j:forEach var="w" items="${it.widgets}">
-              <j:set var="view" value="${it}" />
-              <st:include it="${w}" page="index.jelly" />
-            </j:forEach>
-          </j:if>
-        </div>
-        <div>
-          <local:view />
-        </div>
-      </div>
-    </j:when>
-    <j:otherwise>
-      <local:view />
-    </j:otherwise>
-  </j:choose>
+  <local:view />
 </j:jelly>

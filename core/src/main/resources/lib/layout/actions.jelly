@@ -33,13 +33,16 @@ THE SOFTWARE.
     <st:attribute name="url">
       The base URL to resolve action links against. Defaults to the nearest ancestor URL.
     </st:attribute>
+    <st:attribute name="actions" type="java.util.List">
+      The actions to show. Defaults to the app bar actions of the object.
+    </st:attribute>
     <st:attribute name="compact">
       If true, renders buttons in a compact manner. For use in dense contexts such as list rows rather than the app bar.
     </st:attribute>
   </st:documentation>
 
   <j:set var="url" value="${attrs.url ?: h.getNearestAncestorUrl(request2, it) + '/'}" />
-  <j:set var="actions" value="${attrs.it.appBarActions}" />
+  <j:set var="actions" value="${attrs.actions ?: attrs.it.appBarActions}" />
 
   <j:if test="${actions != null and not actions.isEmpty()}">
     <button data-type="auto-overflow"

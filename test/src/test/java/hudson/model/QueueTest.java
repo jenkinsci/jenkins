@@ -1519,27 +1519,6 @@ public class QueueTest {
 
     @Test
     @Issue("SECURITY-1537")
-    void preventXssInCauseOfBlockingOnNewViewPage() throws Exception {
-        FreeStyleProject p = r.createFreeStyleProject();
-        p.setAssignedLabel(Label.get(XSS_LABEL));
-        p.scheduleBuild2(0);
-
-        // the views of the new dashboard keep the build queue widget
-        ListView view = new ListView("everything");
-        view.setIncludeRegex(".*");
-        r.jenkins.addView(view);
-        r.jenkins.setSecurityRealm(r.createDummySecurityRealm());
-        DashboardFlag.forUser("alice", true);
-        String tooltip = extractTooltipAttribute(r.createWebClient().login("alice"), "view/everything/");
-        assertThat(tooltip, not(containsString("<img")));
-        assertThat(tooltip, containsString("&lt;"));
-
-        // Clear the queue
-        assertTrue(r.jenkins.getQueue().cancel(p));
-    }
-
-    @Test
-    @Issue("SECURITY-1537")
     void preventXssInCauseOfBlockingOnRecentTab() throws Exception {
         FreeStyleProject p = r.createFreeStyleProject();
         p.setAssignedLabel(Label.get(XSS_LABEL));
