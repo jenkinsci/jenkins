@@ -38,9 +38,11 @@ import hudson.tasks.BuildStepDescriptor;
 import hudson.tasks.BuildStepMonitor;
 import hudson.tasks.Publisher;
 import hudson.util.ComboBoxModel;
+import java.util.List;
 import jenkins.model.OptionalJobProperty;
 import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlElementUtil;
+import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -192,5 +194,60 @@ class ComboBoxTest {
         int numberOfH1After = configurePage.getElementsByTagName("h1").size();
 
         assertEquals(numberOfH1Before, numberOfH1After);
+    }
+
+    public static class NamedItemsProperty extends OptionalJobProperty<Job<?, ?>> {
+        @TestExtension("namedItemsShowTheirDisplayNameAndFillInTheValue")
+        public static class DescriptorImpl extends OptionalJobProperty.OptionalJobPropertyDescriptor {
+
+            @NonNull
+            @Override
+            public String getDisplayName() {
+                return "Named items";
+            }
+
+            public ComboBoxModel doFillModelItems() {
+                return new ComboBoxModel("plain-model")
+                        .add("claude-opus-5-6", "Claude Opus 5.6", "<h1>1M context</h1>")
+                        .add("claude-haiku-5-5", "<h1>Claude Haiku 5.5</h1>", null);
+            }
+        }
+    }
+
+    @Test
+    void namedItemsShowTheirDisplayNameAndFillInTheValue() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject();
+        p.addProperty(new NamedItemsProperty());
+        HtmlPage page = j.createWebClient().getPage(p, "configure");
+        final int h1Before = page.getElementsByTagName("h1").size();
+
+        HtmlInput comboBox = page.getElementByName("_.model");
+        comboBox.type("opus");
+        page.getWebClient().waitForBackgroundJavaScript(2000);
+
+        List<HtmlElement> items = page.getByXPath("//*[contains(concat(' ', @class, ' '), ' jenkins-dropdown__item ')]");
+        assertEquals(1, items.size(), () -> page.asXml());
+        assertEquals(
+                "Claude Opus 5.6",
+                ((HtmlElement) items.get(0).getFirstByXPath(".//*[@class='jenkins-dropdown__item__label']"))
+                        .getTextContent());
+        assertEquals(
+                "<h1>1M context</h1>",
+                ((HtmlElement) items.get(0).getFirstByXPath(".//*[@class='jenkins-dropdown__item__description']"))
+                        .getTextContent());
+
+        HtmlElementUtil.click(items.get(0));
+        assertEquals("claude-opus-5-6", comboBox.getValue());
+
+        comboBox.setValue("");
+        comboBox.type("haiku");
+        page.getWebClient().waitForBackgroundJavaScript(2000);
+        List<HtmlElement> haiku = page.getByXPath("//*[contains(concat(' ', @class, ' '), ' jenkins-dropdown__item ')]");
+        assertEquals(1, haiku.size(), () -> page.asXml());
+        assertEquals(
+                "<h1>Claude Haiku 5.5</h1>",
+                ((HtmlElement) haiku.get(0).getFirstByXPath(".//*[@class='jenkins-dropdown__item__label']"))
+                        .getTextContent());
+        assertEquals(h1Before, page.getElementsByTagName("h1").size());
     }
 }
