@@ -52,6 +52,7 @@ public class BuildTimeTrend extends RunListData {
         element.put("displayName", build.getDisplayName());
         element.put("duration", build.getDuration());
         element.put("durationString", build.getDurationString());
+        element.put("timestamp", build.getTimeInMillis());
         element.put("timestampString", build.getTimestampString());
         element.put("timestampString2", build.getTimestampString2());
         element.put("consoleUrl", ConsoleUrlProvider.getRedirectUrl(build));

@@ -26,6 +26,7 @@ package jenkins.widgets;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.instanceOf;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -80,8 +81,14 @@ class BuildTimeTrendTest {
         wc.withThrowExceptionOnFailingStatusCode(false);
         HtmlPage page = wc.getPage(p, "buildTimeTrend");
 
+        wc.waitForBackgroundJavaScript(10000);
         HtmlTable table = page.getDocumentElement().querySelector("table[data-show-agent=false]");
         assertNotNull(table);
+        DomNode timeSinceCell = table.querySelector("tr td:nth-child(3)");
+        assertNotNull(timeSinceCell);
+        assertEquals(
+                String.valueOf(p.getLastBuild().getTimeInMillis()),
+                timeSinceCell.getAttributes().getNamedItem("data").getNodeValue());
     }
 
     @Test

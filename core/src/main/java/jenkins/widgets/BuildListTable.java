@@ -47,6 +47,7 @@ public class BuildListTable extends RunListData {
         element.put("parentUrl", build.getParent().getUrl());
         element.put("parentFullDisplayName", Functions.breakableString(Functions.escape(build.getParent().getFullDisplayName())));
         element.put("displayName", build.getDisplayName());
+        element.put("timestamp", build.getTimeInMillis());
         element.put("timestampString", build.getTimestampString());
         element.put("timestampString2", build.getTimestampString2());
         element.put("timestampString3", Util.XS_DATETIME_FORMATTER2.format(Instant.ofEpochMilli(build.getStartTimeInMillis())));

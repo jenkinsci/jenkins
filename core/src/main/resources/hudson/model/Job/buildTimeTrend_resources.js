@@ -35,7 +35,7 @@ window.buildTimeTrend_displayBuilds = function (data) {
     tr.appendChild(td);
 
     td = document.createElement("td");
-    td.setAttribute("data", e.timestampString2);
+    td.setAttribute("data", e.timestamp);
     td.textContent = e.timestampString;
     tr.appendChild(td);
 
@@ -131,7 +131,7 @@ window.displayBuilds = function (data) {
     tr.appendChild(td2);
 
     var td3 = document.createElement("td");
-    td3.setAttribute("data", e.timestampString2);
+    td3.setAttribute("data", e.timestamp);
     td3.textContent = e.timestampString;
     tr.appendChild(td3);
 
