@@ -24,18 +24,24 @@
 
 package hudson.node_monitors;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Util;
 import hudson.model.AdministrativeMonitor;
 import hudson.model.Computer;
 import hudson.model.ComputerSet;
 import hudson.model.Descriptor;
 import hudson.slaves.OfflineCause;
-import hudson.triggers.SafeTimerTask;
+import hudson.util.FormValidation;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -43,6 +49,9 @@ import jenkins.model.Jenkins;
 import jenkins.util.SystemProperties;
 import jenkins.util.Timer;
 import net.jcip.annotations.GuardedBy;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.kohsuke.stapler.QueryParameter;
 
 /**
  * Convenient base class for common {@link NodeMonitor} implementation
@@ -55,6 +64,24 @@ import net.jcip.annotations.GuardedBy;
  */
 public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMonitor> {
     private static long PERIOD = TimeUnit.MINUTES.toMillis(SystemProperties.getInteger(AbstractNodeMonitorDescriptor.class.getName() + ".periodMinutes", 60));
+
+    /**
+     * How often a failed observation of a monitor that is not {@linkplain #isPeriodic() periodic} is retried
+     * before giving up until the next time an agent connects.
+     */
+    static final int MAX_RETRIES = 3;
+
+    /**
+     * Delay before the first retry of a failed observation. Doubled for every further retry.
+     */
+    @Restricted(NoExternalUse.class)
+    static long RETRY_BASE_DELAY = TimeUnit.MINUTES.toMillis(1);
+
+    /**
+     * Default interval between two monitoring runs, used unless the user configured
+     * {@link NodeMonitor#getIntervalMinutes()}.
+     */
+    private transient long defaultInterval = PERIOD;
 
     /**
      * @deprecated as of 1.522
@@ -79,6 +106,67 @@ public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMo
         return true;
     }
 
+    /**
+     * Indicates if this monitor should be run periodically.
+     * <p>
+     * Monitors that observe values which can change while an agent stays connected (disk space, clock difference,
+     * response time, ...) should be run periodically. Monitors that observe values which are fixed for the lifetime
+     * of the agent process (architecture, Java version, remoting version, ...) do not need periodic runs, they are
+     * only run when an agent connects. Such monitors should override this method and return {@code false}.
+     * <p>
+     * Defaults to {@code true} so plugins that do not override this method behave as before.
+     * If this returns {@code false} the interval cannot be configured and {@link NodeMonitor#getIntervalMillis()}
+     * returns a negative value.
+     * <p>
+     * Since there is no periodic run to recover from a timeout or failure, observations that fail
+     * (the value is {@code null} for a computer that is connected) are retried a limited number of times
+     * with an increasing delay. Only the failed computers are checked again, successful results are kept.
+     *
+     * @return true if this monitor should be run periodically, false if it should only be run when an agent connects
+     * @since TODO
+     */
+    public boolean isPeriodic() {
+        return true;
+    }
+
+    /**
+     * The interval in milliseconds between two runs of this monitor if the user did not configure one.
+     * Only relevant if {@link #isPeriodic()} is {@code true}.
+     *
+     * @since TODO
+     */
+    public long getDefaultInterval() {
+        return defaultInterval;
+    }
+
+    /**
+     * The default interval in minutes, rounded up to a full minute.
+     *
+     * @see #getDefaultInterval()
+     * @since TODO
+     */
+    public int getDefaultIntervalMinutes() {
+        return (int) Math.max(1, TimeUnit.MILLISECONDS.toMinutes(getDefaultInterval() + TimeUnit.MINUTES.toMillis(1) - 1));
+    }
+
+    @Restricted(NoExternalUse.class)
+    public FormValidation doCheckIntervalMinutes(@QueryParameter String value) {
+        if (!Jenkins.get().hasPermission(Jenkins.MANAGE)) {
+            return FormValidation.ok();
+        }
+        if (Util.fixEmptyAndTrim(value) == null) {
+            return FormValidation.ok();
+        }
+        try {
+            if (Integer.parseInt(value.trim()) < NodeMonitor.MIN_INTERVAL_MINUTES) {
+                return FormValidation.error(Messages.AbstractNodeMonitorDescriptor_IntervalTooSmall(NodeMonitor.MIN_INTERVAL_MINUTES));
+            }
+        } catch (NumberFormatException e) {
+            return FormValidation.error(Messages.AbstractNodeMonitorDescriptor_IntervalNotANumber());
+        }
+        return FormValidation.ok();
+    }
+
     @Override
     public String getConfigPage() {
         return getViewPage(clazz, "configure.jelly");
@@ -90,7 +178,7 @@ public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMo
      */
     @Deprecated
     protected AbstractNodeMonitorDescriptor(long interval) {
-        schedule(interval);
+        this.defaultInterval = interval;
     }
 
     /**
@@ -110,17 +198,7 @@ public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMo
     protected AbstractNodeMonitorDescriptor(Class<? extends NodeMonitor> clazz, long interval) {
         super(clazz);
 
-        schedule(interval);
-    }
-
-    private void schedule(long interval) {
-        Timer.get()
-            .scheduleAtFixedRate(new SafeTimerTask() {
-                @Override
-                public void doRun() {
-                    triggerUpdate();
-                }
-            }, interval, interval, TimeUnit.MILLISECONDS);
+        this.defaultInterval = interval;
     }
 
     /**
@@ -163,8 +241,20 @@ public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMo
      *      For all the computers, report the monitored values.
      */
     protected Map<Computer, T> monitor() throws InterruptedException {
+        return monitor(Arrays.asList(Jenkins.get().getComputers()));
+    }
+
+    /**
+     * Performs monitoring of only the given computers. Used to retry failed observations without
+     * checking the computers again that were observed successfully.
+     *
+     * @param computers the computers to monitor
+     * @return for each of the given computers, report the monitored values.
+     * @since TODO
+     */
+    protected Map<Computer, T> monitor(Collection<Computer> computers) throws InterruptedException {
         Map<Computer, T> data = new HashMap<>();
-        for (Computer c : Jenkins.get().getComputers()) {
+        for (Computer c : computers) {
             try {
                 Thread.currentThread().setName("Monitoring " + c.getDisplayName() + " for " + getDisplayName());
 
@@ -268,7 +358,15 @@ public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMo
     /**
      * @see NodeMonitor#triggerUpdate()
      */
-    /*package*/ synchronized Thread triggerUpdate() {
+    /*package*/ Thread triggerUpdate() {
+        return triggerUpdate(null);
+    }
+
+    /**
+     * @param only the computers to monitor, or null for all of them. The result for the other
+     *             computers is taken from the last record.
+     */
+    private synchronized Thread triggerUpdate(@CheckForNull Collection<Computer> only) {
         if (inProgress != null) {
             if (!inProgress.isAlive()) {
                 LOGGER.log(Level.WARNING, "Previous {0} monitoring activity died without cleaning up after itself",
@@ -285,12 +383,73 @@ public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMo
                 return inProgress;
             }
         }
-        final Record t = new Record();
+        final Record t = new Record(only);
         t.start();
         // only store the new thread if we started it
         inProgress = t;
         inProgressStarted = System.currentTimeMillis();
         return inProgress;
+    }
+
+    /**
+     * Number of failed observations per computer for monitors that are not {@linkplain #isPeriodic() periodic}.
+     * Only contains computers that are still going to be retried.
+     */
+    @GuardedBy("this")
+    private transient Map<Computer, Integer> failures = new HashMap<>();
+
+    @GuardedBy("this")
+    private transient Future<?> retry;
+
+    /**
+     * Records which observations failed in the given run and schedules a retry for them, if there are retries left.
+     * <p>
+     * A computer that is connected but has no value counts as failed. Computers that are not connected
+     * are not retried, they are checked when they connect.
+     *
+     * @param checked the computers that were monitored in this run, or null for all of them
+     * @param data the data after this run
+     */
+    private synchronized void updateRetries(@CheckForNull Collection<Computer> checked, Map<Computer, T> data) {
+        if (retry != null) {
+            retry.cancel(false);
+            retry = null;
+        }
+        if (isPeriodic()) {
+            failures.clear();
+            return;
+        }
+        if (checked == null) {
+            // a complete run starts over, e.g. because an agent connected
+            failures.clear();
+            checked = Arrays.asList(Jenkins.get().getComputers());
+        }
+        for (Computer c : checked) {
+            if (c.getChannel() == null || data.get(c) != null) {
+                failures.remove(c);
+            } else {
+                failures.merge(c, 1, Integer::sum);
+            }
+        }
+        failures.values().removeIf(count -> count > MAX_RETRIES);
+        if (failures.isEmpty()) {
+            return;
+        }
+        int attempts = Collections.min(failures.values());
+        long delay = RETRY_BASE_DELAY << (attempts - 1);
+        LOGGER.log(Level.FINE, "Retrying {0} monitoring for {1} computer(s) in {2}ms", new Object[] {getDisplayName(), failures.size(), delay});
+        retry = Timer.get().schedule(this::retryFailed, delay, TimeUnit.MILLISECONDS);
+    }
+
+    private void retryFailed() {
+        List<Computer> todo = new ArrayList<>();
+        synchronized (this) {
+            failures.keySet().removeIf(c -> Jenkins.get().getComputer(c.getName()) != c);
+            todo.addAll(failures.keySet());
+        }
+        if (!todo.isEmpty()) {
+            triggerUpdate(todo);
+        }
     }
 
     /**
@@ -312,8 +471,14 @@ public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMo
 
         private long timestamp;
 
-        Record() {
+        /**
+         * The computers to monitor, or null for all of them.
+         */
+        private final @CheckForNull Collection<Computer> only;
+
+        Record(@CheckForNull Collection<Computer> only) {
             super("Monitoring thread for " + getDisplayName() + " started on " + new Date());
+            this.only = only;
         }
 
         @Override
@@ -321,11 +486,22 @@ public abstract class AbstractNodeMonitorDescriptor<T> extends Descriptor<NodeMo
             try {
                 long startTime = System.currentTimeMillis();
                 String oldName = getName();
-                data = monitor();
+                if (only == null) {
+                    data = monitor();
+                } else {
+                    Map<Computer, T> merged = new HashMap<>();
+                    Record previous = record;
+                    if (previous != null) {
+                        merged.putAll(previous.data);
+                    }
+                    merged.putAll(monitor(only));
+                    data = merged;
+                }
                 setName(oldName);
 
                 timestamp = System.currentTimeMillis();
                 record = this;
+                updateRetries(only, data);
 
                 LOGGER.log(Level.FINE, "Node monitoring {0} completed in {1}ms", new Object[] {getDisplayName(), System.currentTimeMillis() - startTime});
             } catch (InterruptedException x) {

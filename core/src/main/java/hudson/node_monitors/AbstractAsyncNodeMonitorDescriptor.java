@@ -12,6 +12,7 @@ import hudson.remoting.VirtualChannel;
 import hudson.slaves.SlaveComputer;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -80,10 +81,19 @@ public abstract class AbstractAsyncNodeMonitorDescriptor<T> extends AbstractNode
      * Perform monitoring with detailed reporting.
      */
     protected final @NonNull Result<T> monitorDetailed() throws InterruptedException {
+        return monitorDetailed(Arrays.asList(Jenkins.get().getComputers()));
+    }
+
+    @Override
+    protected Map<Computer, T> monitor(Collection<Computer> computers) throws InterruptedException {
+        return monitorDetailed(computers).getMonitoringData();
+    }
+
+    private @NonNull Result<T> monitorDetailed(Collection<Computer> computers) throws InterruptedException {
         Map<Computer, Future<T>> futures = new HashMap<>();
         Set<Computer> skipped = new HashSet<>();
 
-        for (Computer c : Jenkins.get().getComputers()) {
+        for (Computer c : computers) {
             try {
                 VirtualChannel ch = c.getChannel();
                 futures.put(c, null);    // sentinel value
