@@ -1,0 +1,57 @@
+<?xml version='1.1' encoding='UTF-8'?>
+<user>
+  <id>admin</id>
+  <fullName>admin</fullName>
+  <properties>
+    <jenkins.security.ApiTokenProperty>
+      <tokenStore>
+        <tokenList>
+          <jenkins.security.apitoken.ApiTokenStore_-HashedToken>
+            <uuid>6a1f6c9e-8d6b-4a55-9f0e-3c1f2b7d9e01</uuid>
+            <name>Legacy Token</name>
+            <value>
+              <version>10</version>
+              <hash>3eb1bd439947eb762998e566ccc2e099c791118b2f40579cc4f7da2b5061b7f9</hash>
+            </value>
+          </jenkins.security.apitoken.ApiTokenStore_-HashedToken>
+          <jenkins.security.apitoken.ApiTokenStore_-HashedToken>
+            <uuid>0c5e2b7a-41f3-4e8d-a2b6-9d7e1f3c5a02</uuid>
+            <name>ci</name>
+            <creationDate>2026-06-01 09:30:00.0 UTC</creationDate>
+            <value>
+              <version>11</version>
+              <hash>4ba68aa8767bde72e8c798ee82d1275291cea73e72ad74d35ecf48e41386eb82</hash>
+            </value>
+          </jenkins.security.apitoken.ApiTokenStore_-HashedToken>
+        </tokenList>
+      </tokenStore>
+    </jenkins.security.ApiTokenProperty>
+    <hudson.model.MyViewsProperty>
+      <views>
+        <hudson.model.AllView>
+          <owner class="hudson.model.MyViewsProperty" reference="../../.."/>
+          <name>all</name>
+          <filterExecutors>false</filterExecutors>
+          <filterQueue>false</filterQueue>
+          <properties class="hudson.model.View$PropertyList"/>
+        </hudson.model.AllView>
+      </views>
+    </hudson.model.MyViewsProperty>
+    <hudson.model.PaneStatusProperties>
+      <collapsed/>
+    </hudson.model.PaneStatusProperties>
+    <jenkins.security.seed.UserSeedProperty>
+      <seed>3c4f1a2b5d6e7f80</seed>
+    </jenkins.security.seed.UserSeedProperty>
+    <hudson.search.UserSearchProperty>
+      <insensitiveSearch>true</insensitiveSearch>
+    </hudson.search.UserSearchProperty>
+    <hudson.model.TimeZoneProperty/>
+    <jenkins.security.LastGrantedAuthoritiesProperty>
+      <roles>
+        <string>authenticated</string>
+      </roles>
+      <timestamp>1780306200000</timestamp>
+    </jenkins.security.LastGrantedAuthoritiesProperty>
+  </properties>
+</user>

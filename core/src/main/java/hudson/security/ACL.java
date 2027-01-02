@@ -38,9 +38,12 @@ import hudson.remoting.Callable;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
 import jenkins.security.NonSerializableSecurityContext;
+import jenkins.security.apitoken.ScopedApiTokenAccessDeniedException;
+import jenkins.security.apitoken.ScopedApiTokenAuthentication;
 import org.acegisecurity.acls.sid.PrincipalSid;
 import org.acegisecurity.acls.sid.Sid;
 import org.kohsuke.accmod.Restricted;
@@ -72,7 +75,11 @@ public abstract class ACL {
         if (a.equals(SYSTEM2)) { // perhaps redundant given check in AccessControlled
             return;
         }
-        if (!hasPermission2(a, p)) {
+        if (ScopedApiTokenAuthentication.denies(a, p) || !hasPermission2(a, p)) {
+            AccessDeniedException byScope = ScopedApiTokenAccessDeniedException.forDenial(a, this, p);
+            if (byScope != null) {
+                throw byScope;
+            }
             while (!p.enabled && p.impliedBy != null) {
                 p = p.impliedBy;
             }
@@ -101,6 +108,10 @@ public abstract class ACL {
 
         Authentication authentication = Jenkins.getAuthentication2();
         if (failed) { // we know that none of the permissions are granted
+            AccessDeniedException byScope = ScopedApiTokenAccessDeniedException.forDenial(authentication, this, permissions);
+            if (byScope != null) {
+                throw byScope;
+            }
             Set<Permission> enabledPermissions = new LinkedHashSet<>();
             for (Permission p : permissions) {
                 while (!p.enabled && p.impliedBy != null) {
@@ -134,7 +145,7 @@ public abstract class ACL {
         if (a.equals(SYSTEM2)) { // perhaps redundant given check in AccessControlled
             return true;
         }
-        return hasPermission2(a, p);
+        return !ScopedApiTokenAuthentication.denies(a, p) && hasPermission2(a, p);
     }
 
     /**
@@ -189,14 +200,62 @@ public abstract class ACL {
     }
 
     /**
-     * The one place through which the ACLs returned by the {@code getACL()} methods of core's model objects pass,
-     * so that core can apply checks that hold whatever the authorization strategy.
+     * Applies the scope of {@linkplain ScopedApiTokenAuthentication scoped API tokens} to an {@link ACL}.
+     * Core applies this to the ACLs returned by the {@code getACL()} methods of its model objects.
+     * {@link SidACL}s that do not override {@link SidACL#hasPermission2(Authentication, Permission)} apply the scope themselves,
+     * and are returned unchanged.
      *
-     * @return {@code acl}
+     * @return an ACL that denies what the scope of the token used does not cover, and otherwise answers as {@code acl}
      */
     @Restricted(NoExternalUse.class)
     public static @NonNull ACL decorate(@NonNull ACL acl) {
-        return acl;
+        if (acl instanceof ScopedApiTokenACL || acl instanceof SidACL && !SID_ACL_OVERRIDES_HAS_PERMISSION.get(acl.getClass())) {
+            return acl;
+        }
+        return new ScopedApiTokenACL(acl);
+    }
+
+    private static final ClassValue<Boolean> SID_ACL_OVERRIDES_HAS_PERMISSION = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return Util.isOverridden(SidACL.class, type, "hasPermission2", Authentication.class, Permission.class);
+        }
+    };
+
+    private static final class ScopedApiTokenACL extends ACL {
+        private final ACL delegate;
+
+        ScopedApiTokenACL(ACL delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public boolean hasPermission2(@NonNull Authentication a, @NonNull Permission permission) {
+            return !ScopedApiTokenAuthentication.denies(a, permission) && asOwner(a, owner -> delegate.hasPermission2(owner, permission));
+        }
+
+        @Override
+        public boolean hasCreatePermission2(@NonNull Authentication a, @NonNull ItemGroup c, @NonNull TopLevelItemDescriptor d) {
+            return !ScopedApiTokenAuthentication.denies(a, Item.CREATE) && asOwner(a, owner -> delegate.hasCreatePermission2(owner, c, d));
+        }
+
+        @Override
+        public boolean hasCreatePermission2(@NonNull Authentication a, @NonNull ViewGroup c, @NonNull ViewDescriptor d) {
+            return !ScopedApiTokenAuthentication.denies(a, View.CREATE) && asOwner(a, owner -> delegate.hasCreatePermission2(owner, c, d));
+        }
+
+        /**
+         * The scope gates only the permission asked for: whether the owner has it is decided as the owner,
+         * so checks the delegate makes on the way, such as View/Configure to read an empty view, are not narrowed.
+         */
+        private static boolean asOwner(Authentication a, Predicate<Authentication> check) {
+            return a instanceof ScopedApiTokenAuthentication scoped ? scoped.ownerPasses(check) : check.test(a);
+        }
+
+        @Override
+        public String toString() {
+            return "ScopedApiTokenACL[" + delegate + "]";
+        }
     }
 
     /**
@@ -245,7 +304,11 @@ public abstract class ACL {
         if (a.equals(SYSTEM2)) {
             return;
         }
-        if (!hasCreatePermission2(a, c, d)) {
+        if (ScopedApiTokenAuthentication.denies(a, Item.CREATE) || !hasCreatePermission2(a, c, d)) {
+            if (a instanceof ScopedApiTokenAuthentication scoped && !scoped.permits(Item.CREATE)
+                    && hasCreatePermission2(scoped.getOwnerAuthentication(), c, d)) {
+                throw ScopedApiTokenAccessDeniedException.of(scoped, Item.CREATE);
+            }
             throw new AccessDeniedException(Messages.AccessDeniedException2_MissingPermission(a.getName(),
                     Item.CREATE.group.title + "/" + Item.CREATE.name + "/" + d.getDisplayName()));
         }
@@ -298,7 +361,11 @@ public abstract class ACL {
         if (a.equals(SYSTEM2)) {
             return;
         }
-        if (!hasCreatePermission2(a, c, d)) {
+        if (ScopedApiTokenAuthentication.denies(a, View.CREATE) || !hasCreatePermission2(a, c, d)) {
+            if (a instanceof ScopedApiTokenAuthentication scoped && !scoped.permits(View.CREATE)
+                    && hasCreatePermission2(scoped.getOwnerAuthentication(), c, d)) {
+                throw ScopedApiTokenAccessDeniedException.of(scoped, View.CREATE);
+            }
             throw new AccessDeniedException(Messages.AccessDeniedException2_MissingPermission(a.getName(),
                     View.CREATE.group.title + "/" + View.CREATE.name + "/" + d.getDisplayName()));
         }

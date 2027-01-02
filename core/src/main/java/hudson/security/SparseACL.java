@@ -30,6 +30,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Logger;
+import jenkins.security.apitoken.ScopedApiTokenAuthentication;
 import org.acegisecurity.acls.sid.Sid;
 import org.springframework.security.core.Authentication;
 
@@ -73,6 +74,9 @@ public class SparseACL extends SidACL {
     @Override
     public boolean hasPermission2(Authentication a, Permission permission) {
         if (a.equals(SYSTEM2))   return true;
+        if (ScopedApiTokenAuthentication.denies(a, permission)) {
+            return false;
+        }
         Boolean b = _hasPermission(a, permission);
         if (b != null) return b;
 

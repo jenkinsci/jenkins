@@ -29,6 +29,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.Nullable;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Util;
+import hudson.security.Permission;
 import hudson.util.Secret;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
@@ -38,13 +39,17 @@ import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -182,6 +187,21 @@ public class ApiTokenStore {
      * Result meant to be sent / displayed and then discarded.
      */
     public synchronized @NonNull TokenUuidAndPlainValue generateNewToken(@NonNull String name, @Nullable LocalDate expirationDate) {
+        return generateNewToken(name, expirationDate, null);
+    }
+
+    /**
+     * Create a new token with the given name, expiration and scope and return its id and secret value.
+     * Result meant to be sent / displayed and then discarded.
+     *
+     * @param scope the IDs of the permissions the token is limited to, or {@code null} for a token
+     *              with all the permissions of its owner
+     * @throws IllegalArgumentException if {@code scope} is empty, names an unknown permission
+     *                                  or one that is not {@linkplain ApiTokenScope#isSelectable selectable}
+     */
+    public synchronized @NonNull TokenUuidAndPlainValue generateNewToken(@NonNull String name, @Nullable LocalDate expirationDate,
+                                                                         @Nullable Collection<String> scope) {
+        List<String> normalizedScope = normalizeScope(scope);
         // 16x8=128bit worth of randomness, using brute-force you need on average 2^127 tries (~10^37)
         byte[] random = new byte[16];
         RANDOM.nextBytes(random);
@@ -190,7 +210,7 @@ public class ApiTokenStore {
         String tokenTheUserWillUse = HASH_VERSION + secretValue;
         assert tokenTheUserWillUse.length() == 2 + 32;
 
-        HashedToken token = prepareAndStoreToken(name, secretValue, expirationDate);
+        HashedToken token = prepareAndStoreToken(name, secretValue, expirationDate, normalizedScope);
 
         return new TokenUuidAndPlainValue(token.uuid, tokenTheUserWillUse, expirationDate, token.isAboutToExpire());
     }
@@ -221,16 +241,40 @@ public class ApiTokenStore {
             throw new IllegalArgumentException("The secret part of the token must consist of 32 hex-characters");
         }
 
-        HashedToken token = prepareAndStoreToken(name, tokenPlainHexValue, expirationDate);
+        HashedToken token = prepareAndStoreToken(name, tokenPlainHexValue, expirationDate, null);
 
         return token.uuid;
     }
 
-    private @NonNull HashedToken prepareAndStoreToken(@NonNull String name, @NonNull String tokenPlainValue, LocalDate expirationDate) {
-        String secretValueHashed = this.plainSecretToHashInHex(tokenPlainValue);
+    private static @CheckForNull List<String> normalizeScope(@CheckForNull Collection<String> scope) {
+        if (scope == null) {
+            return null;
+        }
+        if (scope.isEmpty()) {
+            throw new IllegalArgumentException("A token scope must allow at least one permission");
+        }
+        Set<String> ids = new TreeSet<>();
+        for (String id : scope) {
+            // a registered permission: Permission.fromId would load the class the ID names
+            Permission permission = Permission.getAll().stream().filter(p -> p.getId().equals(id)).findFirst().orElse(null);
+            if (permission == null) {
+                throw new IllegalArgumentException("Unknown permission: " + id);
+            }
+            if (!ApiTokenScope.isSelectable(permission)) {
+                throw new IllegalArgumentException("Permission cannot be used in a token scope: " + id);
+            }
+            ids.add(id);
+        }
+        return List.copyOf(ids);
+    }
+
+    private @NonNull HashedToken prepareAndStoreToken(@NonNull String name, @NonNull String tokenPlainValue, LocalDate expirationDate,
+                                                      @CheckForNull List<String> scope) {
+        String secretValueHashed = Util.toHexString(hashedBytes(bytesToHash(tokenPlainValue, scope)));
 
         HashValue hashValue = new HashValue(HASH_VERSION, secretValueHashed);
         HashedToken token = HashedToken.buildNew(name, hashValue, expirationDate);
+        token.scope = scope == null ? null : new ArrayList<>(scope);
 
         this.addToken(token);
         return token;
@@ -241,12 +285,32 @@ public class ApiTokenStore {
         return Util.toHexString(hashBytes);
     }
 
+    /**
+     * The bytes whose hash is stored for a token.
+     * For a scoped token the scope is part of the hashed value, so the token only matches together with its scope:
+     * a Jenkins version that does not know about scopes, and would ignore the stored scope, rejects the token
+     * instead of granting it all the permissions of its owner.
+     */
+    private static @NonNull byte[] bytesToHash(@NonNull String secretValueInPlainText, @CheckForNull List<String> scope) {
+        String value = secretValueInPlainText;
+        if (scope != null) {
+            value += SCOPE_SEPARATOR + String.join(",", scope);
+        }
+        return value.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Not ASCII, so a secret with the scope appended cannot be sent as a legacy token, which is hashed as US-ASCII,
+     * to match a scoped token whose scope a version of Jenkins that does not know about scopes ignores.
+     */
+    private static final String SCOPE_SEPARATOR = "\u00a7scope:";
+
     private @NonNull byte[] plainSecretToHashBytes(@NonNull String secretValueInPlainText) {
         // ascii is sufficient for hex-format
         return hashedBytes(secretValueInPlainText.getBytes(StandardCharsets.US_ASCII));
     }
 
-    private @NonNull byte[] hashedBytes(byte[] tokenBytes) {
+    private static @NonNull byte[] hashedBytes(byte[] tokenBytes) {
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance(HASH_ALGORITHM);
@@ -299,8 +363,12 @@ public class ApiTokenStore {
      */
     private @CheckForNull HashedToken searchMatch(@NonNull String plainSecret) {
         byte[] hashedBytes = plainSecretToHashBytes(plainSecret);
+        Map<List<String>, byte[]> scopedHashes = new HashMap<>();
         for (HashedToken token : tokenList) {
-            if (token.match(hashedBytes)) {
+            byte[] candidate = token.scope == null
+                    ? hashedBytes
+                    : scopedHashes.computeIfAbsent(token.scope, scope -> hashedBytes(bytesToHash(plainSecret, scope)));
+            if (token.match(candidate)) {
                 return token;
             }
         }
@@ -382,6 +450,11 @@ public class ApiTokenStore {
         private LocalDate expirationDate;
 
         private HashValue value;
+
+        /**
+         * IDs of the permissions this token is limited to, sorted; {@code null} for a token with all the permissions of its owner.
+         */
+        private List<String> scope;
 
         private HashedToken() {
             this.init();
@@ -486,6 +559,15 @@ public class ApiTokenStore {
         // used by Jelly view
         public String getUuid() {
             return this.uuid;
+        }
+
+        /**
+         * The IDs of the permissions this token is limited to.
+         *
+         * @return {@code null} for a token with all the permissions of its owner
+         */
+        public @CheckForNull List<String> getScope() {
+            return scope == null ? null : Collections.unmodifiableList(scope);
         }
 
         public boolean isLegacy() {

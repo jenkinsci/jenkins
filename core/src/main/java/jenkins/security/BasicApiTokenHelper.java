@@ -33,6 +33,7 @@ import java.security.MessageDigest;
 import jenkins.model.GlobalConfiguration;
 import jenkins.security.apitoken.ApiTokenPropertyConfiguration;
 import jenkins.security.apitoken.ApiTokenStore;
+import jenkins.security.apitoken.ScopedApiTokenAuthentication;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.springframework.security.core.Authentication;
@@ -43,10 +44,12 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 public class BasicApiTokenHelper {
     /**
      * Finds the user whose API token this is.
+     * Scoped tokens are not accepted here, because the caller would not apply their scope;
+     * use {@link #authenticate(String, String)} to accept them.
      */
     public static @CheckForNull User isConnectingUsingApiToken(String username, String tokenValue) {
         TokenMatch match = findMatchingToken(username, tokenValue);
-        if (match == null) {
+        if (match == null || match.isScoped()) {
             return null;
         }
         match.recordUse();
@@ -54,7 +57,7 @@ public class BasicApiTokenHelper {
     }
 
     /**
-     * Authenticates with an API token.
+     * Authenticates with an API token, applying its scope.
      *
      * @return {@code null} if the token does not match
      * @throws UsernameNotFoundException if the token matched but the user cannot be impersonated
@@ -66,7 +69,7 @@ public class BasicApiTokenHelper {
         }
         match.recordUse();
         UserDetails userDetails = match.user().getUserDetailsForImpersonation2();
-        Authentication auth = match.user().impersonate(userDetails);
+        Authentication auth = ScopedApiTokenAuthentication.narrow(match.user().impersonate(userDetails), match.token());
         return new AuthenticatedToken(userDetails, auth);
     }
 
@@ -101,6 +104,10 @@ public class BasicApiTokenHelper {
     }
 
     private record TokenMatch(@NonNull User user, @CheckForNull ApiTokenProperty property, @CheckForNull ApiTokenStore.HashedToken token) {
+        boolean isScoped() {
+            return token != null && token.getScope() != null;
+        }
+
         void recordUse() {
             if (property != null && token != null) {
                 property.recordUse(token);
@@ -112,7 +119,7 @@ public class BasicApiTokenHelper {
      * The result of {@link #authenticate(String, String)}.
      *
      * @param userDetails the details of the token's owner
-     * @param authentication the authentication to use for the request
+     * @param authentication the authentication to use for the request, narrowed to the token's scope
      */
     public record AuthenticatedToken(@NonNull UserDetails userDetails, @NonNull Authentication authentication) {}
 }
