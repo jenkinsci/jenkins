@@ -29,8 +29,9 @@ THE SOFTWARE.
         <j:if test="${!h.artifactsPermissionEnabled or h.artifactsPermissionEnabled and it.hasPermission(it.ARTIFACTS)}">
             <j:set var="artifacts" value="${it.getArtifactsUpTo(it.LIST_CUTOFF+1)}" />
             <j:if test="${!empty(artifacts)}">
-                <t:summary icon="symbol-cube" href="${rootURL}/${it.url}artifact/">
-                    <a href="${rootURL}/${it.url}artifact/">${caption != null ? caption : request2.getParameter('caption')}</a>
+                <j:set var="artifactBaseURL" value="${it.getArtifactListBaseUrl(rootURL, baseURL)}"/>
+                <t:summary icon="symbol-cube" href="${artifactBaseURL}artifact/">
+                    <a href="${artifactBaseURL}artifact/">${caption != null ? caption : request2.getParameter('caption')}</a>
                     <j:if test="${it.building}">
                         <p>
                             ${%building}
@@ -45,19 +46,19 @@ THE SOFTWARE.
                                         <l:icon class="icon-document icon-sm"/>
                                     </td>
                                     <td>
-                                        <a href="${rootURL}/${it.url}artifact/${f.href}">${f.displayPath}</a>
+                                        <a href="${artifactBaseURL}artifact/${f.href}">${f.displayPath}</a>
                                     </td>
                                     <td class="fileSize">
                                         ${h.humanReadableByteSize(f.getFileSize())}
                                     </td>
                                     <td>
                                         <j:if test="${app.fingerprintMap.ready}">
-                                            <a href="${rootURL}/${it.url}artifact/${f.href}/*fingerprint*/">
+                                            <a href="${artifactBaseURL}artifact/${f.href}/*fingerprint*/">
                                                 <l:icon class="icon-fingerprint icon-sm"/>
                                             </a>
                                             <st:nbsp/>
                                         </j:if>
-                                        <a href="${rootURL}/${it.url}artifact/${f.href}/*view*/">${%view}</a>
+                                        <a href="${artifactBaseURL}artifact/${f.href}/*view*/">${%view}</a>
                                     </td>
                                 </tr>
                             </j:forEach>

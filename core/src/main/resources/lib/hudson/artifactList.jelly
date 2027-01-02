@@ -34,13 +34,16 @@ THE SOFTWARE.
     <st:attribute name="caption" use="required">
       Human readable title text
     </st:attribute>
+    <st:attribute name="baseURL">
+      If the hyperlink to artifacts are at another URL, specify the prefix.
+    </st:attribute>
   </st:documentation>
   <j:choose>
     <j:when test="${build == null}">
       <!-- nothing to render -->
     </j:when>
     <j:when test="${build.hasCustomArtifactManager()}">
-      <tbody class="artifact-list" data-url="${rootURL}/${build.url}artifactList" data-caption="${caption}"/>
+      <tbody class="artifact-list" data-url="${build.getArtifactListDataUrl(rootURL, baseURL)}" data-caption="${caption}"/>
       <st:adjunct includes="lib.hudson.artifactList"/>
     </j:when>
     <j:otherwise>

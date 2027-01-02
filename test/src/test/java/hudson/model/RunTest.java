@@ -312,15 +312,19 @@ class RunTest  {
     @Test
     void slowArtifactManager() throws Exception {
         ArtifactManagerConfiguration.get().getArtifactManagerFactories().add(new SlowMgr.Factory());
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        User.getById("alice", true).addProperty(new UserExperimentalFlagsProperty(Map.of("new-job-page.flag", "false")));
         var p = j.createFreeStyleProject();
         j.jenkins.getWorkspaceFor(p).child("f").write("", null);
         p.getPublishersList().add(new ArtifactArchiver("f"));
         var b = j.buildAndAssertSuccess(p);
         assertThat(b.getArtifactManager(), isA(SlowMgr.class));
-        var wc = j.createWebClient();
+        var wc = j.createWebClient().login("alice");
         wc.getOptions().setJavaScriptEnabled(false);
-        wc.getPage(b);
-        wc.getPage(p);
+        String buildHtml = wc.getPage(b).getWebResponse().getContentAsString();
+        assertThat(buildHtml, containsString("data-url=\"/jenkins/" + b.getUrl() + "artifactList\""));
+        String projectHtml = wc.getPage(p).getWebResponse().getContentAsString();
+        assertThat(projectHtml, containsString("data-url=\"/jenkins/" + p.getUrl() + "lastSuccessfulBuild/artifactList\""));
     }
 
     /**

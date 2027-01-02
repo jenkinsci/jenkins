@@ -42,7 +42,7 @@ THE SOFTWARE.
 
     <!-- the new job page leaves artifacts to the Artifacts tab of each build -->
     <j:if test="${!newJobPage}">
-      <t:artifactList build="${it.lastSuccessfulBuild}" caption="${%Last Successful Artifacts}"/>
+      <t:artifactList build="${it.lastSuccessfulBuild}" baseURL="lastSuccessfulBuild/" caption="${%Last Successful Artifacts}"/>
     </j:if>
   </table>
 
