@@ -86,7 +86,15 @@ public abstract class AperiodicWork extends SafeTimerTask implements ExtensionPo
     @Override
     public final void doRun() throws Exception {
         doAperiodicRun();
-        Timer.get().schedule(getNewInstance(), getRecurrencePeriod(), TimeUnit.MILLISECONDS);
+        AperiodicWork next = getNewInstance();
+        prepareNextInstance(next);
+        Timer.get().schedule(next, getRecurrencePeriod(), TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Hook invoked before scheduling a successor instance returned by {@link #getNewInstance()}.
+     */
+    void prepareNextInstance(AperiodicWork next) {
     }
 
     @Initializer(after = JOB_CONFIG_ADAPTED)
