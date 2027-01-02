@@ -2304,12 +2304,20 @@ public abstract class Run<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
      * Returns the build time stamp in the body.
      */
     public void doBuildTimestamp(StaplerRequest2 req, StaplerResponse2 rsp, @QueryParameter String format) throws IOException {
+        DateFormat df;
+        if (format == null) {
+            df = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.ENGLISH);
+        } else {
+            try {
+                df = new SimpleDateFormat(format, req.getLocale());
+            } catch (IllegalArgumentException e) {
+                rsp.sendError(HttpServletResponse.SC_BAD_REQUEST, "Invalid date format");
+                return;
+            }
+        }
         rsp.setContentType("text/plain");
         rsp.setCharacterEncoding("US-ASCII");
         rsp.setStatus(HttpServletResponse.SC_OK);
-        DateFormat df = format == null ?
-                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.ENGLISH) :
-                new SimpleDateFormat(format, req.getLocale());
         rsp.getWriter().print(df.format(getTime()));
     }
 
