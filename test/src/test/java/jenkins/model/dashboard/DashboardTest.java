@@ -68,6 +68,7 @@ import jenkins.model.Jenkins;
 import jenkins.model.Tab;
 import jenkins.model.TransientActionFactory;
 import jenkins.model.experimentalflags.UserExperimentalFlagsProperty;
+import org.htmlunit.HttpMethod;
 import org.htmlunit.WebRequest;
 import org.htmlunit.WebResponse;
 import org.htmlunit.html.DomElement;
@@ -75,6 +76,7 @@ import org.htmlunit.html.DomNode;
 import org.htmlunit.html.HtmlAnchor;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlTemplate;
+import org.htmlunit.util.NameValuePair;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.FakeChangeLogSCM;
@@ -352,6 +354,130 @@ class DashboardTest {
             HtmlPage all = wc.goTo("all/");
             assertThat(all.getAnchorByHref(j.contextPath + "/newJob"), notNullValue());
             assertThat(all.getWebResponse().getContentAsString(), containsString("Welcome to Jenkins!"));
+        }
+    }
+
+    @Test
+    void recentTabShowsTheWelcomePageUntilThereIsAnItem() throws Exception {
+        enableFlag("admin");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            HtmlPage home = wc.goTo("");
+            assertThat(currentTab(home), is("Recent"));
+            assertThat(home.getWebResponse().getContentAsString(), containsString("Welcome to Jenkins!"));
+            assertThat(home.getAnchorByHref(j.contextPath + "/newJob"), notNullValue());
+
+            j.createFreeStyleProject("p");
+            String content = wc.goTo("").getWebResponse().getContentAsString();
+            assertThat(content, not(containsString("Welcome to Jenkins!")));
+            assertThat(content, containsString("Nothing has run recently"));
+        }
+    }
+
+    @Test
+    void recentTabSaysNothingHasRunToThoseWhoCanNeitherSeeNorCreateAnItem() throws Exception {
+        enableFlag("alice");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            String content = wc.goTo("").getWebResponse().getContentAsString();
+            assertThat(content, not(containsString("Welcome to Jenkins!")));
+            assertThat(content, containsString("Nothing has run recently"));
+        }
+    }
+
+    @Test
+    void recentTabWelcomesAnonymousUsersWhoCannotSeeAnyItem() throws Exception {
+        j.createFreeStyleProject("secret");
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy().grant(Jenkins.READ).everywhere().toEveryone());
+        System.setProperty("new-dashboard-page.flag.defaultValue", "true");
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage home = wc.goTo("");
+            assertThat(tabNames(home), contains("Recent", "All"));
+            String content = home.getWebResponse().getContentAsString();
+            assertThat(content, containsString("Welcome to Jenkins!"));
+            assertThat(content, containsString("Log in to Jenkins"));
+            assertThat(content, not(containsString("secret")));
+        } finally {
+            System.clearProperty("new-dashboard-page.flag.defaultValue");
+        }
+    }
+
+    @Test
+    void dashboardShowsThePrimaryViewDescriptionAndLetsAdministratorsEditIt() throws Exception {
+        enableFlag("admin");
+        enableFlag("alice");
+        j.createFreeStyleProject("p");
+        j.jenkins.getPrimaryView().setDescription("Read the on-call guide first");
+        ListView pinned = new ListView("pinned", j.jenkins);
+        pinned.setDescription("Only the pinned view");
+        j.jenkins.addView(pinned);
+        DashboardUserProperty pins = new DashboardUserProperty();
+        pins.setPinnedViews(List.of("pinned"));
+        User.getById("admin", true).addProperty(pins);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            for (String url : List.of("", "all/")) {
+                HtmlPage page = wc.goTo(url);
+                assertThat(url, page.querySelector(".app-dashboard-description #description-content").getTextContent(),
+                        is("Read the on-call guide first"));
+                DomElement edit = page.querySelector(".app-build-bar__controls #description-link");
+                assertThat(url, edit, notNullValue());
+                assertThat(edit.getAttribute("data-url"), is(j.contextPath + "/view/all/submitDescription"));
+            }
+
+            // A view's tab shows the view's own description instead
+            HtmlPage viewTab = wc.goTo("view-pinned/");
+            assertThat(viewTab.getWebResponse().getContentAsString(), not(containsString("Read the on-call guide first")));
+            assertThat(viewTab.getWebResponse().getContentAsString(), containsString("Only the pinned view"));
+            assertThat(viewTab.querySelector("#description-link"), nullValue());
+
+            WebRequest submit = new WebRequest(new URL(j.getURL(), "view/all/submitDescription"), HttpMethod.POST);
+            submit.setRequestParameters(List.of(new NameValuePair("description", "Changed")));
+            wc.addCrumb(submit);
+            wc.getPage(submit);
+            assertThat(j.jenkins.getPrimaryView().getDescription(), is("Changed"));
+        }
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage home = wc.goTo("");
+            assertThat(home.querySelector(".app-dashboard-description #description-content").getTextContent(), is("Changed"));
+            assertThat(home.querySelector("#description-link"), nullValue());
+        }
+    }
+
+    @Test
+    void dashboardShowsTheDescriptionOfAListViewSetAsThePrimaryView() throws Exception {
+        enableFlag("admin");
+        j.createFreeStyleProject("p");
+        j.jenkins.getPrimaryView().setDescription("Not the primary view");
+        ListView team = new ListView("team", j.jenkins);
+        team.setDescription("The team view");
+        j.jenkins.addView(team);
+        j.jenkins.setPrimaryView(team);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            HtmlPage home = wc.goTo("");
+            assertThat(home.querySelector(".app-dashboard-description #description-content").getTextContent(),
+                    is("The team view"));
+            assertThat(home.getWebResponse().getContentAsString(), not(containsString("Not the primary view")));
+            assertThat(((DomElement) home.querySelector(".app-build-bar__controls #description-link")).getAttribute("data-url"),
+                    is(j.contextPath + "/view/team/submitDescription"));
+        }
+    }
+
+    @Test
+    void dashboardShowsNoDescriptionToThoseWhoCannotAddOne() throws Exception {
+        enableFlag("admin");
+        enableFlag("alice");
+        j.createFreeStyleProject("p");
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("alice")) {
+            HtmlPage home = wc.goTo("");
+            assertThat(home.querySelector(".app-dashboard-description"), nullValue());
+            assertThat(home.querySelector("#description-link"), nullValue());
+        }
+        try (JenkinsRule.WebClient wc = j.createWebClient().login("admin")) {
+            // An empty description, hidden until one is added, and a button to add it
+            HtmlPage home = wc.goTo("");
+            assertThat(home.querySelector(".app-dashboard-description #description-content").getTextContent(), is(""));
+            assertThat(home.querySelector("#description-link"), notNullValue());
         }
     }
 

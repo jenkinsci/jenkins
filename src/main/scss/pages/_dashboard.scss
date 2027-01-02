@@ -222,6 +222,18 @@ div.listview-jobs {
   }
 }
 
+.app-dashboard-description {
+  // Shown once there is a description, such as one just added
+  &:has(#description-content:empty) {
+    display: none;
+  }
+
+  // Matches the specificity of the rule in components/_description.scss
+  #description #description-content {
+    margin-bottom: 0;
+  }
+}
+
 .app-dashboard-recent {
   display: flex;
   flex-direction: column;

@@ -39,7 +39,7 @@
             org.kohsuke.stapler.codemirror.theme.default"/>
         </j:if>
 
-        <j:set var="submissionUrl" value="${args.submissionUrl}" defaultValue="submitDescription"/>
+        <j:set var="submissionUrl" value="${submissionUrl}" defaultValue="submitDescription"/>
         <j:invokeStatic className="hudson.Util" method="isSafeToRedirectTo" var="isSafeToRedirectTo">
             <j:arg value="${submissionUrl}"/>
         </j:invokeStatic>
@@ -67,7 +67,8 @@
              data-add-label="${%add description}"
              data-edit-label="${%edit description}"
              data-compact="${attrs.compact}"
-             tooltip="${attrs.compact ? label : null}">
+             tooltip="${attrs.compact ? label : null}"
+             aria-label="${attrs.compact ? label : null}">
             <l:icon src="symbol-description" />
             <j:if test="${!attrs.compact}">
                 <span>${label}</span>

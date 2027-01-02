@@ -124,27 +124,25 @@ THE SOFTWARE.
           </j:if>
         </div>
 
+        <j:set var="shownDescription" value="${dashboard.showsDescription(it) ? dashboard.shownDescription : null}" />
         <div class="app-build-bar__controls">
+          <j:if test="${shownDescription != null}">
+            <st:include it="${shownDescription.owner}" from="${dashboard}" page="description-button.jelly" />
+          </j:if>
           <l:actions it="${dashboard}" url="${rootURL}/${dashboard.url}" />
         </div>
       </div>
 
       <div class="app-build-content" style="padding-top: var(--section-padding)">
-        <j:choose>
-          <j:when test="${dashboard.root}">
-            <j:if test="${app.systemMessage != null}">
-              <div id="systemmessage" class="app-dashboard-system-message">
-                <j:out value="${app.markupFormatter.translate(app.systemMessage)}" />
-              </div>
-            </j:if>
-          </j:when>
-          <!-- The owner's description, as on its page without the dashboard -->
-          <j:when test="${!empty(dashboard.owner.description)}">
-            <div id="description" class="app-dashboard-system-message">
-              <j:out value="${app.markupFormatter.translate(dashboard.owner.description)}" />
-            </div>
-          </j:when>
-        </j:choose>
+        <j:if test="${dashboard.root and app.systemMessage != null}">
+          <div id="systemmessage" class="app-dashboard-system-message">
+            <j:out value="${app.markupFormatter.translate(app.systemMessage)}" />
+          </div>
+        </j:if>
+        <!-- The description of the primary view of the root, or of the folder, as on its page without the dashboard -->
+        <j:if test="${shownDescription != null}">
+          <st:include it="${shownDescription.owner}" from="${dashboard}" page="description.jelly" />
+        </j:if>
         <d:invokeBody />
       </div>
     </l:main-panel>

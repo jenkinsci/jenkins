@@ -28,16 +28,12 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Functions;
 import hudson.Util;
-import hudson.model.AllView;
 import hudson.model.Describable;
 import hudson.model.Item;
 import hudson.model.ItemGroup;
 import hudson.model.Items;
 import hudson.model.Job;
-import hudson.model.ModifiableItemGroup;
 import hudson.model.User;
-import hudson.model.View;
-import hudson.model.ViewGroup;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -344,21 +340,6 @@ public abstract class ItemListTab extends Tab {
         int next = first + items.size();
         Integer remaining = more && countRest ? Math.max(index - next, 1) : null;
         return new Page(items, more ? next : null, remaining, first == 0, group, folder);
-    }
-
-    /**
-     * The page shown when there is nothing to list: the empty state of the "All" view of the owner of the
-     * dashboard, whichever view is the primary one. For the root of Jenkins, that is the welcome page.
-     * Its empty state offers to create a job, so it is {@code null} for an owner that users cannot add items to
-     * themselves, such as a multibranch project, unless its primary view is an "All" view.
-     */
-    @Restricted(NoExternalUse.class)
-    public @CheckForNull View getEmptyStateView() {
-        ViewGroup owner = (ViewGroup) getDashboard().getOwner();
-        if (owner.getPrimaryView() instanceof AllView all) {
-            return all;
-        }
-        return owner instanceof ModifiableItemGroup<?> ? new AllView(AllView.DEFAULT_VIEW_NAME, owner) : null;
     }
 
     /**
