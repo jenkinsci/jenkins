@@ -1,4 +1,5 @@
 import AppBar from "@/components/app-bar";
+import CodeEditor from "@/components/code-editor";
 import Dropdowns from "@/components/dropdowns";
 import CommandPalette from "@/components/command-palette";
 import Notifications from "@/components/notifications";
@@ -18,6 +19,7 @@ import Tabs from "@/components/tabs";
 import Checkbox from "@/components/checkbox";
 
 AppBar.init();
+CodeEditor.init();
 Dropdowns.init();
 CommandPalette.init();
 Defer.init();
