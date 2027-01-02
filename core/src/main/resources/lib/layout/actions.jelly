@@ -36,14 +36,19 @@ THE SOFTWARE.
     <st:attribute name="compact">
       If true, renders buttons in a compact manner. For use in dense contexts such as list rows rather than the app bar.
     </st:attribute>
+    <st:attribute name="hideEmptyMenu">
+      If true, hides the overflow button when none of the actions belong in its menu.
+      Only for objects whose contextMenu lists these same app bar actions, rather than, for example, their side panel.
+    </st:attribute>
   </st:documentation>
 
   <j:set var="url" value="${attrs.url ?: h.getNearestAncestorUrl(request2, it) + '/'}" />
   <j:set var="actions" value="${attrs.it.appBarActions}" />
 
   <j:if test="${actions != null and not actions.isEmpty()}">
+    <!-- a hidden button is kept, because the app bar buttons are placed before it -->
     <button data-type="auto-overflow"
-            class="jenkins-button jenkins-jumplist-link ${attrs.compact ? 'jenkins-button--tertiary' : ''}"
+            class="jenkins-button jenkins-jumplist-link ${attrs.compact ? 'jenkins-button--tertiary' : ''} ${attrs.hideEmptyMenu and not h.hasOverflowMenuActions(actions) ? 'jenkins-hidden' : ''}"
             tooltip="${%More actions}"
             data-href="${url}"
             data-jumplist-type="menu"
