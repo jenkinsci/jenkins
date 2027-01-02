@@ -495,7 +495,7 @@ public final class CronTab {
      * @throws IllegalArgumentException if the crontab entry cannot be parsed
      */
     void set(String format, Hash hash) {
-        set(format, 1, hash);
+        set(format, 1, hash, specTimezone);
     }
 
     /**

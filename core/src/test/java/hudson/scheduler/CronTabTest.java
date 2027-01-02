@@ -29,8 +29,10 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import antlr.ANTLRException;
 import java.text.DateFormat;
@@ -46,6 +48,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jvnet.hudson.test.Issue;
 
 /**
@@ -353,6 +357,28 @@ class CronTabTest {
             }
         }
         assertEquals("[35, 56]", times.toString());
+    }
+
+    @Issue("JENKINS-55906")
+    @ParameterizedTest
+    @ValueSource(strings = {"@midnight", "@daily", "H H(0-2) * * *"})
+    void testTimezoneAtMidnight(String schedule) {
+        CronTabList tabs = CronTabList.create("TZ=Asia/Tokyo\n" + schedule, Hash.zero());
+        GregorianCalendar calendar = new GregorianCalendar(TimeZone.getTimeZone("UTC"));
+        calendar.set(2013, Calendar.APRIL, 3, 15, 0, 0);
+        assertTrue(tabs.check(calendar));
+        calendar.set(2013, Calendar.APRIL, 4, 0, 0, 0);
+        assertFalse(tabs.check(calendar));
+    }
+
+    @Test
+    void testMidnightWithoutTimezone() {
+        CronTabList tabs = CronTabList.create("@midnight", Hash.zero());
+        GregorianCalendar calendar = new GregorianCalendar(TimeZone.getTimeZone("UTC"));
+        calendar.set(2013, Calendar.APRIL, 3, 15, 0, 0);
+        assertFalse(tabs.check(calendar));
+        calendar.set(2013, Calendar.APRIL, 4, 0, 0, 0);
+        assertTrue(tabs.check(calendar));
     }
 
     @Test
