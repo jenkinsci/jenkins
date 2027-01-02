@@ -1137,6 +1137,7 @@ function sequencer(fs) {
   return next();
 }
 
+// eslint-disable-next-line no-unused-vars
 function isCommandKey(event) {
   return event.key === "Meta";
 }
@@ -1303,7 +1304,6 @@ function rowvgStartEachRow(recursive, f) {
   // Script Console : settings and shortcut key
   Behaviour.specify("TEXTAREA.script", "textarea-script", ++p, function (e) {
     (function () {
-      var cmdKeyDown = false;
       var mode = e.getAttribute("script-mode") || "text/x-groovy";
 
       // eslint-disable-next-line no-unused-vars
@@ -1320,13 +1320,7 @@ function rowvgStartEachRow(recursive, f) {
 
           // Mac (Command + Enter)
           if (navigator.userAgent.indexOf("Mac") > -1) {
-            if (event.type == "keydown" && isCommandKey(event)) {
-              cmdKeyDown = true;
-            }
-            if (event.type == "keyup" && isCommandKey(event)) {
-              cmdKeyDown = false;
-            }
-            if (cmdKeyDown && isReturnKeyDown()) {
+            if (event.metaKey && isReturnKeyDown()) {
               saveAndSubmit();
               return true;
             }
