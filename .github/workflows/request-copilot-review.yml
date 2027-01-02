@@ -1,0 +1,29 @@
+# Add the 'copilot-review' label to request a Copilot review using @NotMyFault's quota.
+# This has access to a secret: never check out or run code from the pull request.
+name: Request Copilot review on behalf of NotMyFault
+
+on:
+  pull_request_target:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  request-review:
+    # Ignore bots, as anyone can add labels with '/label'
+    if: ${{ github.repository_owner == 'jenkinsci' && github.event.label.name == 'copilot-review' && github.event.pull_request.user.type != 'Bot' && github.event.sender.type != 'Bot' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write # to remove the label
+    environment: copilot-review # restricted to master
+    steps:
+      - name: Request Copilot review as NotMyFault
+        run: gh pr edit "$PR_URL" --add-reviewer @copilot
+        env:
+          GH_TOKEN: ${{ secrets.NOTMYFAULT_COPILOT_REVIEW_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+      - name: Remove label
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/copilot-review"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
