@@ -26,17 +26,26 @@ package org.jenkins.ui.icon;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import hudson.Functions;
+import hudson.Util;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import org.apache.commons.jelly.JellyContext;
 import org.jenkins.ui.symbol.Symbol;
 import org.jenkins.ui.symbol.SymbolRequest;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.kohsuke.stapler.Stapler;
+import org.kohsuke.stapler.StaplerRequest2;
 
 /**
  * An icon set.
@@ -54,6 +63,8 @@ public class IconSet {
     private Map<String, Icon> coreIcons = new ConcurrentHashMap<>();
 
     private static final Icon NO_ICON = new Icon("_", "_", "_");
+    private static final String SYMBOL_TEMPLATES_ATTR = IconSet.class.getName() + ".symbolTemplates";
+    private static final Pattern SAFE_TEMPLATE_ID_PART = Pattern.compile("[A-Za-z0-9_-]+");
 
     public IconSet() {
     }
@@ -80,6 +91,142 @@ public class IconSet {
                                  .withId(id)
                                  .build()
         );
+    }
+
+    /**
+     * Enables per-request symbol {@code <template>} deduplication for {@code l:icon}.
+     * Replaces any stale registry left behind by an earlier aborted render on the same request.
+     *
+     * @return {@code true} if this call owns the registry and must call {@link #flushSymbolTemplates()}
+     */
+    @SuppressWarnings("unused")
+    @Restricted(NoExternalUse.class)
+    public static boolean enableSymbolTemplates() {
+        return enableSymbolTemplates(Stapler.getCurrentRequest2());
+    }
+
+    static boolean enableSymbolTemplates(@CheckForNull StaplerRequest2 request) {
+        if (request == null) {
+            return false;
+        }
+        request.setAttribute(SYMBOL_TEMPLATES_ATTR, new LinkedHashMap<String, String>());
+        return true;
+    }
+
+    /**
+     * Clears any per-request symbol template registry without emitting {@code <template>} elements.
+     */
+    @SuppressWarnings("unused")
+    @Restricted(NoExternalUse.class)
+    public static void clearSymbolTemplates() {
+        clearSymbolTemplates(Stapler.getCurrentRequest2());
+    }
+
+    static void clearSymbolTemplates(@CheckForNull StaplerRequest2 request) {
+        if (request != null) {
+            request.removeAttribute(SYMBOL_TEMPLATES_ATTR);
+        }
+    }
+
+    /**
+     * Renders a symbol as a lightweight placeholder backed by a per-request {@code <template>} when
+     * {@link #enableSymbolTemplates()} is active; otherwise falls back to inline SVG via {@link #getSymbol}.
+     */
+    @SuppressWarnings("unused")
+    @Restricted(NoExternalUse.class)
+    public static String renderSymbolOrPlaceholder(String name, String title, String tooltip, String htmlTooltip, String classes, String pluginName, String id) {
+        return renderSymbolOrPlaceholder(Stapler.getCurrentRequest2(), name, title, tooltip, htmlTooltip, classes, pluginName, id);
+    }
+
+    @SuppressFBWarnings(
+            value = "POTENTIAL_XML_INJECTION",
+            justification = "templateId only contains [A-Za-z0-9_-] or lowercase hex; user-facing attributes are escaped via Util.xmlEscape and Functions.htmlAttributeEscape."
+    )
+    static String renderSymbolOrPlaceholder(@CheckForNull StaplerRequest2 request, String name, String title, String tooltip, String htmlTooltip, String classes, String pluginName, String id) {
+        Map<String, String> templates = getSymbolTemplates(request);
+        if (templates == null) {
+            return getSymbol(name, title, tooltip, htmlTooltip, classes, pluginName, id);
+        }
+
+        String cleanedName = IconSet.cleanName(name);
+        String identifier = (pluginName == null || pluginName.isBlank()) ? "core" : pluginName;
+        String templateId = toTemplateId(identifier, cleanedName);
+        templates.computeIfAbsent(templateId, key -> Symbol.get(new SymbolRequest.Builder()
+                .withName(cleanedName)
+                .withPluginName(pluginName)
+                .build()));
+
+        StringBuilder out = new StringBuilder();
+        if (title != null && !title.isBlank()) {
+            out.append("<span class=\"jenkins-visually-hidden\">")
+                    .append(Util.xmlEscape(title))
+                    .append("</span>");
+        }
+        out.append("<svg data-symbol-template=\"").append(templateId).append("\" aria-hidden=\"true\"");
+        if (tooltip != null && !tooltip.isBlank() && (htmlTooltip == null || htmlTooltip.isBlank())) {
+            out.append(" tooltip=\"").append(Functions.htmlAttributeEscape(tooltip)).append("\"");
+        }
+        if (htmlTooltip != null && !htmlTooltip.isBlank()) {
+            out.append(" data-html-tooltip=\"").append(Functions.htmlAttributeEscape(htmlTooltip)).append("\"");
+        }
+        if (id != null && !id.isBlank()) {
+            out.append(" id=\"").append(Functions.htmlAttributeEscape(id)).append("\"");
+        }
+        if (classes != null && !classes.isBlank()) {
+            out.append(" class=\"").append(Functions.htmlAttributeEscape(classes)).append("\"");
+        }
+        out.append("></svg>");
+        return out.toString();
+    }
+
+    /**
+     * Clears the per-request symbol template registry and returns the collected {@code <template>} elements.
+     */
+    @SuppressWarnings("unused")
+    @Restricted(NoExternalUse.class)
+    public static String flushSymbolTemplates() {
+        return flushSymbolTemplates(Stapler.getCurrentRequest2());
+    }
+
+    @SuppressFBWarnings(
+            value = "POTENTIAL_XML_INJECTION",
+            justification = "Keys are restricted template IDs from toTemplateId; values are trusted SVG XML returned by Symbol.get()."
+    )
+    static String flushSymbolTemplates(@CheckForNull StaplerRequest2 request) {
+        Map<String, String> templates = getSymbolTemplates(request);
+        if (request == null || templates == null) {
+            return "";
+        }
+        request.removeAttribute(SYMBOL_TEMPLATES_ATTR);
+        if (templates.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder();
+        for (Map.Entry<String, String> entry : templates.entrySet()) {
+            out.append("<template id=\"").append(entry.getKey()).append("\">")
+                    .append(entry.getValue())
+                    .append("</template>");
+        }
+        return out.toString();
+    }
+
+    @SuppressWarnings("unchecked")
+    @CheckForNull
+    private static Map<String, String> getSymbolTemplates(@CheckForNull StaplerRequest2 request) {
+        if (request == null) {
+            return null;
+        }
+        Object attr = request.getAttribute(SYMBOL_TEMPLATES_ATTR);
+        return attr instanceof Map ? (Map<String, String>) attr : null;
+    }
+
+    @NonNull
+    static String toTemplateId(@NonNull String identifier, @NonNull String name) {
+        if (SAFE_TEMPLATE_ID_PART.matcher(identifier).matches() && SAFE_TEMPLATE_ID_PART.matcher(name).matches()) {
+            return "jenkins-symbol-" + identifier.length() + "-" + identifier + "-" + name;
+        }
+        byte[] bytes = (identifier + "\0" + name).getBytes(StandardCharsets.UTF_8);
+        return "jenkins-symbol-h-" + HexFormat.of().formatHex(bytes);
     }
 
     public IconSet addIcon(Icon icon) {

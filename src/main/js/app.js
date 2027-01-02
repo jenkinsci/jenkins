@@ -14,9 +14,11 @@ import HelpButton from "@/components/help-button";
 import RelativeTime from "@/components/relative-time";
 import SidePanel from "@/components/side-panel";
 import BuildProgress from "@/components/build-progress";
+import SymbolTemplates from "@/components/symbol-templates";
 import Tabs from "@/components/tabs";
 import Checkbox from "@/components/checkbox";
 
+SymbolTemplates.init();
 AppBar.init();
 Dropdowns.init();
 CommandPalette.init();

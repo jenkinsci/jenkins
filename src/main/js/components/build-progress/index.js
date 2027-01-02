@@ -94,6 +94,23 @@ function applyProgress(element) {
     return;
   }
 
+  if (icon.hasAttribute("data-symbol-template")) {
+    icon.addEventListener(
+      "jenkins:symbol-hydrated",
+      () => {
+        if (
+          element.contains(icon) &&
+          element.lastStatusResponse === undefined &&
+          !icon.querySelector(`[${RING_ATTRIBUTE}]`)
+        ) {
+          applyProgress(element);
+        }
+      },
+      { once: true },
+    );
+    return;
+  }
+
   element.lastProgress = percentage;
 
   const key = element.dataset.buildProgressKey;
