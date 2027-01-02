@@ -194,18 +194,34 @@ public class ApiTokenProperty extends UserProperty {
     }
 
     public boolean matchesPassword(String token) {
-        if (token == null || token.isBlank()) {
-            return false;
-        }
-
-        ApiTokenStore.HashedToken matchingToken = tokenStore.findMatchingToken(token);
+        ApiTokenStore.HashedToken matchingToken = findMatchingToken(token);
         if (matchingToken == null) {
             return false;
         }
-
-        tokenStats.updateUsageForId(matchingToken.getUuid());
-
+        recordUse(matchingToken);
         return true;
+    }
+
+    /**
+     * Finds the token with the given value, without recording its use.
+     *
+     * @return {@code null} if no token matches
+     * @see #recordUse
+     */
+    @Restricted(NoExternalUse.class)
+    public @CheckForNull ApiTokenStore.HashedToken findMatchingToken(String token) {
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        return tokenStore.findMatchingToken(token);
+    }
+
+    /**
+     * Records the use of a token found by {@link #findMatchingToken}, once it is accepted.
+     */
+    @Restricted(NoExternalUse.class)
+    public void recordUse(@NonNull ApiTokenStore.HashedToken token) {
+        tokenStats.updateUsageForId(token.getUuid());
     }
 
     /**

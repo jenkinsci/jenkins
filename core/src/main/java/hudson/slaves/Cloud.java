@@ -153,7 +153,7 @@ public abstract class Cloud extends Actionable implements ExtensionPoint, Descri
 
     @Override
     public ACL getACL() {
-        return Jenkins.get().getAuthorizationStrategy().getACL(this);
+        return ACL.decorate(Jenkins.get().getAuthorizationStrategy().getACL(this));
     }
 
     /**

@@ -25,7 +25,6 @@
 package hudson.security;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import hudson.model.User;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.FilterConfig;
 import jakarta.servlet.RequestDispatcher;
@@ -49,7 +48,6 @@ import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
 
 /**
  * Implements the dual authentication mechanism.
@@ -150,12 +148,11 @@ public class BasicAuthenticationFilter implements CompatibleFilter {
         }
 
         {
-            User u = BasicApiTokenHelper.isConnectingUsingApiToken(username, password);
-            if (u != null) {
-                UserDetails userDetails = u.getUserDetailsForImpersonation2();
-                Authentication auth = u.impersonate(userDetails);
+            BasicApiTokenHelper.AuthenticatedToken token = BasicApiTokenHelper.authenticate(username, password);
+            if (token != null) {
+                Authentication auth = token.authentication();
 
-                SecurityListener.fireAuthenticated2(userDetails);
+                SecurityListener.fireAuthenticated2(token.userDetails());
 
                 SecurityContextHolder.getContext().setAuthentication(auth);
                 try {

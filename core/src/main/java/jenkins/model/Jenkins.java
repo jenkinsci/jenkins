@@ -2950,7 +2950,7 @@ public class Jenkins extends AbstractCIBase implements DirectlyModifiableTopLeve
     @NonNull
     @Override
     public ACL getACL() {
-        return authorizationStrategy.getRootACL();
+        return ACL.decorate(authorizationStrategy.getRootACL());
     }
 
     /**

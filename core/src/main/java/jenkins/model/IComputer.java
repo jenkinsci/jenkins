@@ -228,6 +228,6 @@ public interface IComputer extends AccessControlled, IconSpec, ModelObject, Name
     @NonNull
     @Override
     default ACL getACL() {
-        return Jenkins.get().getAuthorizationStrategy().getACL(this);
+        return ACL.decorate(Jenkins.get().getAuthorizationStrategy().getACL(this));
     }
 }

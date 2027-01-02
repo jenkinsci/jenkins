@@ -189,6 +189,17 @@ public abstract class ACL {
     }
 
     /**
+     * The one place through which the ACLs returned by the {@code getACL()} methods of core's model objects pass,
+     * so that core can apply checks that hold whatever the authorization strategy.
+     *
+     * @return {@code acl}
+     */
+    @Restricted(NoExternalUse.class)
+    public static @NonNull ACL decorate(@NonNull ACL acl) {
+        return acl;
+    }
+
+    /**
      * Creates a simple {@link ACL} implementation based on a “single-abstract-method” easily implemented via lambda syntax.
      * @param impl the implementation of {@link ACL#hasPermission2(Authentication, Permission)}
      * @return an adapter to that lambda

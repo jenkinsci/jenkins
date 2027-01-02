@@ -567,7 +567,7 @@ public abstract class Node extends AbstractModelObject implements Reconfigurable
     @NonNull
     @Override
     public ACL getACL() {
-        return Jenkins.get().getAuthorizationStrategy().getACL(this);
+        return ACL.decorate(Jenkins.get().getAuthorizationStrategy().getACL(this));
     }
 
     @Override

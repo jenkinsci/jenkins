@@ -660,7 +660,7 @@ public abstract class AbstractItem extends Actionable implements Loadable, Item,
     @NonNull
     @Override
     public ACL getACL() {
-        return Jenkins.get().getAuthorizationStrategy().getACL(this);
+        return ACL.decorate(Jenkins.get().getAuthorizationStrategy().getACL(this));
     }
 
     /**

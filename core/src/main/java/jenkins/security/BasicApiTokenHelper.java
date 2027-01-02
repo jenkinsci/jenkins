@@ -25,18 +25,52 @@
 package jenkins.security;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
+import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Util;
 import hudson.model.User;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import jenkins.model.GlobalConfiguration;
 import jenkins.security.apitoken.ApiTokenPropertyConfiguration;
+import jenkins.security.apitoken.ApiTokenStore;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
 @Restricted(NoExternalUse.class)
 public class BasicApiTokenHelper {
+    /**
+     * Finds the user whose API token this is.
+     */
     public static @CheckForNull User isConnectingUsingApiToken(String username, String tokenValue) {
+        TokenMatch match = findMatchingToken(username, tokenValue);
+        if (match == null) {
+            return null;
+        }
+        match.recordUse();
+        return match.user();
+    }
+
+    /**
+     * Authenticates with an API token.
+     *
+     * @return {@code null} if the token does not match
+     * @throws UsernameNotFoundException if the token matched but the user cannot be impersonated
+     */
+    public static @CheckForNull AuthenticatedToken authenticate(String username, String tokenValue) throws UsernameNotFoundException {
+        TokenMatch match = findMatchingToken(username, tokenValue);
+        if (match == null) {
+            return null;
+        }
+        match.recordUse();
+        UserDetails userDetails = match.user().getUserDetailsForImpersonation2();
+        Authentication auth = match.user().impersonate(userDetails);
+        return new AuthenticatedToken(userDetails, auth);
+    }
+
+    private static @CheckForNull TokenMatch findMatchingToken(String username, String tokenValue) {
         User user = User.getById(username, false);
         if (user == null) {
             ApiTokenPropertyConfiguration apiTokenConfiguration = GlobalConfiguration.all().getInstance(ApiTokenPropertyConfiguration.class);
@@ -50,16 +84,35 @@ public class BasicApiTokenHelper {
                     // directly return the user freshly created
                     // and no need to check its token as the generated token
                     // will be the same as the one we checked just above
-                    return User.getById(username, true);
+                    return new TokenMatch(User.getById(username, true), null, null);
                 }
             }
         } else {
             ApiTokenProperty t = user.getProperty(ApiTokenProperty.class);
-            if (t != null && t.matchesPassword(tokenValue)) {
-                return user;
+            if (t != null) {
+                ApiTokenStore.HashedToken token = t.findMatchingToken(tokenValue);
+                if (token != null) {
+                    return new TokenMatch(user, t, token);
+                }
             }
         }
 
         return null;
     }
+
+    private record TokenMatch(@NonNull User user, @CheckForNull ApiTokenProperty property, @CheckForNull ApiTokenStore.HashedToken token) {
+        void recordUse() {
+            if (property != null && token != null) {
+                property.recordUse(token);
+            }
+        }
+    }
+
+    /**
+     * The result of {@link #authenticate(String, String)}.
+     *
+     * @param userDetails the details of the token's owner
+     * @param authentication the authentication to use for the request
+     */
+    public record AuthenticatedToken(@NonNull UserDetails userDetails, @NonNull Authentication authentication) {}
 }
