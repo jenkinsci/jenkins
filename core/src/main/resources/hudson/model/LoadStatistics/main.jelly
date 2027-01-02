@@ -31,12 +31,22 @@ THE SOFTWARE.
     <l:app-bar title="${%title(it.displayName)}" />
   </j:if>
 
+  <j:set var="type" value="${request2.getParameter('type')}" />
+  <j:choose>
+    <j:when test="${type == 'sec10'}" />
+    <j:when test="${type == 'min'}" />
+    <j:when test="${type == 'hour'}" />
+    <j:otherwise>
+      <j:set var="type" value="min" />
+    </j:otherwise>
+  </j:choose>
+
   <f:entry title="${%Timespan}" class="jenkins-form-item--small">
     <div class="jenkins-select">
       <select id="timespan-select" class="jenkins-select__input">
-        <option value="sec10">${%Short}</option>
-        <option value="min" selected="true">${%Medium}</option>
-        <option value="hour">${%Long}</option>
+        <f:option value="sec10" selected="${type == 'sec10'}">${%Short}</f:option>
+        <f:option value="min" selected="${type == 'min'}">${%Medium}</f:option>
+        <f:option value="hour" selected="${type == 'hour'}">${%Long}</f:option>
       </select>
     </div>
   </f:entry>

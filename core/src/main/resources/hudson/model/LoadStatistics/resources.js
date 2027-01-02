@@ -24,31 +24,45 @@
 (function () {
   document.addEventListener("DOMContentLoaded", function () {
     const timespanSelect = document.querySelector("#timespan-select");
-    timespanSelect.addEventListener("change", () => {
-      const graphLocation = document.querySelector(".jenkins-load-graph");
-      if (graphLocation) {
-        const type = timespanSelect.value;
-        const baseUrl = graphLocation.getAttribute("data-graph-base-url");
-        const graphAlt = graphLocation.getAttribute("data-graph-alt");
+    const graphLocation = document.querySelector(".jenkins-load-graph");
 
-        // type in {sec10, min, hour}
-        // The SVG is inlined into the DOM (rather than referenced via an <img>) so that it
-        // resolves the page's theme CSS variables and scales with its container via its viewBox.
-        const graphUrl = baseUrl + "/graphSvg?type=" + type;
-        fetch(graphUrl)
-          .then((response) => response.text())
-          .then((svg) => {
-            graphLocation.innerHTML = svg;
-            // The injected <svg> already carries role="img"; give it an accessible name.
-            const svgElement = graphLocation.querySelector("svg");
-            if (svgElement) {
-              svgElement.setAttribute("aria-label", graphAlt);
-            }
-          });
+    function loadGraph(type) {
+      if (!graphLocation) {
+        return;
       }
-    });
+      const baseUrl = graphLocation.getAttribute("data-graph-base-url");
+      const graphAlt = graphLocation.getAttribute("data-graph-alt");
 
-    // Dispatch a change event to insert a graph on page load
-    timespanSelect.dispatchEvent(new Event("change"));
+      // type in {sec10, min, hour}
+      // The SVG is inlined into the DOM (rather than referenced via an <img>) so that it
+      // resolves the page's theme CSS variables and scales with its container via its viewBox.
+      const graphUrl = baseUrl + "/graphSvg?type=" + encodeURIComponent(type);
+      fetch(graphUrl)
+        .then((response) => response.text())
+        .then((svg) => {
+          if (timespanSelect.value !== type) {
+            return;
+          }
+          graphLocation.innerHTML = svg;
+          // The injected <svg> already carries role="img"; give it an accessible name.
+          const svgElement = graphLocation.querySelector("svg");
+          if (svgElement) {
+            svgElement.setAttribute("aria-label", graphAlt);
+          }
+        });
+    }
+
+    if (timespanSelect) {
+      timespanSelect.addEventListener("change", () => {
+        const type = timespanSelect.value;
+        const url = new URL(window.location.href);
+        url.searchParams.set("type", type);
+        window.history.replaceState(null, "", url);
+        loadGraph(type);
+      });
+
+      // Load the initially selected duration on page load without rewriting the URL.
+      loadGraph(timespanSelect.value);
+    }
   });
 })();
