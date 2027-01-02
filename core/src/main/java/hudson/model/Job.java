@@ -2066,7 +2066,7 @@ public abstract class Job<JobT extends Job<JobT, RunT>, RunT extends Run<JobT, R
      */
     @Override
     public ACL getACL() {
-        return Jenkins.get().getAuthorizationStrategy().getACL(this);
+        return ACL.decorate(Jenkins.get().getAuthorizationStrategy().getACL(this));
     }
 
     @Deprecated

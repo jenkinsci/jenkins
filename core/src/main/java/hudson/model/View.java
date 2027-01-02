@@ -682,7 +682,7 @@ public abstract class View extends AbstractModelObject implements AccessControll
     @NonNull
     @Override
     public ACL getACL() {
-        return Jenkins.get().getAuthorizationStrategy().getACL(this);
+        return ACL.decorate(Jenkins.get().getAuthorizationStrategy().getACL(this));
     }
 
     /** @deprecated Does not work properly with moved jobs. Use {@link ItemListener#onLocationChanged} instead. */
