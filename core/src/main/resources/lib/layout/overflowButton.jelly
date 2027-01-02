@@ -63,11 +63,7 @@ THE SOFTWARE.
         </j:if>
       </j:when>
       <j:otherwise>
-        <div class="jenkins-overflow-button__ellipsis">
-          <span />
-          <span />
-          <span />
-        </div>
+        <l:icon src="symbol-menu" />
       </j:otherwise>
     </j:choose>
     <j:choose>

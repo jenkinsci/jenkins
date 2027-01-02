@@ -1,5 +1,6 @@
 package hudson.util;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -7,6 +8,7 @@ import hudson.util.CyclicGraphDetector.CycleDetectedException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -60,6 +62,25 @@ class CyclicGraphDetectorTest {
             }.run(nodes());
         }
 
+        /**
+         * Finds all cycles, without stopping at the first one.
+         */
+        List<List<String>> findCycles() throws Exception {
+            List<List<String>> cycles = new ArrayList<>();
+            new CyclicGraphDetector<String>() {
+                @Override
+                protected Set<String> getEdges(String s) {
+                    return edges(s);
+                }
+
+                @Override
+                protected void reactOnCycle(String q, List<String> cycle) {
+                    cycles.add(cycle);
+                }
+            }.run(nodes());
+            return cycles;
+        }
+
         void mustContainCycle(String... members) {
             final CycleDetectedException e = assertThrows(CycleDetectedException.class, this::check, "Cycle expected");
 
@@ -83,5 +104,12 @@ class CyclicGraphDetectorTest {
     @Test
     void cycle3() {
         new Graph().e("A", "B").e("B", "C").e("C", "D").e("B", "E").e("E", "D").e("E", "A").mustContainCycle("A", "B", "E");
+    }
+
+    @Test
+    void severalCycles() throws Exception {
+        // B depends on a cycle, but isn't part of one
+        Graph graph = new Graph().e("A", "B").e("B", "C").e("C", "D").e("D", "C").e("A", "E").e("E", "A");
+        assertEquals(List.of(List.of("C", "D", "C"), List.of("A", "E", "A")), graph.findCycles());
     }
 }

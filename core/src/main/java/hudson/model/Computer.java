@@ -48,6 +48,8 @@ import hudson.node_monitors.DiskSpaceMonitorNodeProperty;
 import hudson.node_monitors.NodeMonitor;
 import hudson.remoting.Channel;
 import hudson.remoting.VirtualChannel;
+import hudson.search.FixedSet;
+import hudson.search.SearchIndex;
 import hudson.security.ACL;
 import hudson.security.AccessControlled;
 import hudson.security.Permission;
@@ -118,6 +120,7 @@ import jenkins.model.details.Detail;
 import jenkins.model.details.DetailFactory;
 import jenkins.model.details.MonitoringDetails;
 import jenkins.search.SearchGroup;
+import jenkins.search.SearchScope;
 import jenkins.security.ExtendedReadRedaction;
 import jenkins.security.ImpersonatingExecutorService;
 import jenkins.security.MasterToSlaveCallable;
@@ -130,6 +133,7 @@ import jenkins.widgets.BuildListTable;
 import jenkins.widgets.HasWidgets;
 import net.jcip.annotations.GuardedBy;
 import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.DoNotUse;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.args4j.Argument;
@@ -176,7 +180,7 @@ import org.kohsuke.stapler.verb.POST;
  * @author Kohsuke Kawaguchi
  */
 @ExportedBean
-public /*transient*/ abstract class Computer extends Actionable implements AccessControlled, IComputer, ExecutorListener, DescriptorByNameOwner, StaplerProxy, HasWidgets {
+public /*transient*/ abstract class Computer extends Actionable implements AccessControlled, IComputer, ExecutorListener, DescriptorByNameOwner, StaplerProxy, HasWidgets, SearchScope {
 
     private final CopyOnWriteArrayList<Executor> executors = new CopyOnWriteArrayList<>();
     // TODO:
@@ -1133,7 +1137,17 @@ public /*transient*/ abstract class Computer extends Actionable implements Acces
 
     @Override
     public String getSearchUrl() {
-        return getUrl();
+        // Admins get /manage so the breadcrumb shows Manage Jenkins
+        String prefix = Jenkins.get().hasPermission(Jenkins.SYSTEM_READ) ? "/manage/" : "/";
+        return prefix + getUrl();
+    }
+
+    @NonNull
+    @Override
+    @Restricted(Beta.class)
+    public SearchIndex getScopedSearchIndex() {
+        List<Tab> tabs = getAgentTabs();
+        return tabs.size() > 1 ? new FixedSet(tabs) : SearchIndex.EMPTY;
     }
 
     @Override
@@ -1523,8 +1537,14 @@ public /*transient*/ abstract class Computer extends Actionable implements Acces
             throw new FormException(Messages.ComputerSet_SlaveAlreadyExists(proposedName), "name");
         }
 
-        String nExecutors = req.getSubmittedForm().getString("numExecutors");
-        if (nExecutors == null || nExecutors.isBlank() || Integer.parseInt(nExecutors) <= 0) {
+        String nExecutors = req.getSubmittedForm().optString("numExecutors", null);
+        int executors;
+        try {
+            executors = nExecutors != null ? Integer.parseInt(nExecutors) : 0;
+        } catch (NumberFormatException e) {
+            throw new FormException(Messages.Slave_InvalidConfig_Executors(nodeName), e, "numExecutors");
+        }
+        if (executors <= 0) {
             throw new FormException(Messages.Slave_InvalidConfig_Executors(nodeName), "numExecutors");
         }
 

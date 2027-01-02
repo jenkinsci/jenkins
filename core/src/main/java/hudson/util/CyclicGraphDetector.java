@@ -59,8 +59,10 @@ public abstract class CyclicGraphDetector<N> {
 
     private void detectedCycle(N q) throws CycleDetectedException {
         int i = path.indexOf(q);
-        path.push(q);
-        reactOnCycle(q, path.subList(i, path.size()));
+        // Copy the cycle, so that 'path' still matches the nodes being visited if reactOnCycle returns.
+        List<N> cycle = new ArrayList<>(path.subList(i, path.size()));
+        cycle.add(q);
+        reactOnCycle(q, cycle);
     }
 
     /**

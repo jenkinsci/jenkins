@@ -37,8 +37,6 @@ THE SOFTWARE.
             <button form="toggleForm" type="submit" class="jenkins-button jenkins-button--primary">
               ${%submit.temporarilyOffline}
             </button>
-            <form id="toggleForm" method="post" action="${rootURL}/${it.url}toggleOffline" class="jenkins-hidden">
-            </form>
             <l:hasPermission permission="${it.DISCONNECT}">
               <l:overflowButton icon="symbol-chevron-down"
                                 clazz="jenkins-button--primary"
@@ -82,6 +80,8 @@ THE SOFTWARE.
                 </j:if>
               </l:overflowButton>
             </l:hasPermission>
+            <form id="toggleForm" method="post" action="${rootURL}/${it.url}toggleOffline" class="jenkins-hidden">
+            </form>
           </l:hasPermission>
         </div>
       </j:if>

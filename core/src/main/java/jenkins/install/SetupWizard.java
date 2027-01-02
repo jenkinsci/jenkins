@@ -252,7 +252,7 @@ public class SetupWizard extends PageDecorator implements StaplerProxy {
                 }
 
                 try {
-                    plainText = Files.readString(apiTokenFile, StandardCharsets.UTF_8);
+                    plainText = Files.readString(apiTokenFile, StandardCharsets.UTF_8).trim();
                     LOGGER.log(Level.INFO, "API Token generated using contents of file: {0}", apiTokenFile.toAbsolutePath());
                 } catch (IOException e) {
                     LOGGER.log(Level.WARNING, String.format("The API Token cannot be retrieved from the file: %s", apiTokenFile), e);

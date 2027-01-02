@@ -1,11 +1,23 @@
 import { LinkResult } from "./models";
 import Search from "@/api/search";
 
+function isExternal(url) {
+  return (
+    /^https?:\/\//.test(url ?? "") &&
+    URL.canParse(url) &&
+    new URL(url).origin !== window.location.origin
+  );
+}
+
 export const JenkinsSearchSource = {
-  execute(query) {
+  execute(query, scope) {
     const rootUrl = document.head.dataset.rooturl;
 
     function correctAddress(url) {
+      if (!url || /^https?:\/\//.test(url)) {
+        return url;
+      }
+
       if (url.startsWith("/")) {
         url = url.substring(1);
       }
@@ -13,8 +25,12 @@ export const JenkinsSearchSource = {
       return rootUrl + "/" + url;
     }
 
-    return Search.search(query).then((rsp) =>
-      rsp.json().then((data) => {
+    return Search.search(query, scope?.url).then((rsp) => {
+      if (!rsp.ok) {
+        return [];
+      }
+
+      return rsp.json().then((data) => {
         return data["suggestions"].slice().map((e) =>
           LinkResult({
             icon: e.icon,
@@ -23,9 +39,13 @@ export const JenkinsSearchSource = {
             description: e.description,
             url: correctAddress(e.url),
             group: e.group,
+            searchScope: e.searchScope,
+            parent: e.parent,
+            menuItem: e.menuItem,
+            isExternal: isExternal(e.url),
           }),
         );
-      }),
-    );
+      });
+    });
   },
 };

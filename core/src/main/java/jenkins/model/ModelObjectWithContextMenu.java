@@ -1,5 +1,6 @@
 package jenkins.model;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Functions;
 import hudson.Util;
@@ -8,6 +9,7 @@ import hudson.model.Actionable;
 import hudson.model.Computer;
 import hudson.model.ItemGroup;
 import hudson.model.Job;
+import hudson.model.Label;
 import hudson.model.ModelObject;
 import hudson.model.Node;
 import hudson.model.Run;
@@ -163,6 +165,11 @@ public interface ModelObjectWithContextMenu extends ModelObject {
             }
 
             String icon = MenuActions.getIcon(action);
+            StaplerRequest2 request = Stapler.getCurrentRequest2();
+            if (icon != null && icon.startsWith("/") && request != null) {
+                // An icon file of a plugin or of core, such as /plugin/foo/images/icon.svg, relative to the context
+                icon = request.getContextPath() + icon;
+            }
             menuItem.icon = icon;
 
             // If Symbol, set iconXml
@@ -350,7 +357,9 @@ public interface ModelObjectWithContextMenu extends ModelObject {
             return addAll(actions);
         }
 
-        private static List<Action> getAppBarActions(ModelObjectWithContextMenu self) {
+        @Restricted(NoExternalUse.class)
+        @CheckForNull
+        public static List<Action> getAppBarActions(ModelObjectWithContextMenu self) {
             if (self instanceof Job<?, ?> job && new NewJobPageUserExperimentalFlag().getFlagValue()) {
                 return job.getAppBarActions();
             }
@@ -361,6 +370,14 @@ public interface ModelObjectWithContextMenu extends ModelObject {
 
             if (self instanceof Computer computer && new NewAgentPageUserExperimentalFlag().getFlagValue()) {
                 return computer.getAppBarActions();
+            }
+
+            if (self instanceof Cloud cloud && !cloud.hasOwnSidePanel()) {
+                return cloud.getAppBarActions();
+            }
+
+            if (self instanceof Label label) {
+                return label.getAppBarActions();
             }
 
             if (self instanceof ItemGroup<?> group && Dashboard.isEnabled()) {

@@ -23,8 +23,75 @@ const hideOnPopperBlur = {
   },
 };
 
+const MINIMUM_HEIGHT = 150;
+
+const preferRoomierSide = {
+  name: "preferRoomierSide",
+  enabled: true,
+  phase: "main",
+  requiresIfExists: ["offset", "flip"],
+  data: { _skip: false },
+  fn({ state, name }) {
+    if (state.modifiersData[name]._skip) {
+      return;
+    }
+
+    const [side, alignment] = state.placement.split("-");
+    const content = state.elements.popper.querySelector(".tippy-content");
+    if ((side !== "top" && side !== "bottom") || !content) {
+      return;
+    }
+
+    const reference = state.elements.reference.getBoundingClientRect();
+    const above = reference.top;
+    const below = window.innerHeight - reference.bottom;
+    const preferred =
+      content.scrollHeight <= below || below >= above ? "bottom" : "top";
+
+    state.modifiersData[name]._skip = true;
+    if (preferred === side) {
+      return;
+    }
+
+    if (state.modifiersData.flip) {
+      state.modifiersData.flip._skip = true;
+    }
+
+    state.placement = alignment ? `${preferred}-${alignment}` : preferred;
+    state.reset = true;
+  },
+};
+
+const maxHeightToViewport = {
+  name: "maxHeightToViewport",
+  enabled: true,
+  phase: "beforeWrite",
+  requires: ["computeStyles"],
+  fn({ state }) {
+    const box = state.elements.popper.querySelector(".tippy-box");
+    if (!box) {
+      return;
+    }
+
+    const side = state.placement.split("-")[0];
+    if (side === "left" || side === "right") {
+      box.style.maxHeight = `calc(${window.innerHeight}px - var(--section-padding) * 2)`;
+      return;
+    }
+
+    const reference = state.elements.reference.getBoundingClientRect();
+    const space =
+      side === "top" ? reference.top : window.innerHeight - reference.bottom;
+
+    box.style.maxHeight = `max(${MINIMUM_HEIGHT}px, calc(${space}px - var(--section-padding)))`;
+  },
+};
+
 function dropdown() {
   return {
+    popperOptions: {
+      modifiers: [preferRoomierSide, maxHeightToViewport],
+    },
     content: "<p class='jenkins-spinner'></p>",
     interactive: true,
     trigger: "click",
@@ -36,7 +103,7 @@ function dropdown() {
     plugins: [hideOnPopperBlur],
     offset: [0, 0],
     animation: "dropdown",
-    duration: 250,
+    duration: 200,
     onShow: (instance) => {
       // Make sure only one instance is visible at all times in case of breadcrumb
       if (
@@ -75,10 +142,13 @@ function loadScriptIfNotLoaded(url, item) {
   if (!existingScript) {
     const script = document.createElement("script");
     script.src = url;
+    script.dataset.loading = "true";
 
     script.addEventListener("load", () => {
+      delete script.dataset.loading;
       behaviorShim.applySubtree(item, true);
     });
+    script.addEventListener("error", () => delete script.dataset.loading);
 
     document.body.appendChild(script);
   }
@@ -289,7 +359,7 @@ function tryOnKeyPressEvent(element, opt) {
  * If scripts have been provided with the menu item, load them
  */
 function tryLoadScripts(element, opt, context) {
-  if (!opt.event || !opt.event.attributes || !opt.event.javascriptUrl) {
+  if (!opt.event || !opt.event.attributes) {
     return;
   }
 
@@ -301,9 +371,13 @@ function tryLoadScripts(element, opt, context) {
   element.dataset.baseUrl = context;
 
   // Dialog URLs should open relative to the context path, not the base URL
-  element.dataset.dialogUrl = context + element.dataset.dialogUrl;
+  if (element.dataset.dialogUrl) {
+    element.dataset.dialogUrl = context + element.dataset.dialogUrl;
+  }
 
-  loadScriptIfNotLoaded(opt.event.javascriptUrl, element);
+  if (opt.event.javascriptUrl) {
+    loadScriptIfNotLoaded(opt.event.javascriptUrl, element);
+  }
 }
 
 /**
@@ -315,26 +389,31 @@ function tryConfirmationPost(element, opt, context) {
   }
 
   element.addEventListener("click", () => {
-    dialog
-      .confirm(opt.event.title, {
-        message: opt.event.description,
-        type: opt.semantic?.toLowerCase() ?? "default",
-      })
-      .then(
-        () => {
-          const form = document.createElement("form");
-          form.setAttribute("method", "POST");
-          if (opt.event.postTo.startsWith("/")) {
-            form.setAttribute("action", xmlEscape(opt.event.postTo));
-          } else {
-            form.setAttribute("action", context + xmlEscape(opt.event.postTo));
-          }
-          crumb.appendToForm(form);
-          document.body.appendChild(form);
-          form.submit();
-        },
-        () => {},
-      );
+    const options = {
+      message: opt.event.description,
+      type: opt.semantic?.toLowerCase() ?? "default",
+    };
+    if (opt.event.okText) {
+      options.okText = opt.event.okText;
+    }
+    if (opt.event.cancelText) {
+      options.cancelText = opt.event.cancelText;
+    }
+    dialog.confirm(opt.event.title, options).then(
+      () => {
+        const form = document.createElement("form");
+        form.setAttribute("method", "POST");
+        if (opt.event.postTo.startsWith("/")) {
+          form.setAttribute("action", xmlEscape(opt.event.postTo));
+        } else {
+          form.setAttribute("action", context + xmlEscape(opt.event.postTo));
+        }
+        crumb.appendToForm(form);
+        document.body.appendChild(form);
+        form.submit();
+      },
+      () => {},
+    );
   });
 }
 
@@ -371,6 +450,15 @@ function tryPost(element, opt, context) {
   });
 }
 
+function backItem(label) {
+  return createElementFromHtml(`
+    <button type="button" class="jenkins-dropdown__item" data-dropdown-keep-open>
+      <div class="jenkins-dropdown__item__icon jenkins-dropdown__item__back"></div>
+      <span class="jenkins-dropdown__item__label">${xmlEscape(label)}</span>
+    </button>
+  `);
+}
+
 function heading(label) {
   return createElementFromHtml(
     `<p class="jenkins-dropdown__heading">${label}</p>`,
@@ -398,6 +486,7 @@ function disabled(label) {
 export default {
   dropdown,
   menuItem,
+  backItem,
   heading,
   separator,
   placeholder,
